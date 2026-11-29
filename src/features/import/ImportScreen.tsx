@@ -1,7 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useCollection, useMeta, useOnline } from '../../db/hooks';
-import { PREPRINTED_KEY } from '../../lib/labels';
+import { useCollection, useOnline } from '../../db/hooks';
 import { db } from '../../db/db';
 import { csvHeaders, detectFormat, parseImport } from '../../import/detect';
 import { guessMapping, headerSignature } from '../../import/csv';
@@ -19,13 +18,15 @@ import { CardImage } from '../../components/CardImage';
 import { FoilMark } from '../../components/FoilMark';
 import { useToast } from '../../components/Toast';
 import { ColumnMapper } from './ColumnMapper';
+import { ImportSummary } from './ImportSummary';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { formatDateTime } from '../../lib/format';
 import { NameAutocomplete, PrintingPicker } from './CardSearch';
 import { TargetPicker, usePlan, TARGET_LABEL, type ImportTarget } from './TargetPicker';
 import { describeChunk } from '../../storage/model';
 import { formatLabel } from '../../lib/labels';
 import { usdPrice } from '../../lib/format';
 import { describeBinderPull, splitForBinder } from '../../storage/binder';
-import { BagLabel } from '../../components/BagLabel';
 import { Dialog } from '../../components/Dialog';
 
 type Step = 'source' | 'mapping' | 'resolving' | 'review' | 'done';
@@ -81,7 +82,7 @@ export default function ImportScreen() {
   const [showAll, setShowAll] = useState(false);
   const [useBinder, setUseBinder] = useState(true);
   const fileRef = useRef<HTMLInputElement>(null);
-  const preprinted = useMeta<string[]>(PREPRINTED_KEY, []);
+  const lastImport = useLiveQuery(async () => (await db.importBatches.orderBy('date').reverse().toArray()).find((b) => !b.undone && b.source !== 'quickadd'), []);
 
   // Rows in physical stack order, top card first (card 1 in every instruction is the top of the stack).
   const included = useMemo(() => {
@@ -207,80 +208,11 @@ export default function ImportScreen() {
   // ---------------------------------------------------------------- render steps
 
   if (step === 'done' && batch) {
-    const bagIds = batch.targetBagIds;
-    const toBinder = batch.counts.binder ?? 0;
-    const bagged = batch.counts.cards - toBinder;
     return (
       <div>
         <PageHeader title="Import complete" />
-        <div className="card mb-4 p-4">
-          <p className="text-lg font-semibold">
-            {bagged > 0 && (
-              <>
-                {bagged} card{bagged === 1 ? '' : 's'} added
-                {bagIds.length ? (
-                  <>
-                    {' '}
-                    to{' '}
-                    {bagIds.map((id, i) => (
-                      <span key={id}>
-                        {i > 0 && ', '}
-                        <BagLabel label={labelOf(id)} to={`/bag/${encodeURIComponent(labelOf(id))}`} size="sm" />
-                      </span>
-                    ))}
-                  </>
-                ) : (
-                  ' to the Inbox'
-                )}
-              </>
-            )}
-            {toBinder > 0 && (
-              <>
-                {bagged > 0 ? ' and ' : ''}
-                <Link className="text-accent underline" to="/binder">
-                  {toBinder} {bagged > 0 ? '' : `card${toBinder === 1 ? '' : 's'} added `}to the Binder
-                </Link>
-              </>
-            )}
-          </p>
-          {(batch.counts.unresolved > 0 || batch.counts.skipped > 0) && (
-            <p className="mt-1 text-sm text-warn">
-              {batch.counts.unresolved} unresolved and {batch.counts.skipped} skipped lines were not imported.
-            </p>
-          )}
-        </div>
-        {batch.instructions && batch.instructions.length > 0 && (
-          <div className="card mb-4 p-4">
-            <h2 className="section-title mb-2">Split your stack</h2>
-            <ol className="flex flex-col gap-2">
-              {batch.instructions.map((line, i) => (
-                <li key={i} className="flex gap-2 text-sm">
-                  <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-raised text-xs font-bold">{i + 1}</span>
-                  <span>{line}</span>
-                </li>
-              ))}
-            </ol>
-          </div>
-        )}
+        <ImportSummary batch={batch} />
         <div className="flex flex-wrap gap-2">
-          {(() => {
-            const toPrint = batch.createdBagIds.filter((id) => !preprinted.includes(labelOf(id)));
-            const ahead = batch.createdBagIds.length - toPrint.length;
-            return (
-              <>
-                {toPrint.length > 0 && (
-                  <Link className="btn btn-primary" to={`/labels?bags=${toPrint.join(',')}`}>
-                    <Icon name="print" size={18} /> Print {toPrint.length} new label{toPrint.length === 1 ? '' : 's'}
-                  </Link>
-                )}
-                {ahead > 0 && (
-                  <span className="self-center text-sm text-muted">
-                    {ahead} new bag label{ahead === 1 ? ' was' : 's were'} printed ahead; use {ahead === 1 ? 'it' : 'them'}.
-                  </span>
-                )}
-              </>
-            );
-          })()}
           <button className="btn" onClick={reset}>
             Import another stack
           </button>
@@ -318,6 +250,18 @@ export default function ImportScreen() {
 
       {step === 'source' && (
         <div className="flex flex-col gap-4">
+          {lastImport && (
+            <Link to={`/import/batch/${lastImport.id}`} className="card flex items-center gap-3 p-3 hover:bg-raised">
+              <Icon name="list" className="text-accent" />
+              <span className="min-w-0 flex-1 text-sm">
+                <span className="block font-semibold">View sorting instructions</span>
+                <span className="block truncate text-xs text-muted">
+                  Last import: {lastImport.counts.cards} cards{lastImport.filename ? ` · ${lastImport.filename}` : ''} · {formatDateTime(lastImport.date)}
+                </span>
+              </span>
+              <Icon name="next" className="text-muted" />
+            </Link>
+          )}
           {!online && <p className="text-sm text-warn">You're offline. Importing needs Scryfall to identify cards (cards already in the cache still work).</p>}
           <div
             className={`card flex flex-col items-center gap-3 border-2 border-dashed p-6 text-center ${dragging ? 'border-accent bg-accent/5' : ''}`}

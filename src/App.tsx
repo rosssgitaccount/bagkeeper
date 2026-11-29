@@ -13,6 +13,7 @@ const BrowseScreen = lazy(() => import('./features/browse/BrowseScreen'));
 const CardScreen = lazy(() => import('./features/card/CardScreen'));
 const ImportScreen = lazy(() => import('./features/import/ImportScreen'));
 const ImportHistory = lazy(() => import('./features/import/ImportHistory'));
+const ImportBatchScreen = lazy(() => import('./features/import/ImportBatchScreen'));
 const QuickAdd = lazy(() => import('./features/import/QuickAdd'));
 const StorageScreen = lazy(() => import('./features/storage/StorageScreen'));
 const ConsolidateScreen = lazy(() => import('./features/storage/ConsolidateScreen'));
@@ -49,6 +50,7 @@ function Shell() {
           <Route path="/card/:id" element={<CardScreen />} />
           <Route path="/import" element={<ImportScreen />} />
           <Route path="/import/history" element={<ImportHistory />} />
+          <Route path="/import/batch/:id" element={<ImportBatchScreen />} />
           <Route path="/add" element={<QuickAdd />} />
           <Route path="/storage" element={<StorageScreen />} />
           <Route path="/consolidate" element={<ConsolidateScreen />} />

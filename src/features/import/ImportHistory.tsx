@@ -50,15 +50,10 @@ export default function ImportHistory() {
                 ))}
               </div>
             )}
-            {b.instructions && b.instructions.length > 0 && !b.undone && (
-              <details className="mt-2 text-sm">
-                <summary className="cursor-pointer text-muted">Split instructions</summary>
-                <ol className="mt-1 list-decimal pl-5">
-                  {b.instructions.map((l, i) => (
-                    <li key={i}>{l}</li>
-                  ))}
-                </ol>
-              </details>
+            {b.instructions && b.instructions.length > 0 && (
+              <Link className="btn btn-sm mt-2" to={`/import/batch/${b.id}`}>
+                <Icon name="list" size={16} /> Sorting instructions
+              </Link>
             )}
           </li>
         ))}

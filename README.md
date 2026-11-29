@@ -56,6 +56,7 @@ The idea: scan **one bag's worth of cards** at a time, keep the scanned pile tog
 7. Tap **Import**. Everything is written in one transaction, and you get **physical instructions**, e.g.
    `Cards 1–14 → top off B1-R1-04 (36→50) (first: Opt · last: Shock)` and `Cards 15–64 → B1-R2-07 (new bag — new label)` — the first and last card names tell you exactly where to cut the stack.
 8. Tap **Print new labels** for any new bags. Every import can be undone later from **Import → History**.
+9. Left the screen before sorting? The Import page shows **View sorting instructions** for your last import, and every entry in **Import → History** has a **Sorting instructions** button that brings back the full steps.
 
 Other formats work the same way:
 
