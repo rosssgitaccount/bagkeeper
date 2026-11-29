@@ -1,0 +1,105 @@
+import { describe, expect, it } from 'vitest';
+import { formatMissing, groupPicks, isBasicLand, matchDecklist, planReturn, type InventoryItem } from './match';
+import { parseTextList } from '../import/text';
+
+let n = 0;
+function inv(name: string, quantity: number, box: number, row: number, pos: number, extra: Partial<InventoryItem> = {}): InventoryItem {
+  n++;
+  return {
+    entryId: `e${n}`,
+    scryfallId: `${name}-id`,
+    name,
+    setCode: 'tst',
+    collectorNumber: '1',
+    finish: 'nonfoil',
+    condition: 'NM',
+    language: 'en',
+    quantity,
+    locationType: 'bag',
+    locationId: `B${box}-R${row}-${String(pos).padStart(2, '0')}`,
+    locSort: box * 1e6 + row * 1e3 + pos,
+    locationLabel: `B${box}-R${row}-${String(pos).padStart(2, '0')}`,
+    ...extra,
+  };
+}
+
+const lines = (text: string) => parseTextList(text).rows.map((r) => ({ quantity: r.quantity, name: r.name, setCode: r.setCode, collectorNumber: r.collectorNumber, finish: r.finish }));
+const opts = { exactPrinting: false, ignoreBasics: false };
+const info = (items: InventoryItem[]) => (p: { locationId: string }) => {
+  const i = items.find((x) => x.locationId === p.locationId)!;
+  return { label: i.locationLabel, locSort: i.locSort };
+};
+
+describe('pick list', () => {
+  it('groups picks by bag in walking order (box → row → position)', () => {
+    const items = [inv('Sol Ring', 1, 2, 1, 3), inv('Lightning Bolt', 4, 1, 2, 7), inv('Counterspell', 1, 1, 1, 9), inv('Opt', 2, 1, 2, 1)];
+    const res = matchDecklist(lines('1 Sol Ring\n4 Lightning Bolt\n1 Counterspell\n2 Opt'), items, opts);
+    const groups = groupPicks(res.picks, info(items));
+    expect(groups.map((g) => g.label)).toEqual(['B1-R1-09', 'B1-R2-01', 'B1-R2-07', 'B2-R1-03']);
+  });
+
+  it('sorts the inbox after every bag', () => {
+    const items = [inv('Opt', 1, 0, 0, 0, { locationType: 'inbox', locationId: 'inbox', locSort: 1e9, locationLabel: 'Inbox' }), inv('Sol Ring', 1, 3, 4, 20)];
+    const res = matchDecklist(lines('1 Opt\n1 Sol Ring'), items, opts);
+    expect(groupPicks(res.picks, info(items)).map((g) => g.label)).toEqual(['B3-R4-20', 'Inbox']);
+  });
+
+  it('handles partial availability across several bags and reports the shortfall', () => {
+    const items = [inv('Lightning Bolt', 1, 1, 1, 1), inv('Lightning Bolt', 2, 1, 1, 2)];
+    const res = matchDecklist(lines('4 Lightning Bolt'), items, opts);
+    expect(res.picks.map((p) => [p.locationId, p.quantity])).toEqual([
+      ['B1-R1-02', 2],
+      ['B1-R1-01', 1],
+    ]);
+    expect(res.missing).toEqual([{ quantity: 1, name: 'Lightning Bolt' }]);
+    expect(res.lines[0]).toMatchObject({ quantity: 4, found: 3 });
+  });
+
+  it('matches any printing by default, but only the exact printing when asked', () => {
+    const items = [inv('Sol Ring', 1, 1, 1, 1, { setCode: 'c21', collectorNumber: '263' }), inv('Sol Ring', 1, 1, 1, 2, { setCode: 'cmr', collectorNumber: '472' })];
+    expect(matchDecklist(lines('2 Sol Ring (C21) 263'), items, opts).missing).toEqual([]);
+    const exact = matchDecklist(lines('2 Sol Ring (C21) 263'), items, { ...opts, exactPrinting: true });
+    expect(exact.picks.map((p) => p.locationId)).toEqual(['B1-R1-01']);
+    expect(exact.missing).toEqual([{ quantity: 1, name: 'Sol Ring' }]);
+  });
+
+  it('matches double-faced cards by front face and merges duplicate lines', () => {
+    const items = [inv('Fable of the Mirror-Breaker // Reflection of Kiki-Jiki', 2, 1, 1, 1)];
+    const res = matchDecklist(lines('1 Fable of the Mirror-Breaker\n1 Fable of the Mirror-Breaker // Reflection of Kiki-Jiki'), items, opts);
+    expect(res.picks).toHaveLength(1);
+    expect(res.picks[0].quantity).toBe(2);
+    expect(res.missing).toEqual([]);
+  });
+
+  it('never double-books copies across lines and ignores pulled (out) copies', () => {
+    const items = [inv('Opt', 1, 1, 1, 1), inv('Opt', 5, 1, 1, 2, { locationType: 'out', locationId: 'deck' })];
+    const res = matchDecklist(lines('1 Opt\n1 Opt'), items, opts);
+    expect(res.picks.reduce((s, p) => s + p.quantity, 0)).toBe(1);
+    expect(res.missing).toEqual([{ quantity: 1, name: 'Opt' }]);
+  });
+
+  it('can ignore basic lands', () => {
+    const res = matchDecklist(lines('10 Mountain\n1 Snow-Covered Island\n1 Opt'), [], { ...opts, ignoreBasics: true });
+    expect(res.missing).toEqual([{ quantity: 1, name: 'Opt' }]);
+    expect(isBasicLand('Snow-Covered Island')).toBe(true);
+    expect(isBasicLand('Island Sanctuary')).toBe(false);
+  });
+
+  it('formats the missing list as plain "qty name" lines', () => {
+    expect(formatMissing([{ quantity: 1, name: 'Black Lotus' }, { quantity: 2, name: 'Mox Pearl' }])).toBe('1 Black Lotus\n2 Mox Pearl');
+  });
+
+  it('plans returns to original bags, falling back to the Inbox for deleted bags', () => {
+    const outs = [
+      { id: 'a', quantity: 2, originLocationType: 'bag' as const, originLocationId: 'bag1' },
+      { id: 'b', quantity: 1, originLocationType: 'bag' as const, originLocationId: 'gone' },
+      { id: 'c', quantity: 1, originLocationType: 'inbox' as const, originLocationId: 'inbox' },
+    ];
+    expect(planReturn(outs, new Set(['bag1']), 'original')).toEqual([
+      { entryId: 'a', quantity: 2, destType: 'bag', destId: 'bag1' },
+      { entryId: 'b', quantity: 1, destType: 'inbox', destId: 'inbox' },
+      { entryId: 'c', quantity: 1, destType: 'inbox', destId: 'inbox' },
+    ]);
+    expect(planReturn(outs, new Set(['bag1']), 'inbox').every((m) => m.destType === 'inbox')).toBe(true);
+  });
+});

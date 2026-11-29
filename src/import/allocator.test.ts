@@ -1,0 +1,92 @@
+import { describe, expect, it } from 'vitest';
+import { autoFill, newBagPlan, nextFreePosition, splitRowsByChunks } from './allocator';
+import { describeChunk, type SlotBag, type SlotBox } from '../storage/model';
+
+const BOXES: SlotBox[] = [
+  { id: 'box1', number: 1, rows: 4 },
+  { id: 'box2', number: 2, rows: 4 },
+];
+const opts = { defaultCapacity: 75, maxBagsPerRow: 0 };
+const names = (n: number) => Array.from({ length: n }, (_, i) => `Card ${i + 1}`);
+function bag(id: string, row: number, position: number, physical: number, extra: Partial<SlotBag> = {}): SlotBag {
+  return { id, boxId: 'box1', boxNumber: 1, row, position, capacity: 75, physical, reserved: 0, status: 'open', ...extra };
+}
+
+describe('autoFill allocator', () => {
+  it('splits by capacity and creates bags from B1-R1-01 in an empty box', () => {
+    const plan = autoFill(names(200), { boxId: 'box1', row: 1, position: 1 }, [], BOXES, opts);
+    expect(plan.chunks.map((c) => [c.position, c.from, c.to, c.kind])).toEqual([
+      [1, 1, 75, 'new'],
+      [2, 76, 150, 'new'],
+      [3, 151, 200, 'new'],
+    ]);
+    expect(plan.newBags.map((b) => b.position)).toEqual([1, 2, 3]);
+    expect(plan.chunks[0].fills).toBe(true);
+    expect(plan.chunks[2].fills).toBe(false);
+  });
+
+  it('starts mid-row and tops off an existing partial start bag', () => {
+    const bags = [bag('b1', 2, 7, 60)];
+    const plan = autoFill(names(40), { boxId: 'box1', row: 2, position: 7 }, bags, BOXES, opts);
+    expect(plan.chunks.map((c) => [c.bagId === 'b1' ? 'b1' : 'new', c.position, c.from, c.to, c.before, c.after])).toEqual([
+      ['b1', 7, 1, 15, 60, 75],
+      ['new', 8, 16, 40, 0, 25],
+    ]);
+  });
+
+  it('skips full and reserved bags in the run and uses free space of open ones', () => {
+    const bags = [bag('p1', 1, 1, 75), bag('p2', 1, 2, 10, { status: 'reserved' }), bag('p3', 1, 3, 70)];
+    const plan = autoFill(names(10), { boxId: 'box1', row: 1, position: 1 }, bags, BOXES, opts);
+    expect(plan.chunks.map((c) => [c.position, c.count])).toEqual([
+      [3, 5],
+      [4, 5],
+    ]);
+  });
+
+  it('keeps scan order and reports first/last card names per chunk', () => {
+    const list = names(80);
+    const plan = autoFill(list, { boxId: 'box1', row: 2, position: 7 }, [], BOXES, opts);
+    expect(plan.chunks[0]).toMatchObject({ firstName: 'Card 1', lastName: 'Card 75' });
+    expect(plan.chunks[1]).toMatchObject({ firstName: 'Card 76', lastName: 'Card 80' });
+    expect(describeChunk(plan.chunks[0], 'B1-R2-07')).toBe('Cards 1–75 → B1-R2-07 (new bag — new label) (first: Card 1 · last: Card 75)');
+    expect(describeChunk(plan.chunks[1], 'B1-R2-08')).toBe('Cards 76–80 → B1-R2-08 (new bag — new label) (first: Card 76 · last: Card 80)');
+  });
+
+  it('wraps to the next row and box when a per-row limit is set', () => {
+    const plan = autoFill(names(160), { boxId: 'box1', row: 4, position: 9 }, [], BOXES, { ...opts, maxBagsPerRow: 10 });
+    expect(plan.chunks.map((c) => [c.boxNumber, c.row, c.position])).toEqual([
+      [1, 4, 9],
+      [1, 4, 10],
+      [2, 1, 1],
+    ]);
+  });
+
+  it('respects per-bag capacity and reserved space', () => {
+    const bags = [bag('small', 1, 1, 0, { capacity: 10 }), bag('pulled', 1, 2, 50, { reserved: 20 })];
+    const plan = autoFill(names(20), { boxId: 'box1', row: 1, position: 1 }, bags, BOXES, opts);
+    expect(plan.chunks.map((c) => [c.position, c.count, c.kind])).toEqual([
+      [1, 10, 'reuse'],
+      [2, 5, 'existing'],
+      [3, 5, 'new'],
+    ]);
+  });
+
+  it('opens a new bag at the next free position of a row', () => {
+    const bags = [bag('x', 3, 1, 10), bag('y', 3, 4, 10)];
+    expect(nextFreePosition(bags, 'box1', 3)).toBe(5);
+    const plan = newBagPlan(names(5), BOXES[0], 3, bags, opts);
+    expect(plan.newBags[0]).toMatchObject({ row: 3, position: 5 });
+  });
+
+  it('maps rows of quantities onto chunks in order', () => {
+    const plan = autoFill(names(10), { boxId: 'box1', row: 1, position: 1 }, [], BOXES, { ...opts, defaultCapacity: 4 });
+    // rows: 3, 4, 3 copies
+    expect(splitRowsByChunks([3, 4, 3], plan.chunks)).toEqual([
+      { rowIndex: 0, chunkIndex: 0, quantity: 3 },
+      { rowIndex: 1, chunkIndex: 0, quantity: 1 },
+      { rowIndex: 1, chunkIndex: 1, quantity: 3 },
+      { rowIndex: 2, chunkIndex: 1, quantity: 1 },
+      { rowIndex: 2, chunkIndex: 2, quantity: 2 },
+    ]);
+  });
+});

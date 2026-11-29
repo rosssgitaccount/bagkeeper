@@ -1,0 +1,14 @@
+node_modules
+dist
+dev-dist
+coverage
+.env
+.env.local
+*.local
+.DS_Store
+.claude/settings.local.json
+
+# Local-only files (build spec, launcher, Claude Code settings)
+PROMPT.md
+START-BUILD.bat
+.claude/

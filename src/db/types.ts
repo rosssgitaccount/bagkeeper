@@ -1,0 +1,288 @@
+// Core data model for Bagkeeper. All synced rows use UUID ids and an updatedAt (ms epoch) stamp.
+
+export type Finish = 'nonfoil' | 'foil' | 'etched';
+export type Condition = 'NM' | 'LP' | 'MP' | 'HP' | 'DMG';
+export type LocationType = 'bag' | 'inbox' | 'out' | 'binder';
+export type BoxType = 'monster3200' | 'shoebox1600' | 'box800' | 'custom';
+export type BagStatus = 'open' | 'full' | 'reserved';
+
+export const CONDITIONS: Condition[] = ['NM', 'LP', 'MP', 'HP', 'DMG'];
+export const FINISHES: Finish[] = ['nonfoil', 'foil', 'etched'];
+
+export const INBOX_ID = 'inbox';
+/** The single binder that holds valuable cards kept out of the bag system. */
+export const BINDER_ID = 'binder';
+
+export interface Box {
+  id: string;
+  /** Number used in labels: B{number}. */
+  number: number;
+  name: string;
+  type: BoxType;
+  rows: number;
+  notes?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Bag {
+  id: string;
+  boxId: string;
+  row: number;
+  position: number;
+  nickname?: string;
+  /** Per-bag capacity override. Undefined means use the global default. */
+  capacity?: number;
+  status: BagStatus;
+  /** Set when a bag was emptied (e.g. by consolidation) and kept as reusable. */
+  reusable?: boolean;
+  notes?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Entry {
+  id: string;
+  scryfallId: string;
+  locationType: LocationType;
+  /** Bag id, INBOX_ID, or pull list id when out. */
+  locationId: string;
+  quantity: number;
+  finish: Finish;
+  condition: Condition;
+  language: string;
+  tags: string[];
+  addedAt: number;
+  updatedAt: number;
+  importBatchId?: string;
+  purchasePrice?: number;
+  notes?: string;
+  /** Only for entries that are out: where the copies came from (used by Return deck and reserved space). */
+  originLocationType?: LocationType;
+  originLocationId?: string;
+}
+
+export interface CardFace {
+  name: string;
+  mana_cost?: string;
+  type_line?: string;
+  oracle_text?: string;
+  image_uris?: ImageUris;
+}
+
+export interface ImageUris {
+  small?: string;
+  normal?: string;
+  large?: string;
+  art_crop?: string;
+}
+
+export interface CachedCard {
+  id: string;
+  oracle_id?: string;
+  name: string;
+  set: string;
+  set_name: string;
+  collector_number: string;
+  rarity: string;
+  colors: string[];
+  color_identity: string[];
+  mana_cost?: string;
+  cmc: number;
+  type_line: string;
+  oracle_text?: string;
+  image_uris?: ImageUris;
+  card_faces?: CardFace[];
+  prices: { usd?: string | null; usd_foil?: string | null; usd_etched?: string | null; eur?: string | null; eur_foil?: string | null };
+  legalities?: Record<string, string>;
+  layout: string;
+  lang?: string;
+  finishes?: string[];
+  released_at?: string;
+  fetchedAt: number;
+}
+
+export type ImportSource = 'manabox' | 'delver' | 'moxfield' | 'text' | 'generic' | 'quickadd' | 'demo';
+
+export interface ImportedEntryRef {
+  entryId: string;
+  quantity: number;
+  /** True if the import created the row, false if it merged into an existing one. */
+  created: boolean;
+}
+
+export interface ImportBatch {
+  id: string;
+  source: ImportSource;
+  filename?: string;
+  date: number;
+  counts: { lines: number; cards: number; unresolved: number; skipped: number; binder?: number };
+  targetBagIds: string[];
+  targetMode: string;
+  /** Plain-language split instructions shown after the import. */
+  instructions?: string[];
+  entries: ImportedEntryRef[];
+  createdBagIds: string[];
+  undone?: boolean;
+  updatedAt: number;
+}
+
+export interface PullPick {
+  id: string;
+  lineIndex: number;
+  name: string;
+  scryfallId: string;
+  sourceEntryId: string;
+  locationType: LocationType;
+  locationId: string;
+  finish: Finish;
+  condition: Condition;
+  language: string;
+  quantity: number;
+  pulled: boolean;
+  /** Quantity actually moved out when pulled (may be lower if the source shrank). */
+  pulledQuantity?: number;
+}
+
+export interface PullLineState {
+  quantity: number;
+  name: string;
+  setCode?: string;
+  collectorNumber?: string;
+  finish?: Finish;
+  found: number;
+}
+
+export interface PullList {
+  id: string;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+  decklist: string;
+  exactPrinting: boolean;
+  ignoreBasics: boolean;
+  lines: PullLineState[];
+  picks: PullPick[];
+  missing: { quantity: number; name: string }[];
+  status: 'active' | 'returned';
+  returnedAt?: number;
+}
+
+export type Currency = 'USD' | 'EUR' | 'CAD';
+
+export interface SavedView {
+  id: string;
+  name: string;
+  query: string;
+  filters: BrowseFilters;
+  sort: SortKey;
+}
+
+export type SortKey = 'relevance' | 'name' | 'price' | 'cmc' | 'color' | 'set' | 'added' | 'location';
+
+export interface BrowseFilters {
+  colors: string[]; // W U B R G C M
+  types: string[];
+  rarities: string[];
+  sets: string[];
+  finishes: Finish[];
+  tags: string[];
+  priceBands: string[]; // lt1 | 1to5 | 5to20 | gt20
+}
+
+export const EMPTY_FILTERS: BrowseFilters = {
+  colors: [],
+  types: [],
+  rarities: [],
+  sets: [],
+  finishes: [],
+  tags: [],
+  priceBands: [],
+};
+
+export interface Settings {
+  id: string;
+  defaultCapacity: number;
+  labelFormat: string;
+  lowPct: number;
+  nearlyFullPct: number;
+  countPulledAsInBag: boolean;
+  currency: Currency;
+  cadMultiplier: number;
+  /** 0 = unlimited bags per row. */
+  maxBagsPerRow: number;
+  /** Cards worth more than this (USD, TCGplayer market via Scryfall) belong in the binder. 0 = off. */
+  binderThreshold: number;
+  /**
+   * How the physical stack relates to the scan list. 'reversed': each scanned card goes face-down on a
+   * new pile, so the last card scanned ends up on top. 'scan': the first card scanned is on top.
+   */
+  stackOrder: 'reversed' | 'scan';
+  savedViews: SavedView[];
+  columnMappings: Record<string, Record<string, string>>;
+  updatedAt: number;
+}
+
+export interface HistoryChange {
+  table: SyncedTable;
+  id: string;
+  before: unknown | null;
+}
+
+export interface HistoryItem {
+  id: string;
+  at: number;
+  label: string;
+  kind: string;
+  changes: HistoryChange[];
+  undone?: boolean;
+  updatedAt: number;
+}
+
+export interface OutboxItem {
+  /** `${table}:${rowId}` so repeated writes to one row collapse into a single push. */
+  key: string;
+  table: SyncedTable;
+  rowId: string;
+  updatedAt: number;
+  deleted: boolean;
+}
+
+export interface Tombstone {
+  key: string;
+  table: SyncedTable;
+  rowId: string;
+  deletedAt: number;
+}
+
+export interface MetaRow {
+  key: string;
+  value: unknown;
+}
+
+export const SYNCED_TABLES = ['boxes', 'bags', 'entries', 'pullLists', 'importBatches', 'settings', 'history'] as const;
+export type SyncedTable = (typeof SYNCED_TABLES)[number];
+
+/** Fixed UUID for the single settings row so it syncs as one row. */
+export const SETTINGS_ID = '00000000-0000-4000-8000-000000000001';
+
+export const DEFAULT_LABEL_FORMAT = 'B{box}-R{row}-{pos2}';
+
+export function defaultSettings(): Settings {
+  return {
+    id: SETTINGS_ID,
+    defaultCapacity: 50,
+    labelFormat: DEFAULT_LABEL_FORMAT,
+    lowPct: 30,
+    nearlyFullPct: 90,
+    countPulledAsInBag: true,
+    currency: 'USD',
+    cadMultiplier: 1.38,
+    maxBagsPerRow: 0,
+    binderThreshold: 5,
+    stackOrder: 'reversed',
+    savedViews: [],
+    columnMappings: {},
+    updatedAt: 0,
+  };
+}

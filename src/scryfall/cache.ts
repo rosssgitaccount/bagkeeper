@@ -1,0 +1,128 @@
+import { db, getMeta, setMeta } from '../db/db';
+import type { CachedCard } from '../db/types';
+import { normalizeName } from '../lib/text';
+import { chunk, scryfall, type ScryfallClient } from './client';
+import type { ScryfallCard, ScryfallSet } from './types';
+
+export const PRICE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Reduces a Scryfall card object to what Bagkeeper stores in its cache. */
+export function toCachedCard(c: ScryfallCard, now = Date.now()): CachedCard {
+  const faces = c.card_faces ?? [];
+  const faceColors = faces.flatMap((f) => f.colors ?? []);
+  const colors = c.colors ?? [...new Set(faceColors)];
+  return {
+    id: c.id,
+    oracle_id: c.oracle_id,
+    name: c.name,
+    set: c.set,
+    set_name: c.set_name,
+    collector_number: c.collector_number,
+    rarity: c.rarity,
+    colors: sortColors(colors),
+    color_identity: sortColors(c.color_identity ?? []),
+    mana_cost: c.mana_cost ?? (faces.length ? faces.map((f) => f.mana_cost).filter(Boolean).join(' // ') : undefined),
+    cmc: c.cmc ?? 0,
+    type_line: c.type_line ?? faces.map((f) => f.type_line).filter(Boolean).join(' // '),
+    oracle_text: c.oracle_text ?? (faces.length ? faces.map((f) => f.oracle_text ?? '').join('\n//\n') : undefined),
+    image_uris: pickImages(c.image_uris ?? faces[0]?.image_uris),
+    card_faces: faces.length
+      ? faces.map((f) => ({ name: f.name, mana_cost: f.mana_cost, type_line: f.type_line, oracle_text: f.oracle_text, image_uris: pickImages(f.image_uris) }))
+      : undefined,
+    prices: {
+      usd: c.prices?.usd ?? null,
+      usd_foil: c.prices?.usd_foil ?? null,
+      usd_etched: c.prices?.usd_etched ?? null,
+      eur: c.prices?.eur ?? null,
+      eur_foil: c.prices?.eur_foil ?? null,
+    },
+    legalities: c.legalities,
+    layout: c.layout,
+    lang: c.lang,
+    finishes: c.finishes,
+    released_at: c.released_at,
+    fetchedAt: now,
+  };
+}
+
+function pickImages(i: ScryfallCard['image_uris']) {
+  if (!i) return undefined;
+  return { small: i.small, normal: i.normal, large: i.large, art_crop: i.art_crop };
+}
+
+const ORDER = ['W', 'U', 'B', 'R', 'G'];
+function sortColors(c: string[]): string[] {
+  return [...c].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
+}
+
+export async function cacheScryfallCards(cards: ScryfallCard[]): Promise<CachedCard[]> {
+  const now = Date.now();
+  const cached = cards.map((c) => toCachedCard(c, now));
+  if (cached.length) await db.cardCache.bulkPut(cached);
+  return cached;
+}
+
+/** Makes sure every id is in the cache, fetching missing cards from Scryfall in batches of 75. */
+export async function ensureCards(ids: string[], client: ScryfallClient = scryfall, onProgress?: (done: number, total: number) => void): Promise<number> {
+  const unique = [...new Set(ids)];
+  const existing = await db.cardCache.bulkGet(unique);
+  const missing = unique.filter((_, i) => !existing[i]);
+  if (!missing.length) return 0;
+  const res = await client.collection(missing.map((id) => ({ id })), onProgress);
+  await cacheScryfallCards(res.data);
+  return res.data.length;
+}
+
+/** Re-fetches cached cards older than maxAge (default 7 days) to refresh prices. */
+export async function refreshStalePrices(
+  onProgress: (done: number, total: number) => void,
+  client: ScryfallClient = scryfall,
+  maxAgeMs = PRICE_MAX_AGE_MS,
+): Promise<number> {
+  const cutoff = Date.now() - maxAgeMs;
+  const stale = await db.cardCache.where('fetchedAt').below(cutoff).primaryKeys();
+  if (!stale.length) {
+    onProgress(0, 0);
+    return 0;
+  }
+  let refreshed = 0;
+  for (const batch of chunk(stale, 75)) {
+    const res = await client.collection(batch.map((id) => ({ id })));
+    await cacheScryfallCards(res.data);
+    refreshed += batch.length;
+    onProgress(refreshed, stale.length);
+  }
+  return stale.length;
+}
+
+// ---- sets (for set-name → code lookups and set icons) ----
+
+let setsMemo: ScryfallSet[] | null = null;
+const SETS_KEY = 'scryfallSets';
+
+export async function getSets(client: ScryfallClient = scryfall): Promise<ScryfallSet[]> {
+  if (setsMemo) return setsMemo;
+  const stored = await getMeta<{ at: number; sets: ScryfallSet[] } | null>(SETS_KEY, null);
+  if (stored && Date.now() - stored.at < PRICE_MAX_AGE_MS) {
+    setsMemo = stored.sets;
+    return setsMemo;
+  }
+  try {
+    const sets = (await client.sets()).map((s) => ({ code: s.code, name: s.name, icon_svg_uri: s.icon_svg_uri, released_at: s.released_at, set_type: s.set_type }));
+    setsMemo = sets;
+    await setMeta(SETS_KEY, { at: Date.now(), sets });
+    return sets;
+  } catch (err) {
+    if (stored) return stored.sets;
+    throw err;
+  }
+}
+
+export function setCodeForName(sets: ScryfallSet[], name: string): string | undefined {
+  const n = normalizeName(name);
+  return sets.find((s) => normalizeName(s.name) === n)?.code;
+}
+
+export function setIcon(sets: ScryfallSet[] | null, code: string): string | undefined {
+  return sets?.find((s) => s.code === code)?.icon_svg_uri;
+}

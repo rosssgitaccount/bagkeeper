@@ -1,0 +1,60 @@
+import { useState } from 'react';
+import type { CachedCard } from '../db/types';
+import { ManaCost } from './ManaCost';
+
+/**
+ * Lazy-loaded Scryfall image with a styled text placeholder (name, mana cost, type) shown while
+ * loading, when offline, or when the image is missing.
+ */
+export function CardImage({
+  card,
+  size = 'small',
+  face = 0,
+  className = '',
+  name,
+  eager,
+}: {
+  card?: CachedCard;
+  size?: 'small' | 'normal';
+  face?: number;
+  className?: string;
+  name?: string;
+  eager?: boolean;
+}) {
+  const [loadedSrc, setLoadedSrc] = useState<string | undefined>();
+  const [failedSrc, setFailedSrc] = useState<string | undefined>();
+  const faceData = card?.card_faces?.[face];
+  const uris = (face > 0 ? faceData?.image_uris : undefined) ?? card?.image_uris ?? card?.card_faces?.[0]?.image_uris;
+  const src = uris?.[size] ?? uris?.normal ?? uris?.small;
+  const title = faceData?.name ?? card?.name ?? name ?? 'Unknown card';
+  const cost = faceData?.mana_cost ?? card?.mana_cost;
+  const type = faceData?.type_line ?? card?.type_line;
+  const loaded = Boolean(src) && loadedSrc === src;
+  const failed = Boolean(src) && failedSrc === src;
+  return (
+    <div className={`relative aspect-[488/680] overflow-hidden rounded-[4.75%] bg-raised ${className}`}>
+      {(!loaded || failed || !src) && (
+        <div className="absolute inset-0 flex flex-col gap-1 border border-line/70 bg-gradient-to-b from-raised to-surface p-2 text-left">
+          <div className="flex items-start justify-between gap-1">
+            <span className="line-clamp-3 text-[11px] font-semibold leading-tight">{title}</span>
+            {cost && <ManaCost cost={cost} small />}
+          </div>
+          <div className="mt-auto line-clamp-2 text-[10px] leading-tight text-muted">{type}</div>
+        </div>
+      )}
+      {src && !failed && (
+        <img
+          src={src}
+          alt={title}
+          loading={eager ? 'eager' : 'lazy'}
+          decoding="async"
+          crossOrigin="anonymous"
+          referrerPolicy="no-referrer"
+          onLoad={() => setLoadedSrc(src)}
+          onError={() => setFailedSrc(src)}
+          className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-200 ${loaded ? 'opacity-100' : 'opacity-0'}`}
+        />
+      )}
+    </div>
+  );
+}

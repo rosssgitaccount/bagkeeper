@@ -1,0 +1,390 @@
+import { useMemo, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useCollection, useSessionState } from '../../db/hooks';
+import { DEFAULT_LABEL_FORMAT, INBOX_ID, type Bag, type BagStatus } from '../../db/types';
+import { formatLabel, normalizeLabel } from '../../lib/labels';
+import { EmptyState, PageHeader } from '../../components/EmptyState';
+import { BagLabel } from '../../components/BagLabel';
+import { FillBar } from '../../components/FillBar';
+import { Icon } from '../../components/Icon';
+import { CardImage } from '../../components/CardImage';
+import { FINISH_LABEL, formatDate, formatMoney, unitPrice } from '../../lib/format';
+import { deleteBag, deleteEntries, mergeBags, moveBag, setBagStatus, updateBag } from '../../db/repo';
+import { MoveDialog } from '../search/MoveDialog';
+import { Dialog } from '../../components/Dialog';
+import { BagPicker, type PickedLocation } from '../../components/BagPicker';
+import { useToast } from '../../components/Toast';
+import { undoLast } from '../../db/write';
+import { fillStatus } from '../../storage/health';
+import { BoxRowSelect } from '../import/TargetPicker';
+import type { SearchItem } from '../../search/matcher';
+
+function EditBagDialog({ bag, onClose }: { bag: Bag; onClose: () => void }) {
+  const { settings } = useCollection();
+  const [nickname, setNickname] = useState(bag.nickname ?? '');
+  const [capacity, setCapacity] = useState<string>(bag.capacity ? String(bag.capacity) : '');
+  const [notes, setNotes] = useState(bag.notes ?? '');
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title="Edit bag"
+      footer={
+        <button
+          className="btn btn-primary"
+          onClick={async () => {
+            const cap = Number(capacity);
+            await updateBag(bag.id, { nickname: nickname.trim() || undefined, capacity: cap > 0 ? cap : undefined, notes: notes.trim() || undefined });
+            onClose();
+          }}
+        >
+          Save
+        </button>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <label className="flex flex-col gap-1 text-sm font-medium">
+          Nickname
+          <input className="input" value={nickname} onChange={(e) => setNickname(e.target.value)} placeholder="e.g. Red commons" />
+        </label>
+        <label className="flex flex-col gap-1 text-sm font-medium">
+          Capacity (blank = default {settings.defaultCapacity})
+          <input className="input" type="number" min={1} inputMode="numeric" value={capacity} onChange={(e) => setCapacity(e.target.value)} />
+        </label>
+        <label className="flex flex-col gap-1 text-sm font-medium">
+          Notes
+          <textarea className="input min-h-[80px] py-2" value={notes} onChange={(e) => setNotes(e.target.value)} />
+        </label>
+      </div>
+    </Dialog>
+  );
+}
+
+function MoveBagDialog({ bag, onClose }: { bag: Bag; onClose: () => void }) {
+  const [boxId, setBoxId] = useState(bag.boxId);
+  const [row, setRow] = useState(bag.row);
+  const [position, setPosition] = useState<string>('');
+  const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
+  const navigate = useNavigate();
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title="Move bag to another box/row"
+      footer={
+        <button
+          className="btn btn-primary"
+          onClick={async () => {
+            try {
+              const res = await moveBag(bag.id, { boxId, row, position: Number(position) > 0 ? Number(position) : undefined });
+              toast.show({ message: `Relabel the physical bag: ${res.oldLabel} → ${res.newLabel}`, tone: 'warn', duration: 0, action: { label: 'Print label', onClick: () => navigate(`/labels?bags=${bag.id}`) } });
+              onClose();
+              navigate(`/bag/${encodeURIComponent(res.newLabel)}`, { replace: true });
+            } catch (e) {
+              setError((e as Error).message);
+            }
+          }}
+        >
+          Move bag
+        </button>
+      }
+    >
+      <div className="flex flex-wrap items-end gap-2">
+        <BoxRowSelect boxId={boxId} row={row} onChange={(b, r) => (setBoxId(b), setRow(r))} />
+        <label className="flex flex-col text-xs">
+          Position (blank = next free)
+          <input className="input w-28" type="number" min={1} value={position} onChange={(e) => setPosition(e.target.value)} />
+        </label>
+      </div>
+      <p className="mt-3 text-sm text-warn">The bag's ID changes. You'll need to relabel the physical bag.</p>
+      {error && <p className="mt-2 text-sm text-danger">{error}</p>}
+    </Dialog>
+  );
+}
+
+export default function BagScreen() {
+  const { ref = '' } = useParams();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const { bags, boxes, index, labelOf, slotById, thresholds, settings } = useCollection();
+  const [view, setView] = useSessionState<'list' | 'grid'>('bag.view', 'list');
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [dialog, setDialog] = useState<null | 'edit' | 'move' | 'merge' | 'delete' | 'moveCards'>(null);
+  const [mergeDest, setMergeDest] = useState<PickedLocation | null>(null);
+
+  const isInbox = ref.toLowerCase() === 'inbox';
+  const bag = useMemo(() => {
+    if (isInbox) return undefined;
+    const want = normalizeLabel(decodeURIComponent(ref));
+    const boxNum = new Map(boxes.map((b) => [b.id, b.number]));
+    return (
+      bags.find((b) => b.id === ref) ??
+      bags.find((b) => normalizeLabel(labelOf(b.id)) === want) ??
+      bags.find((b) => normalizeLabel(formatLabel(DEFAULT_LABEL_FORMAT, boxNum.get(b.boxId) ?? 0, b.row, b.position)) === want)
+    );
+  }, [bags, boxes, ref, labelOf, isInbox]);
+
+  const items: SearchItem[] = useMemo(() => {
+    const list = isInbox
+      ? index.items.filter((i) => i.entry.locationType === 'inbox' && i.entry.locationId === INBOX_ID)
+      : bag
+        ? index.items.filter((i) => i.entry.locationType === 'bag' && i.entry.locationId === bag.id)
+        : [];
+    return [...list].sort((a, b) => a.name.localeCompare(b.name));
+  }, [index, bag, isInbox]);
+  const reservedItems = useMemo(() => (bag ? index.items.filter((i) => i.entry.locationType === 'out' && i.entry.originLocationId === bag.id) : []), [index, bag]);
+
+  if (!isInbox && !bag) {
+    return (
+      <div>
+        <PageHeader title="Bag not found" back={() => navigate(-1)} />
+        <EmptyState icon="box" title={`No bag “${decodeURIComponent(ref)}”`} action={<Link className="btn" to="/storage">Storage map</Link>}>
+          It may have been moved, renumbered or deleted.
+        </EmptyState>
+      </div>
+    );
+  }
+
+  const slot = bag ? slotById.get(bag.id) : undefined;
+  const label = bag ? labelOf(bag.id) : 'Inbox';
+  const count = items.reduce((s, i) => s + i.entry.quantity, 0);
+  const value = items.reduce((s, i) => s + (unitPrice(i.card, i.entry.finish, settings) ?? 0) * i.entry.quantity, 0);
+  const st = slot ? fillStatus(slot, thresholds) : null;
+  const box = bag ? boxes.find((b) => b.id === bag.boxId) : undefined;
+  const toggle = (id: string) =>
+    setSelected((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  const allSelected = items.length > 0 && items.every((i) => selected.has(i.entry.id));
+  const setStatus = async (s: BagStatus) => {
+    if (!bag) return;
+    await setBagStatus(bag.id, s);
+    toast.show({ message: `Marked ${label} ${s}`, tone: 'success' });
+  };
+
+  return (
+    <div>
+      <PageHeader title={isInbox ? 'Inbox (unbagged)' : <BagLabel label={label} size="lg" />} back={() => navigate(-1)}>
+        {bag && (
+          <Link className="btn btn-sm" to={`/labels?bags=${bag.id}`}>
+            <Icon name="print" size={16} /> Label
+          </Link>
+        )}
+      </PageHeader>
+
+      <div className="card mb-3 p-3">
+        {bag && slot && (
+          <>
+            <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
+              {bag.nickname && <span className="font-semibold">{bag.nickname}</span>}
+              <span className="text-muted">
+                {box?.name} · row {bag.row} · position {bag.position}
+              </span>
+              <span className={`rounded px-1.5 py-0.5 text-xs font-semibold uppercase ${bag.status === 'open' ? 'bg-ok/15 text-ok' : 'bg-raised text-muted'}`}>{bag.status}</span>
+              {st === 'low' && <span className="rounded bg-warn/20 px-1.5 py-0.5 text-xs font-bold uppercase text-warn">Low</span>}
+              {st === 'empty' && <span className="rounded bg-raised px-1.5 py-0.5 text-xs font-bold uppercase text-muted">Empty{bag.reusable ? ' · reusable' : ''}</span>}
+            </div>
+            <FillBar bag={slot} thresholds={thresholds} className="mb-1" />
+            <div className="mb-2 flex justify-between text-xs text-muted">
+              <span>
+                {slot.physical} in bag{slot.reserved ? ` + ${slot.reserved} out with decks` : ''} / {slot.capacity}
+              </span>
+              <span>created {formatDate(bag.createdAt)}</span>
+            </div>
+            {bag.notes && <p className="mb-2 text-sm text-muted">{bag.notes}</p>}
+          </>
+        )}
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="font-semibold">{count} cards</span>
+          <span className="text-muted">{items.length} stacks</span>
+          <span className="text-muted">{formatMoney(value, settings.currency)}</span>
+        </div>
+        {bag && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button className="btn btn-sm" onClick={() => setDialog('edit')}>
+              Edit
+            </button>
+            {bag.status !== 'full' && (
+              <button className="btn btn-sm" onClick={() => setStatus('full')}>
+                Mark full
+              </button>
+            )}
+            {bag.status !== 'open' && (
+              <button className="btn btn-sm" onClick={() => setStatus('open')}>
+                Mark open
+              </button>
+            )}
+            {bag.status !== 'reserved' && (
+              <button className="btn btn-sm" onClick={() => setStatus('reserved')} title="Reserved bags are skipped by imports">
+                Reserve
+              </button>
+            )}
+            <button className="btn btn-sm" onClick={() => setDialog('merge')} disabled={!items.length}>
+              <Icon name="merge" size={16} /> Merge into…
+            </button>
+            <button className="btn btn-sm" onClick={() => setDialog('move')}>
+              <Icon name="move" size={16} /> Move bag
+            </button>
+            {st === 'low' && (
+              <Link className="btn btn-sm" to={`/consolidate?bag=${bag.id}`}>
+                Consolidate
+              </Link>
+            )}
+            <button className="btn btn-sm btn-danger" onClick={() => setDialog('delete')}>
+              <Icon name="trash" size={16} /> Delete
+            </button>
+          </div>
+        )}
+      </div>
+
+      {items.length === 0 ? (
+        <EmptyState icon="cards" title={isInbox ? 'Inbox is empty' : 'This bag is empty'} action={<Link className="btn" to="/import">Import cards</Link>}>
+          {isInbox ? 'Cards imported to the Inbox wait here until you move them into bags.' : 'Imports with “Recommended bags” reuse empty bags first.'}
+        </EmptyState>
+      ) : (
+        <>
+          <div className="mb-2 flex items-center gap-2">
+            <label className="flex min-h-[44px] items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="h-5 w-5 accent-[rgb(var(--accent))]"
+                checked={allSelected}
+                onChange={() => setSelected(allSelected ? new Set() : new Set(items.map((i) => i.entry.id)))}
+              />
+              Select all
+            </label>
+            <span className="flex-1" />
+            <button className="icon-btn" aria-label={view === 'grid' ? 'List view' : 'Grid view'} onClick={() => setView(view === 'grid' ? 'list' : 'grid')}>
+              <Icon name={view === 'grid' ? 'list' : 'grid'} />
+            </button>
+          </div>
+          {view === 'list' ? (
+            <ul className="card divide-y divide-line">
+              {items.map((i) => (
+                <li key={i.entry.id} className="flex items-center gap-3 px-3 py-2">
+                  <input type="checkbox" className="h-5 w-5 accent-[rgb(var(--accent))]" aria-label={`Select ${i.name}`} checked={selected.has(i.entry.id)} onChange={() => toggle(i.entry.id)} />
+                  <Link to={i.card ? `/card/${i.card.id}` : '#'} className="w-10 shrink-0">
+                    <CardImage card={i.card} name={i.name} />
+                  </Link>
+                  <Link to={i.card ? `/card/${i.card.id}` : '#'} className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-medium">{i.name}</div>
+                    <div className="truncate text-xs text-muted">
+                      {i.card?.set.toUpperCase()} #{i.card?.collector_number}
+                      {i.entry.finish !== 'nonfoil' && ` · ${FINISH_LABEL[i.entry.finish]}`}
+                      {i.entry.condition !== 'NM' && ` · ${i.entry.condition}`}
+                      {i.entry.language !== 'en' && ` · ${i.entry.language}`}
+                      {i.entry.tags.length > 0 && ` · ${i.entry.tags.map((t) => `#${t}`).join(' ')}`}
+                    </div>
+                  </Link>
+                  <span className="font-semibold tabular-nums">×{i.entry.quantity}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="grid grid-cols-3 gap-2 min-[520px]:grid-cols-4 md:grid-cols-6">
+              {items.map((i) => (
+                <button key={i.entry.id} className={`relative rounded-lg p-0.5 ${selected.has(i.entry.id) ? 'ring-2 ring-accent' : ''}`} onClick={() => toggle(i.entry.id)} aria-pressed={selected.has(i.entry.id)} aria-label={`Select ${i.name}`}>
+                  <CardImage card={i.card} name={i.name} />
+                  <span className="absolute right-1 top-1 rounded bg-black/75 px-1 text-xs font-bold text-white">×{i.entry.quantity}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {reservedItems.length > 0 && (
+            <p className="mt-3 text-sm text-muted">
+              {reservedItems.reduce((s, i) => s + i.entry.quantity, 0)} more cards from this bag are out with decks and still reserve their space.
+            </p>
+          )}
+        </>
+      )}
+
+      {selected.size > 0 && (
+        <div className="fixed inset-x-0 bottom-[64px] z-30 px-4 min-[900px]:bottom-4 min-[900px]:left-60">
+          <div className="mx-auto flex max-w-xl items-center gap-2 rounded-xl border border-accent/60 bg-raised p-2 shadow-xl">
+            <span className="flex-1 px-2 text-sm">{selected.size} selected</span>
+            <button
+              className="btn btn-sm btn-danger"
+              onClick={async () => {
+                await deleteEntries([...selected]);
+                setSelected(new Set());
+                toast.show({ message: 'Deleted', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+              }}
+            >
+              <Icon name="trash" size={16} />
+            </button>
+            <button className="btn btn-sm btn-primary" onClick={() => setDialog('moveCards')}>
+              <Icon name="move" size={16} /> Move out…
+            </button>
+          </div>
+        </div>
+      )}
+
+      {dialog === 'moveCards' && (
+        <MoveDialog
+          open
+          onClose={() => setDialog(null)}
+          moves={[...selected].map((id) => ({ entryId: id, max: items.find((i) => i.entry.id === id)?.entry.quantity }))}
+          excludeBagId={bag?.id}
+          onDone={() => setSelected(new Set())}
+        />
+      )}
+      {dialog === 'edit' && bag && <EditBagDialog bag={bag} onClose={() => setDialog(null)} />}
+      {dialog === 'move' && bag && <MoveBagDialog bag={bag} onClose={() => setDialog(null)} />}
+      {dialog === 'merge' && bag && (
+        <Dialog
+          open
+          onClose={() => setDialog(null)}
+          title={`Merge ${label} into another bag`}
+          footer={
+            <button
+              className="btn btn-primary"
+              disabled={!mergeDest}
+              onClick={async () => {
+                if (!mergeDest) return;
+                await mergeBags(bag.id, mergeDest.id);
+                setDialog(null);
+                toast.show({ message: `Merged ${label} into ${labelOf(mergeDest.id)}`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+              }}
+            >
+              Merge {count} cards
+            </button>
+          }
+        >
+          <BagPicker includeInbox={false} value={mergeDest} onChange={setMergeDest} exclude={[bag.id]} label="Destination bag" />
+          <p className="mt-2 text-sm text-muted">All cards move to the destination. Pulled cards from this bag will return there instead.</p>
+        </Dialog>
+      )}
+      {dialog === 'delete' && bag && (
+        <Dialog open onClose={() => setDialog(null)} title={`Delete ${label}?`}>
+          <p className="mb-3 text-sm">What should happen to the {count} cards in it?</p>
+          <div className="flex flex-col gap-2">
+            <button
+              className="btn"
+              onClick={async () => {
+                await deleteBag(bag.id, 'inbox');
+                toast.show({ message: `Deleted ${label}; cards moved to the Inbox`, action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+                navigate('/storage');
+              }}
+            >
+              Delete bag, move cards to Inbox
+            </button>
+            <button
+              className="btn btn-danger"
+              onClick={async () => {
+                await deleteBag(bag.id, 'delete');
+                toast.show({ message: `Deleted ${label} and its cards`, action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+                navigate('/storage');
+              }}
+            >
+              Delete bag and its cards
+            </button>
+          </div>
+        </Dialog>
+      )}
+    </div>
+  );
+}

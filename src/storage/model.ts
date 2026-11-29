@@ -1,0 +1,153 @@
+import type { BagStatus } from '../db/types';
+
+/** A bag reduced to what the planner needs. Counts are numbers of cards (copies). */
+export interface SlotBag {
+  id: string;
+  boxId: string;
+  boxNumber: number;
+  row: number;
+  position: number;
+  capacity: number;
+  /** Cards physically in the bag. */
+  physical: number;
+  /** Cards pulled to a deck whose original location is this bag (space they still reserve). */
+  reserved: number;
+  status: BagStatus;
+  reusable?: boolean;
+}
+
+export interface SlotBox {
+  id: string;
+  number: number;
+  rows: number;
+}
+
+export interface NewBagSpec {
+  /** Temporary id used by chunks until the real bag is created. */
+  tempId: string;
+  boxId: string;
+  boxNumber: number;
+  row: number;
+  position: number;
+  capacity: number;
+}
+
+export type ChunkKind = 'new' | 'topoff' | 'reuse' | 'existing';
+
+export interface AllocationChunk {
+  bagId: string;
+  kind: ChunkKind;
+  boxNumber: number;
+  row: number;
+  position: number;
+  /** 1-based index of the first and last card (copy) of this chunk in scan order. */
+  from: number;
+  to: number;
+  count: number;
+  before: number;
+  after: number;
+  capacity: number;
+  firstName: string;
+  lastName: string;
+  fills: boolean;
+}
+
+export interface AllocationPlan {
+  chunks: AllocationChunk[];
+  newBags: NewBagSpec[];
+}
+
+export interface PlannerOptions {
+  defaultCapacity: number;
+  /** 0 = unlimited positions per row. */
+  maxBagsPerRow: number;
+}
+
+/** Space a bag can still take: capacity minus physical cards minus space reserved for pulled cards. */
+export function freeSpace(bag: SlotBag): number {
+  return Math.max(0, bag.capacity - bag.physical - bag.reserved);
+}
+
+export function occupied(bag: SlotBag): number {
+  return bag.physical + bag.reserved;
+}
+
+export function compareSlots(a: { boxNumber: number; row: number; position: number }, b: { boxNumber: number; row: number; position: number }): number {
+  return a.boxNumber - b.boxNumber || a.row - b.row || a.position - b.position;
+}
+
+/** 0 = same box and row as the reference bag, 1 = same box, 2 = elsewhere. */
+export function proximity(bag: { boxId: string; row: number }, ref: { boxId: string; row: number } | undefined): number {
+  if (!ref) return 2;
+  if (bag.boxId === ref.boxId && bag.row === ref.row) return 0;
+  if (bag.boxId === ref.boxId) return 1;
+  return 2;
+}
+
+let tempCounter = 0;
+export function tempBagId(): string {
+  tempCounter += 1;
+  return `new-bag-${tempCounter}`;
+}
+
+/** Iterates slot positions after (boxId,row,position), moving to the next row/box when a row limit is set. */
+export function nextSlotAfter(
+  boxes: SlotBox[],
+  slot: { boxId: string; row: number; position: number },
+  maxBagsPerRow: number,
+): { boxId: string; row: number; position: number } {
+  const position = slot.position + 1;
+  if (!maxBagsPerRow || position <= maxBagsPerRow) return { ...slot, position };
+  const sorted = [...boxes].sort((a, b) => a.number - b.number);
+  const boxIdx = sorted.findIndex((b) => b.id === slot.boxId);
+  const box = sorted[boxIdx];
+  if (box && slot.row < box.rows) return { boxId: slot.boxId, row: slot.row + 1, position: 1 };
+  const nextBox = sorted[boxIdx + 1];
+  if (nextBox) return { boxId: nextBox.id, row: 1, position: 1 };
+  // No more room anywhere: keep going past the row limit rather than failing.
+  return { ...slot, position };
+}
+
+/** Plain-language instruction for one chunk of a physical stack. */
+export function describeChunk(chunk: AllocationChunk, label: string): string {
+  const range = chunk.from === chunk.to ? `Card ${chunk.from}` : `Cards ${chunk.from}–${chunk.to}`;
+  const names = chunk.from === chunk.to ? ` (${chunk.firstName})` : ` (first: ${chunk.firstName} · last: ${chunk.lastName})`;
+  switch (chunk.kind) {
+    case 'new':
+      return `${range} → ${label} (new bag — new label)${names}`;
+    case 'topoff':
+      return `${range} → top off ${label} (${chunk.before}→${chunk.after})${names}`;
+    case 'reuse':
+      return `${range} → ${label} (reuse empty bag, 0→${chunk.after})${names}`;
+    default:
+      return `${range} → ${label} (${chunk.before}→${chunk.after})${names}`;
+  }
+}
+
+export function makeChunk(
+  bag: { id: string; boxNumber: number; row: number; position: number; capacity: number },
+  kind: ChunkKind,
+  before: number,
+  startIndex: number,
+  count: number,
+  names: string[],
+): AllocationChunk {
+  const from = startIndex + 1;
+  const to = startIndex + count;
+  return {
+    bagId: bag.id,
+    kind,
+    boxNumber: bag.boxNumber,
+    row: bag.row,
+    position: bag.position,
+    from,
+    to,
+    count,
+    before,
+    after: before + count,
+    capacity: bag.capacity,
+    firstName: names[startIndex] ?? '',
+    lastName: names[startIndex + count - 1] ?? '',
+    fills: before + count >= bag.capacity,
+  };
+}

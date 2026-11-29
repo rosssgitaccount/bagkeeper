@@ -1,0 +1,162 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root,
+[data-theme='dark'] {
+  --bg: 22 24 28;
+  --surface: 31 34 40;
+  --raised: 42 46 54;
+  --line: 56 61 71;
+  --ink: 232 234 238;
+  --muted: 156 162 172;
+  --accent: 212 162 83;
+  --accent-ink: 22 24 28;
+  --label: 243 236 216;
+  --label-ink: 22 22 22;
+  --ok: 96 172 116;
+  --warn: 220 165 64;
+  --danger: 222 98 86;
+  color-scheme: dark;
+}
+
+[data-theme='light'] {
+  --bg: 244 243 239;
+  --surface: 255 255 255;
+  --raised: 235 233 227;
+  --line: 210 206 196;
+  --ink: 28 30 34;
+  --muted: 92 97 106;
+  --accent: 150 102 24;
+  --accent-ink: 255 255 255;
+  --label: 250 243 222;
+  --label-ink: 20 20 20;
+  --ok: 46 128 70;
+  --warn: 170 112 10;
+  --danger: 186 52 42;
+  color-scheme: light;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply bg-bg text-ink antialiased;
+    min-height: 100dvh;
+    overflow-x: hidden;
+  }
+  input,
+  select,
+  textarea {
+    font-size: 16px; /* avoids iOS zoom on focus */
+  }
+  input[type='search']::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+  :focus-visible {
+    outline: 2px solid rgb(var(--accent));
+    outline-offset: 2px;
+  }
+  button {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-line bg-raised px-4 text-sm font-medium text-ink transition-colors hover:bg-line/60 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply border-accent bg-accent text-accent-ink hover:bg-accent/90;
+  }
+  .btn-danger {
+    @apply border-danger/60 bg-danger/15 text-danger hover:bg-danger/25;
+  }
+  .btn-ghost {
+    @apply border-transparent bg-transparent hover:bg-raised;
+  }
+  .btn-sm {
+    @apply min-h-[36px] px-3 text-xs;
+  }
+  .icon-btn {
+    @apply inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink hover:bg-raised;
+  }
+  .input {
+    @apply min-h-[44px] w-full rounded-lg border border-line bg-surface px-3 text-base text-ink placeholder:text-muted/80 focus:border-accent focus:outline-none;
+  }
+  .select {
+    @apply min-h-[44px] rounded-lg border border-line bg-surface px-3 text-base text-ink focus:border-accent focus:outline-none;
+  }
+  .card {
+    @apply rounded-xl border border-line bg-surface;
+  }
+  .chip {
+    @apply inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-sm text-ink transition-colors hover:bg-raised;
+  }
+  .chip[aria-pressed='true'] {
+    @apply border-accent bg-accent/15 text-ink;
+  }
+  .label-tag {
+    @apply inline-flex items-center rounded-[4px] border border-black/20 bg-label px-1.5 py-0.5 font-mono font-extrabold tracking-wide text-label-ink shadow-[inset_0_-1px_0_rgba(0,0,0,0.12)];
+  }
+  .section-title {
+    @apply text-xs font-semibold uppercase tracking-wider text-muted;
+  }
+}
+
+/* Native scroll-snap carousel */
+.snap-x-mandatory {
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.snap-x-mandatory::-webkit-scrollbar {
+  display: none;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+
+/* Printable label sheet: 2" × 1" labels */
+@media print {
+  @page {
+    margin: 0.4in;
+  }
+  html,
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-sheet {
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  #root > div {
+    padding-left: 0 !important;
+  }
+  main {
+    padding: 0 !important;
+    max-width: none !important;
+  }
+  .print-label {
+    border-color: #bbb !important;
+  }
+}
+.print-label {
+  width: 2in;
+  height: 1in;
+  box-sizing: border-box;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}

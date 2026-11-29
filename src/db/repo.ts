@@ -1,0 +1,803 @@
+import { db, getMeta, setMeta } from './db';
+import { write, type WriteContext } from './write';
+import {
+  BINDER_ID,
+  INBOX_ID,
+  SETTINGS_ID,
+  defaultSettings,
+  type Bag,
+  type BagStatus,
+  type Box,
+  type BoxType,
+  type Entry,
+  type ImportBatch,
+  type ImportSource,
+  type ImportedEntryRef,
+  type LocationType,
+  type PullList,
+  type Settings,
+} from './types';
+import { uuid } from '../lib/ids';
+import { formatLabel } from '../lib/labels';
+import { nextFreePosition, splitRowsByChunks } from '../import/allocator';
+import type { AllocationPlan } from '../storage/model';
+import { describeChunk } from '../storage/model';
+import type { ImportRow } from '../import/types';
+import { computeSlotBags } from '../storage/slots';
+import { newlyLowBags } from '../storage/health';
+import type { SlotBag } from '../storage/model';
+import { matchDecklist, planReturn, type InventoryItem } from '../pull/match';
+import { parseTextList } from '../import/text';
+import type { CachedCard } from './types';
+import { renumberRow as planRenumber } from '../storage/planner';
+import { nameKey } from '../lib/text';
+
+// ---------------------------------------------------------------- settings
+
+export async function getSettings(): Promise<Settings> {
+  const s = await db.settings.get(SETTINGS_ID);
+  return { ...defaultSettings(), ...(s ?? {}) };
+}
+
+export async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
+  const current = await getSettings();
+  return write((w) => w.put('settings', { ...current, ...patch, id: SETTINGS_ID }));
+}
+
+// ---------------------------------------------------------------- boxes
+
+export const BOX_TYPES: { value: BoxType; label: string; rows: number }[] = [
+  { value: 'monster3200', label: 'Monster 3200', rows: 4 },
+  { value: 'shoebox1600', label: 'Shoebox 1600', rows: 2 },
+  { value: 'box800', label: '800-count', rows: 1 },
+  { value: 'custom', label: 'Custom', rows: 1 },
+];
+
+export async function createBox(input: { name?: string; type: BoxType; rows?: number; notes?: string; number?: number }): Promise<Box> {
+  const boxes = await db.boxes.toArray();
+  const number = input.number ?? boxes.reduce((m, b) => Math.max(m, b.number), 0) + 1;
+  if (boxes.some((b) => b.number === number)) throw new Error(`Box ${number} already exists`);
+  const now = Date.now();
+  const box: Box = {
+    id: uuid(),
+    number,
+    name: input.name?.trim() || `Box ${number}`,
+    type: input.type,
+    rows: Math.max(1, input.rows ?? BOX_TYPES.find((t) => t.value === input.type)?.rows ?? 1),
+    notes: input.notes,
+    createdAt: now,
+    updatedAt: now,
+  };
+  return write((w) => w.put('boxes', box), { label: `Create ${box.name}`, kind: 'box' });
+}
+
+export async function updateBox(id: string, patch: Partial<Box>): Promise<void> {
+  if (patch.number !== undefined) {
+    const clash = await db.boxes.where('number').equals(patch.number).first();
+    if (clash && clash.id !== id) throw new Error(`Box number ${patch.number} is already used by ${clash.name}`);
+  }
+  await write(async (w) => {
+    await w.update<Box>('boxes', id, patch);
+  }, { label: 'Edit box', kind: 'box' });
+}
+
+/** Deletes a box and its bags; cards in those bags go to the Inbox. */
+export async function deleteBox(id: string): Promise<void> {
+  const box = await db.boxes.get(id);
+  if (!box) return;
+  await write(async (w) => {
+    const bags = await db.bags.where('boxId').equals(id).toArray();
+    for (const bag of bags) await emptyBagInto(w, bag.id, 'inbox', INBOX_ID);
+    await w.bulkRemove('bags', bags.map((b) => b.id));
+    await w.remove('boxes', id);
+  }, { label: `Delete ${box.name}`, kind: 'delete' });
+}
+
+// ---------------------------------------------------------------- bags
+
+export async function labelFor(bag: Bag, settings?: Settings): Promise<string> {
+  const s = settings ?? (await getSettings());
+  const box = await db.boxes.get(bag.boxId);
+  return formatLabel(s.labelFormat, box?.number ?? 0, bag.row, bag.position);
+}
+
+async function assertSlotFree(boxId: string, row: number, position: number, exceptId?: string) {
+  const clash = await db.bags.where('[boxId+row+position]').equals([boxId, row, position]).first();
+  if (clash && clash.id !== exceptId) throw new Error('A bag already uses that position');
+}
+
+export async function createBag(input: { boxId: string; row: number; position?: number; capacity?: number; nickname?: string; notes?: string }): Promise<Bag> {
+  const box = await db.boxes.get(input.boxId);
+  if (!box) throw new Error('Box not found');
+  if (input.row < 1 || input.row > box.rows) throw new Error(`${box.name} has rows 1–${box.rows}`);
+  const all = await db.bags.where('boxId').equals(input.boxId).toArray();
+  const position = input.position ?? nextFreePosition(all, input.boxId, input.row);
+  await assertSlotFree(input.boxId, input.row, position);
+  const now = Date.now();
+  const bag: Bag = {
+    id: uuid(),
+    boxId: input.boxId,
+    row: input.row,
+    position,
+    capacity: input.capacity,
+    nickname: input.nickname,
+    notes: input.notes,
+    status: 'open',
+    createdAt: now,
+    updatedAt: now,
+  };
+  return write((w) => w.put('bags', bag), { label: 'Create bag', kind: 'bag' });
+}
+
+export async function updateBag(id: string, patch: Partial<Bag>, label = 'Edit bag'): Promise<void> {
+  await write(async (w) => {
+    await w.update<Bag>('bags', id, patch);
+  }, { label, kind: 'bag' });
+}
+
+export async function setBagStatus(id: string, status: BagStatus): Promise<void> {
+  await updateBag(id, { status, reusable: false }, `Mark bag ${status}`);
+}
+
+/** Moves a bag to another box/row/position. Returns the old and new labels so the UI can warn. */
+export async function moveBag(id: string, to: { boxId: string; row: number; position?: number }): Promise<{ oldLabel: string; newLabel: string }> {
+  const bag = await db.bags.get(id);
+  if (!bag) throw new Error('Bag not found');
+  const box = await db.boxes.get(to.boxId);
+  if (!box) throw new Error('Box not found');
+  if (to.row < 1 || to.row > box.rows) throw new Error(`${box.name} has rows 1–${box.rows}`);
+  const all = await db.bags.where('boxId').equals(to.boxId).toArray();
+  const position = to.position ?? nextFreePosition(all.filter((b) => b.id !== id), to.boxId, to.row);
+  await assertSlotFree(to.boxId, to.row, position, id);
+  const settings = await getSettings();
+  const oldLabel = await labelFor(bag, settings);
+  const moved = { ...bag, boxId: to.boxId, row: to.row, position };
+  await write((w) => w.put('bags', moved), { label: `Move bag ${oldLabel}`, kind: 'bag' });
+  return { oldLabel, newLabel: formatLabel(settings.labelFormat, box.number, to.row, position) };
+}
+
+/** Moves every card out of a bag (and re-points reservations of pulled cards). */
+async function emptyBagInto(w: WriteContext, bagId: string, destType: LocationType, destId: string) {
+  const entries = await db.entries.where('[locationType+locationId]').equals(['bag', bagId]).toArray();
+  for (const e of entries) await moveQuantity(w, e, e.quantity, destType, destId);
+  const reserved = await db.entries.where('originLocationId').equals(bagId).toArray();
+  for (const e of reserved) await w.put('entries', { ...e, originLocationType: destType, originLocationId: destId });
+}
+
+export async function deleteBag(id: string, cards: 'inbox' | 'delete' = 'inbox'): Promise<void> {
+  const bag = await db.bags.get(id);
+  if (!bag) return;
+  const label = await labelFor(bag);
+  await withHealthCheck([], () =>
+    write(async (w) => {
+      if (cards === 'inbox') await emptyBagInto(w, id, 'inbox', INBOX_ID);
+      else {
+        const entries = await db.entries.where('[locationType+locationId]').equals(['bag', id]).toArray();
+        await w.bulkRemove('entries', entries.map((e) => e.id));
+        const reserved = await db.entries.where('originLocationId').equals(id).toArray();
+        for (const e of reserved) await w.put('entries', { ...e, originLocationType: 'inbox', originLocationId: INBOX_ID });
+      }
+      await w.remove('bags', id);
+    }, { label: `Delete bag ${label}`, kind: 'delete' }),
+  );
+}
+
+/** Moves all cards from one bag into another (merge rule applies). */
+export async function mergeBags(sourceId: string, destId: string, label?: string): Promise<void> {
+  if (sourceId === destId) return;
+  const [src, dst] = await Promise.all([db.bags.get(sourceId), db.bags.get(destId)]);
+  if (!src || !dst) throw new Error('Bag not found');
+  const settings = await getSettings();
+  const srcLabel = await labelFor(src, settings);
+  const dstLabel = await labelFor(dst, settings);
+  await withHealthCheck([sourceId, destId], () =>
+    write(async (w) => {
+      await emptyBagInto(w, sourceId, 'bag', destId);
+      const fresh = await w.get<Bag>('bags', sourceId);
+      if (fresh && fresh.status === 'full') await w.put('bags', { ...fresh, status: 'open' });
+    }, { label: label ?? `Merge ${srcLabel} → ${dstLabel}`, kind: 'move' }),
+  );
+}
+
+/** Renumbers a row to close gaps. Returns the label changes to make physically. */
+export async function renumberRow(boxId: string, row: number): Promise<{ bagId: string; from: string; to: string }[]> {
+  const box = await db.boxes.get(boxId);
+  if (!box) return [];
+  const settings = await getSettings();
+  const bags = (await db.bags.where('boxId').equals(boxId).toArray()).filter((b) => b.row === row);
+  const changes = planRenumber(bags);
+  if (!changes.length) return [];
+  await write(async (w) => {
+    for (const c of changes) {
+      const bag = bags.find((b) => b.id === c.id)!;
+      await w.put('bags', { ...bag, position: c.to });
+    }
+  }, { label: `Renumber ${box.name} row ${row}`, kind: 'bag' });
+  return changes.map((c) => ({
+    bagId: c.id,
+    from: formatLabel(settings.labelFormat, box.number, row, c.from),
+    to: formatLabel(settings.labelFormat, box.number, row, c.to),
+  }));
+}
+
+// ---------------------------------------------------------------- entries & merge rule
+
+/** Entries merge when the card, finish, condition, language and location match (and origin, for pulled cards). */
+export function mergeKey(e: Pick<Entry, 'scryfallId' | 'finish' | 'condition' | 'language' | 'locationType' | 'locationId' | 'originLocationId'>): string {
+  return [e.scryfallId, e.finish, e.condition, e.language, e.locationType, e.locationId, e.locationType === 'out' ? e.originLocationId ?? '' : ''].join('|');
+}
+
+export type NewEntryFields = Pick<Entry, 'scryfallId' | 'finish' | 'condition' | 'language'> &
+  Partial<Pick<Entry, 'tags' | 'importBatchId' | 'purchasePrice' | 'notes' | 'originLocationType' | 'originLocationId' | 'addedAt'>>;
+
+/**
+ * Adds copies to a location. If a stack with the same merge key exists there, its quantity is
+ * incremented instead of creating a duplicate row.
+ */
+export async function addToLocation(
+  w: WriteContext,
+  fields: NewEntryFields,
+  quantity: number,
+  locationType: LocationType,
+  locationId: string,
+): Promise<{ entry: Entry; created: boolean }> {
+  const probe = { ...fields, locationType, locationId };
+  const key = mergeKey(probe);
+  const here = await db.entries.where('[locationType+locationId]').equals([locationType, locationId]).toArray();
+  const existing = here.find((e) => mergeKey(e) === key);
+  if (existing) {
+    const tags = fields.tags?.length ? [...new Set([...existing.tags, ...fields.tags])] : existing.tags;
+    const entry = await w.put('entries', { ...existing, quantity: existing.quantity + quantity, tags });
+    return { entry, created: false };
+  }
+  const entry: Entry = {
+    id: uuid(),
+    scryfallId: fields.scryfallId,
+    locationType,
+    locationId,
+    quantity,
+    finish: fields.finish,
+    condition: fields.condition,
+    language: fields.language || 'en',
+    tags: fields.tags ?? [],
+    addedAt: fields.addedAt ?? w.now,
+    updatedAt: w.now,
+    importBatchId: fields.importBatchId,
+    purchasePrice: fields.purchasePrice,
+    notes: fields.notes,
+    originLocationType: locationType === 'out' ? fields.originLocationType : undefined,
+    originLocationId: locationType === 'out' ? fields.originLocationId : undefined,
+  };
+  await w.put('entries', entry);
+  return { entry, created: true };
+}
+
+/** Moves `quantity` copies of an entry to another location, merging with an existing stack there. */
+export async function moveQuantity(
+  w: WriteContext,
+  entry: Entry,
+  quantity: number,
+  destType: LocationType,
+  destId: string,
+  origin?: { type: LocationType; id: string },
+): Promise<Entry | undefined> {
+  const qty = Math.min(quantity, entry.quantity);
+  if (qty <= 0) return undefined;
+  if (entry.locationType === destType && entry.locationId === destId) return entry;
+  const fields: NewEntryFields = {
+    scryfallId: entry.scryfallId,
+    finish: entry.finish,
+    condition: entry.condition,
+    language: entry.language,
+    tags: entry.tags,
+    importBatchId: entry.importBatchId,
+    purchasePrice: entry.purchasePrice,
+    notes: entry.notes,
+    addedAt: entry.addedAt,
+    originLocationType: origin?.type,
+    originLocationId: origin?.id,
+  };
+  if (qty >= entry.quantity) {
+    const probe = { ...entry, locationType: destType, locationId: destId, originLocationId: origin?.id };
+    const here = await db.entries.where('[locationType+locationId]').equals([destType, destId]).toArray();
+    const target = here.find((e) => e.id !== entry.id && mergeKey(e) === mergeKey(probe));
+    if (target) {
+      await w.remove('entries', entry.id);
+      return w.put('entries', { ...target, quantity: target.quantity + qty, tags: [...new Set([...target.tags, ...entry.tags])] });
+    }
+    return w.put('entries', {
+      ...entry,
+      locationType: destType,
+      locationId: destId,
+      originLocationType: destType === 'out' ? origin?.type : undefined,
+      originLocationId: destType === 'out' ? origin?.id : undefined,
+    });
+  }
+  await w.put('entries', { ...entry, quantity: entry.quantity - qty });
+  const { entry: moved } = await addToLocation(w, fields, qty, destType, destId);
+  return moved;
+}
+
+/** Bags touched by entries (for low-bag checks). */
+async function bagsOfEntries(ids: string[]): Promise<string[]> {
+  const entries = await db.entries.bulkGet(ids);
+  const out = new Set<string>();
+  for (const e of entries) {
+    if (!e) continue;
+    if (e.locationType === 'bag') out.add(e.locationId);
+    if (e.originLocationType === 'bag' && e.originLocationId) out.add(e.originLocationId);
+  }
+  return [...out];
+}
+
+export async function moveEntries(moves: { entryId: string; quantity?: number }[], destType: LocationType, destId: string, label?: string): Promise<void> {
+  const touched = await bagsOfEntries(moves.map((m) => m.entryId));
+  let destLabel = destType === 'binder' ? 'Binder' : 'Inbox';
+  if (destType === 'bag') {
+    const bag = await db.bags.get(destId);
+    if (!bag) throw new Error('Bag not found');
+    destLabel = await labelFor(bag);
+  }
+  const total = moves.length;
+  await withHealthCheck([...touched, ...(destType === 'bag' ? [destId] : [])], () =>
+    write(async (w) => {
+      const fullBags = new Set<string>();
+      for (const m of moves) {
+        const e = await w.get<Entry>('entries', m.entryId);
+        if (!e) continue;
+        if (e.locationType === 'bag') fullBags.add(e.locationId);
+        await moveQuantity(w, e, m.quantity ?? e.quantity, destType, destId);
+      }
+      await reopenBags(w, [...fullBags]);
+    }, { label: label ?? `Move ${total === 1 ? '1 stack' : `${total} stacks`} to ${destLabel}`, kind: 'move' }),
+  );
+  if (destType === 'bag') await setMeta('lastBagId', destId);
+}
+
+/** Bags marked full go back to open when cards leave them. */
+async function reopenBags(w: WriteContext, bagIds: string[]) {
+  const settings = await getSettings();
+  for (const id of bagIds) {
+    const bag = await w.get<Bag>('bags', id);
+    if (!bag || bag.status !== 'full') continue;
+    const entries = await db.entries.where('[locationType+locationId]').equals(['bag', id]).toArray();
+    const reserved = await db.entries.where('originLocationId').equals(id).toArray();
+    const count = entries.reduce((s, e) => s + e.quantity, 0) + reserved.reduce((s, e) => s + e.quantity, 0);
+    const cap = bag.capacity ?? settings.defaultCapacity;
+    if (count < cap) await w.put('bags', { ...bag, status: 'open' as const });
+  }
+}
+
+export async function setEntryQuantity(entryId: string, quantity: number): Promise<void> {
+  const touched = await bagsOfEntries([entryId]);
+  await withHealthCheck(touched, () =>
+    write(async (w) => {
+      const e = await w.get<Entry>('entries', entryId);
+      if (!e) return;
+      if (quantity <= 0) await w.remove('entries', entryId);
+      else await w.put('entries', { ...e, quantity });
+      if (quantity < e.quantity && e.locationType === 'bag') await reopenBags(w, [e.locationId]);
+    }, { label: quantity <= 0 ? 'Remove cards' : 'Change quantity', kind: quantity <= 0 ? 'delete' : 'edit' }),
+  );
+}
+
+export async function updateEntry(entryId: string, patch: Partial<Pick<Entry, 'finish' | 'condition' | 'language' | 'notes' | 'purchasePrice' | 'tags'>>): Promise<void> {
+  await write(async (w) => {
+    const e = await w.get<Entry>('entries', entryId);
+    if (!e) return;
+    const next = { ...e, ...patch };
+    const here = await db.entries.where('[locationType+locationId]').equals([e.locationType, e.locationId]).toArray();
+    const dup = here.find((x) => x.id !== e.id && mergeKey(x) === mergeKey(next));
+    if (dup) {
+      await w.remove('entries', e.id);
+      await w.put('entries', { ...dup, quantity: dup.quantity + e.quantity, tags: [...new Set([...dup.tags, ...next.tags])] });
+    } else await w.put('entries', next);
+  }, { label: 'Edit cards', kind: 'edit' });
+}
+
+export function normalizeTag(tag: string): string {
+  return tag.trim().toLowerCase().replace(/\s+/g, '-');
+}
+
+export async function setEntryTags(entryId: string, tags: string[]): Promise<void> {
+  const clean = [...new Set(tags.map(normalizeTag).filter(Boolean))];
+  await write(async (w) => {
+    await w.update<Entry>('entries', entryId, { tags: clean });
+  }, { label: 'Edit tags', kind: 'edit' });
+}
+
+export async function addTagToEntries(entryIds: string[], tag: string): Promise<void> {
+  const t = normalizeTag(tag);
+  if (!t) return;
+  await write(async (w) => {
+    for (const id of entryIds) {
+      const e = await w.get<Entry>('entries', id);
+      if (e && !e.tags.includes(t)) await w.put('entries', { ...e, tags: [...e.tags, t] });
+    }
+  }, { label: `Tag ${entryIds.length} stack(s) #${t}`, kind: 'edit' });
+}
+
+export async function deleteEntries(entryIds: string[]): Promise<void> {
+  const touched = await bagsOfEntries(entryIds);
+  await withHealthCheck(touched, () =>
+    write(async (w) => {
+      await w.bulkRemove('entries', entryIds);
+      await reopenBags(w, touched);
+    }, { label: `Delete ${entryIds.length} stack(s)`, kind: 'delete' }),
+  );
+}
+
+// ---------------------------------------------------------------- health watch
+
+type LowListener = (bags: SlotBag[]) => void;
+const lowListeners = new Set<LowListener>();
+export function onBagsBecameLow(fn: LowListener): () => void {
+  lowListeners.add(fn);
+  return () => lowListeners.delete(fn);
+}
+
+export async function loadSlotBags(bagIds?: string[]): Promise<SlotBag[]> {
+  const settings = await getSettings();
+  const [bags, boxes] = await Promise.all([bagIds ? db.bags.bulkGet(bagIds) : db.bags.toArray(), db.boxes.toArray()]);
+  const present = bags.filter((b): b is Bag => Boolean(b));
+  const ids = present.map((b) => b.id);
+  const inBags = ids.length ? await db.entries.where('locationId').anyOf(ids).toArray() : [];
+  const reserved = ids.length ? await db.entries.where('originLocationId').anyOf(ids).toArray() : [];
+  return computeSlotBags(present, boxes, [...inBags, ...reserved.filter((e) => e.locationType === 'out')], settings.defaultCapacity);
+}
+
+/** Runs an action and notifies listeners about bags that dropped below the Low threshold because of it. */
+export async function withHealthCheck<T>(bagIds: string[], fn: () => Promise<T>): Promise<T> {
+  const ids = [...new Set(bagIds)];
+  const before = ids.length ? new Map((await loadSlotBags(ids)).map((b) => [b.id, b])) : new Map<string, SlotBag>();
+  const result = await fn();
+  if (ids.length && lowListeners.size) {
+    const settings = await getSettings();
+    const after = await loadSlotBags(ids);
+    const low = newlyLowBags(before, after, { lowPct: settings.lowPct, nearlyFullPct: settings.nearlyFullPct, countPulledAsInBag: settings.countPulledAsInBag });
+    if (low.length) for (const fnL of lowListeners) fnL(low);
+  }
+  return result;
+}
+
+// ---------------------------------------------------------------- imports
+
+export interface CommitRow {
+  row: ImportRow;
+  card: CachedCard;
+}
+
+export interface CommitImportInput {
+  rows: CommitRow[];
+  source: ImportSource;
+  filename?: string;
+  targetMode: string;
+  /** Allocation for bag targets; omit to send everything to the Inbox. */
+  plan?: AllocationPlan;
+  /** Valuable cards that go straight to the binder (not part of the plan). */
+  binderRows?: CommitRow[];
+  /** Physical instruction for pulling the binder cards out of the stack. */
+  binderInstruction?: string;
+  unresolved?: number;
+  skipped?: number;
+}
+
+/** Writes a whole import in one transaction and records an ImportBatch that can be undone later. */
+export async function commitImport(input: CommitImportInput): Promise<ImportBatch> {
+  const settings = await getSettings();
+  const boxes = await db.boxes.toArray();
+  const boxById = new Map(boxes.map((b) => [b.id, b]));
+  const batchId = uuid();
+  const binderRows = input.binderRows ?? [];
+  const bagCards = input.rows.reduce((s, r) => s + r.row.quantity, 0);
+  const binderCards = binderRows.reduce((s, r) => s + r.row.quantity, 0);
+  const totalCards = bagCards + binderCards;
+  const batch = await write(async (w) => {
+    const refs: ImportedEntryRef[] = [];
+    const createdBagIds: string[] = [];
+    const bagIdMap = new Map<string, string>();
+    const instructions: string[] = [];
+    const addRef = (entry: Entry, qty: number, created: boolean) => {
+      const existing = refs.find((r) => r.entryId === entry.id);
+      if (existing) existing.quantity += qty;
+      else refs.push({ entryId: entry.id, quantity: qty, created });
+    };
+    const fieldsFor = (r: CommitRow): NewEntryFields => ({
+      scryfallId: r.card.id,
+      finish: r.row.finish,
+      condition: r.row.condition,
+      language: r.row.language,
+      tags: r.row.tags,
+      purchasePrice: r.row.purchasePrice,
+      importBatchId: batchId,
+    });
+
+    if (binderRows.length) {
+      for (const r of binderRows) {
+        const { entry, created } = await addToLocation(w, fieldsFor(r), r.row.quantity, 'binder', BINDER_ID);
+        addRef(entry, r.row.quantity, created);
+      }
+      instructions.push(input.binderInstruction ?? `${binderCards} cards → Binder`);
+    }
+    if (!input.rows.length) {
+      // everything went to the binder
+    } else if (!input.plan) {
+      for (const r of input.rows) {
+        const { entry, created } = await addToLocation(w, fieldsFor(r), r.row.quantity, 'inbox', INBOX_ID);
+        addRef(entry, r.row.quantity, created);
+      }
+      instructions.push(`${bagCards} cards → Inbox (place them later)`);
+    } else {
+      for (const nb of input.plan.newBags) {
+        const bag: Bag = { id: uuid(), boxId: nb.boxId, row: nb.row, position: nb.position, status: 'open', createdAt: w.now, updatedAt: w.now };
+        await assertSlotFree(nb.boxId, nb.row, nb.position);
+        await w.put('bags', bag);
+        bagIdMap.set(nb.tempId, bag.id);
+        createdBagIds.push(bag.id);
+      }
+      const realId = (id: string) => bagIdMap.get(id) ?? id;
+      const pieces = splitRowsByChunks(input.rows.map((r) => r.row.quantity), input.plan.chunks);
+      for (const p of pieces) {
+        const r = input.rows[p.rowIndex];
+        const bagId = realId(input.plan.chunks[p.chunkIndex].bagId);
+        const { entry, created } = await addToLocation(w, fieldsFor(r), p.quantity, 'bag', bagId);
+        addRef(entry, p.quantity, created);
+      }
+      for (const chunk of input.plan.chunks) {
+        const bagId = realId(chunk.bagId);
+        const bag = await w.get<Bag>('bags', bagId);
+        const box = bag ? boxById.get(bag.boxId) : undefined;
+        const label = formatLabel(settings.labelFormat, box?.number ?? chunk.boxNumber, chunk.row, chunk.position);
+        instructions.push(describeChunk(chunk, label));
+        if (bag && chunk.fills && bag.status === 'open') await w.put('bags', { ...bag, status: 'full' as const, reusable: false });
+        else if (bag?.reusable) await w.put('bags', { ...bag, reusable: false });
+      }
+    }
+    const targetBagIds = input.plan ? [...new Set(input.plan.chunks.map((c) => bagIdMap.get(c.bagId) ?? c.bagId))] : [];
+    const record: ImportBatch = {
+      id: batchId,
+      source: input.source,
+      filename: input.filename,
+      date: w.now,
+      counts: { lines: input.rows.length + binderRows.length, cards: totalCards, unresolved: input.unresolved ?? 0, skipped: input.skipped ?? 0, binder: binderCards },
+      targetBagIds,
+      targetMode: input.targetMode,
+      instructions,
+      entries: refs,
+      createdBagIds,
+      updatedAt: w.now,
+    };
+    await w.put('importBatches', record);
+    return record;
+  }, { label: `Import ${totalCards} cards`, kind: 'import' });
+  const last = batch.targetBagIds[batch.targetBagIds.length - 1];
+  if (last) await setMeta('lastBagId', last);
+  if (input.source !== 'quickadd' && input.source !== 'demo') await setMeta('importsSinceBackup', (await getMeta<number>('importsSinceBackup', 0)) + 1);
+  return batch;
+}
+
+/** Reverses an import: removes created stacks, decrements merged ones and deletes bags it created if empty. */
+export async function undoImport(batchId: string): Promise<void> {
+  const batch = await db.importBatches.get(batchId);
+  if (!batch || batch.undone) return;
+  const touched = new Set<string>(batch.targetBagIds);
+  await withHealthCheck([...touched].filter((id) => !batch.createdBagIds.includes(id)), () =>
+    write(async (w) => {
+      for (const ref of batch.entries) {
+        const e = await w.get<Entry>('entries', ref.entryId);
+        if (!e) continue;
+        if (e.quantity - ref.quantity > 0) await w.put('entries', { ...e, quantity: e.quantity - ref.quantity });
+        else await w.remove('entries', e.id);
+      }
+      // Stacks split off from imported ones later (partial moves) carry the batch id too.
+      const leftovers = await db.entries.where('importBatchId').equals(batchId).toArray();
+      await w.bulkRemove('entries', leftovers.filter((e) => batch.entries.every((r) => r.entryId !== e.id)).map((e) => e.id));
+      for (const bagId of batch.createdBagIds) {
+        const left = await db.entries.where('locationId').equals(bagId).count();
+        const reserved = await db.entries.where('originLocationId').equals(bagId).count();
+        if (!left && !reserved) await w.remove('bags', bagId);
+      }
+      await reopenBags(w, batch.targetBagIds.filter((id) => !batch.createdBagIds.includes(id)));
+      await w.put('importBatches', { ...batch, undone: true });
+    }, { label: `Undo import of ${batch.counts.cards} cards`, kind: 'import' }),
+  );
+}
+
+// ---------------------------------------------------------------- pull lists
+
+export async function inventoryFor(entries: Entry[], cards: Map<string, CachedCard>): Promise<InventoryItem[]> {
+  const settings = await getSettings();
+  const [bags, boxes] = await Promise.all([db.bags.toArray(), db.boxes.toArray()]);
+  const bagById = new Map(bags.map((b) => [b.id, b]));
+  const boxById = new Map(boxes.map((b) => [b.id, b]));
+  const items: InventoryItem[] = [];
+  for (const e of entries) {
+    if (e.locationType === 'out') continue;
+    const card = cards.get(e.scryfallId);
+    if (!card) continue;
+    let locSort = 1e9;
+    let locationLabel = 'Inbox';
+    if (e.locationType === 'binder') {
+      locSort = 1e9 - 1;
+      locationLabel = 'Binder';
+    } else if (e.locationType === 'bag') {
+      const bag = bagById.get(e.locationId);
+      if (!bag) continue;
+      const box = boxById.get(bag.boxId);
+      locSort = (box?.number ?? 999) * 1e6 + bag.row * 1e3 + bag.position;
+      locationLabel = formatLabel(settings.labelFormat, box?.number ?? 0, bag.row, bag.position);
+    }
+    items.push({
+      entryId: e.id,
+      scryfallId: e.scryfallId,
+      name: card.name,
+      setCode: card.set,
+      collectorNumber: card.collector_number,
+      finish: e.finish,
+      condition: e.condition,
+      language: e.language,
+      quantity: e.quantity,
+      locationType: e.locationType,
+      locationId: e.locationId,
+      locSort,
+      locationLabel,
+    });
+  }
+  return items;
+}
+
+async function loadInventory(): Promise<InventoryItem[]> {
+  const entries = await db.entries.toArray();
+  const ids = [...new Set(entries.map((e) => e.scryfallId))];
+  const cards = await db.cardCache.bulkGet(ids);
+  const map = new Map<string, CachedCard>();
+  cards.forEach((c) => c && map.set(c.id, c));
+  return inventoryFor(entries, map);
+}
+
+export async function createPullList(input: { name: string; decklist: string; exactPrinting: boolean; ignoreBasics: boolean }): Promise<PullList> {
+  const parsed = parseTextList(input.decklist);
+  const inventory = await loadInventory();
+  const result = matchDecklist(
+    parsed.rows.map((r) => ({ quantity: r.quantity, name: r.name, setCode: r.setCode, collectorNumber: r.collectorNumber, finish: r.finish })),
+    inventory,
+    { exactPrinting: input.exactPrinting, ignoreBasics: input.ignoreBasics },
+  );
+  const now = Date.now();
+  const list: PullList = {
+    id: uuid(),
+    name: input.name.trim() || 'Untitled deck',
+    createdAt: now,
+    updatedAt: now,
+    decklist: input.decklist,
+    exactPrinting: input.exactPrinting,
+    ignoreBasics: input.ignoreBasics,
+    lines: result.lines,
+    picks: result.picks,
+    missing: result.missing,
+    status: 'active',
+  };
+  return write((w) => w.put('pullLists', list), { label: `Create pull list ${list.name}`, kind: 'pull' });
+}
+
+/** Recomputes picks that are not pulled yet (e.g. after new imports). */
+export async function rematchPullList(id: string): Promise<void> {
+  const list = await db.pullLists.get(id);
+  if (!list) return;
+  const parsed = parseTextList(list.decklist);
+  const inventory = await loadInventory();
+  const pulled = list.picks.filter((p) => p.pulled);
+  const pulledByKey = new Map<string, number>();
+  for (const p of pulled) pulledByKey.set(nameKey(p.name), (pulledByKey.get(nameKey(p.name)) ?? 0) + (p.pulledQuantity ?? p.quantity));
+  const opts = { exactPrinting: list.exactPrinting, ignoreBasics: list.ignoreBasics };
+  const grouped = matchDecklist(
+    parsed.rows.map((r) => ({ quantity: r.quantity, name: r.name, setCode: r.setCode, collectorNumber: r.collectorNumber, finish: r.finish })),
+    [],
+    opts,
+  ).lines;
+  const remainingLines = grouped
+    .map((l) => {
+      const key = nameKey(l.name);
+      const have = pulledByKey.get(key) ?? 0;
+      const used = Math.min(have, l.quantity);
+      pulledByKey.set(key, have - used);
+      return { quantity: l.quantity - used, name: l.name, setCode: l.setCode, collectorNumber: l.collectorNumber, finish: l.finish ?? ('nonfoil' as const) };
+    })
+    .filter((l) => l.quantity > 0);
+  const result = matchDecklist(remainingLines, inventory, opts);
+  const missingByKey = new Map(result.missing.map((m) => [nameKey(m.name), m.quantity]));
+  const lineState = grouped.map((l) => ({ ...l, found: l.quantity - (missingByKey.get(nameKey(l.name)) ?? 0) }));
+  await write((w) => w.put('pullLists', { ...list, picks: [...pulled, ...result.picks], missing: result.missing, lines: lineState, status: 'active' as const }), {
+    label: `Refresh pull list ${list.name}`,
+    kind: 'pull',
+  });
+}
+
+/** Checks or unchecks a pick: moves those copies to "Out: {deck}" (remembering their bag) or back. */
+export async function setPickPulled(listId: string, pickIds: string[], pulled: boolean): Promise<{ short: number }> {
+  const list = await db.pullLists.get(listId);
+  if (!list) return { short: 0 };
+  const picks = list.picks.filter((p) => pickIds.includes(p.id) && p.pulled !== pulled);
+  if (!picks.length) return { short: 0 };
+  const touched = [...new Set(picks.filter((p) => p.locationType === 'bag').map((p) => p.locationId))];
+  let short = 0;
+  await withHealthCheck(touched, () =>
+    write(async (w) => {
+      const updated = new Map<string, (typeof list.picks)[number]>();
+      for (const pick of picks) {
+        if (pulled) {
+          const source = await w.get<Entry>('entries', pick.sourceEntryId);
+          const available = source && source.locationType === pick.locationType && source.locationId === pick.locationId ? source.quantity : 0;
+          const qty = Math.min(available, pick.quantity);
+          short += pick.quantity - qty;
+          if (qty > 0 && source) await moveQuantity(w, source, qty, 'out', listId, { type: pick.locationType, id: pick.locationId });
+          updated.set(pick.id, { ...pick, pulled: qty > 0, pulledQuantity: qty });
+        } else {
+          const qty = pick.pulledQuantity ?? pick.quantity;
+          const outs = await db.entries.where('[locationType+locationId]').equals(['out', listId]).toArray();
+          const out = outs.find(
+            (e) => e.scryfallId === pick.scryfallId && e.finish === pick.finish && e.condition === pick.condition && e.language === pick.language && e.originLocationId === pick.locationId,
+          );
+          if (out) {
+            const destExists = pick.locationType !== 'bag' || (await w.get<Bag>('bags', pick.locationId));
+            await moveQuantity(w, out, qty, destExists ? pick.locationType : 'inbox', destExists ? pick.locationId : INBOX_ID);
+          }
+          updated.set(pick.id, { ...pick, pulled: false, pulledQuantity: undefined });
+        }
+      }
+      const fresh = (await w.get<PullList>('pullLists', listId)) ?? list;
+      await w.put('pullLists', { ...fresh, picks: fresh.picks.map((p) => updated.get(p.id) ?? p) });
+    }, { label: `${pulled ? 'Pull' : 'Put back'} ${picks.length === 1 ? picks[0].name : `${picks.length} picks`} (${list.name})`, kind: 'pull' }),
+  );
+  return { short };
+}
+
+/** Returns every card that is out for a deck, to its original bags or to the Inbox. */
+export async function returnDeck(listId: string, mode: 'original' | 'inbox'): Promise<number> {
+  const list = await db.pullLists.get(listId);
+  if (!list) return 0;
+  const outs = await db.entries.where('[locationType+locationId]').equals(['out', listId]).toArray();
+  const bagIds = new Set((await db.bags.toArray()).map((b) => b.id));
+  const moves = planReturn(outs, bagIds, mode);
+  let count = 0;
+  await write(async (w) => {
+    for (const m of moves) {
+      const e = await w.get<Entry>('entries', m.entryId);
+      if (!e) continue;
+      count += e.quantity;
+      await moveQuantity(w, e, e.quantity, m.destType, m.destId);
+    }
+    await w.put('pullLists', {
+      ...list,
+      status: 'returned' as const,
+      returnedAt: w.now,
+      picks: list.picks.map((p) => ({ ...p, pulled: false, pulledQuantity: undefined })),
+    });
+  }, { label: `Return ${list.name} (${mode === 'original' ? 'to original bags' : 'to Inbox'})`, kind: 'pull' });
+  return count;
+}
+
+export async function deletePullList(listId: string): Promise<void> {
+  const list = await db.pullLists.get(listId);
+  if (!list) return;
+  const outs = await db.entries.where('[locationType+locationId]').equals(['out', listId]).count();
+  if (outs) throw new Error('Return the deck before deleting this pull list');
+  await write((w) => w.remove('pullLists', listId), { label: `Delete pull list ${list.name}`, kind: 'delete' });
+}
+
+// ---------------------------------------------------------------- consolidation
+
+export async function applyConsolidationStep(sourceBagId: string, destBagId: string): Promise<void> {
+  const settings = await getSettings();
+  const [src, dst] = await Promise.all([db.bags.get(sourceBagId), db.bags.get(destBagId)]);
+  if (!src || !dst) throw new Error('Bag not found');
+  const label = `Consolidate ${await labelFor(src, settings)} → ${await labelFor(dst, settings)}`;
+  await mergeBags(sourceBagId, destBagId, label);
+  const after = await loadSlotBags([destBagId]);
+  const d = after[0];
+  if (d && d.physical + d.reserved >= d.capacity) await updateBag(destBagId, { status: 'full' }, 'Mark bag full');
+}
+
+export async function markBagReusable(bagId: string): Promise<void> {
+  await updateBag(bagId, { reusable: true, status: 'open' }, 'Mark bag empty & reusable');
+}

@@ -1,0 +1,82 @@
+import { lazy, Suspense } from 'react';
+import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { CollectionProvider, useCollection } from './db/hooks';
+import { getMeta } from './db/db';
+import { ToastProvider } from './components/Toast';
+import { Layout } from './features/Layout';
+import { SearchScreen } from './features/search/SearchScreen';
+import { Onboarding } from './features/onboarding/Onboarding';
+import { Spinner } from './components/FillBar';
+
+const BrowseScreen = lazy(() => import('./features/browse/BrowseScreen'));
+const CardScreen = lazy(() => import('./features/card/CardScreen'));
+const ImportScreen = lazy(() => import('./features/import/ImportScreen'));
+const ImportHistory = lazy(() => import('./features/import/ImportHistory'));
+const QuickAdd = lazy(() => import('./features/import/QuickAdd'));
+const StorageScreen = lazy(() => import('./features/storage/StorageScreen'));
+const ConsolidateScreen = lazy(() => import('./features/storage/ConsolidateScreen'));
+const BagScreen = lazy(() => import('./features/bag/BagScreen'));
+const LabelsScreen = lazy(() => import('./features/labels/LabelsScreen'));
+const PullListsScreen = lazy(() => import('./features/pull/PullListsScreen'));
+const PullListScreen = lazy(() => import('./features/pull/PullListScreen'));
+const StatsScreen = lazy(() => import('./features/stats/StatsScreen'));
+const SettingsScreen = lazy(() => import('./features/settings/SettingsScreen'));
+const HistoryScreen = lazy(() => import('./features/settings/HistoryScreen'));
+const MoreScreen = lazy(() => import('./features/settings/MoreScreen'));
+const BinderScreen = lazy(() => import('./features/binder/BinderScreen'));
+
+function Loading() {
+  return (
+    <div className="flex justify-center py-16">
+      <Spinner className="h-6 w-6" />
+    </div>
+  );
+}
+
+function Shell() {
+  const { loaded, boxes } = useCollection();
+  // undefined while loading
+  const onboarded = useLiveQuery(() => getMeta<boolean>('onboarded', false), []);
+  if (!loaded || onboarded === undefined) return <Loading />;
+  if (!onboarded && boxes.length === 0) return <Onboarding />;
+  return (
+    <Layout>
+      <Suspense fallback={<Loading />}>
+        <Routes>
+          <Route path="/" element={<SearchScreen />} />
+          <Route path="/browse" element={<BrowseScreen />} />
+          <Route path="/card/:id" element={<CardScreen />} />
+          <Route path="/import" element={<ImportScreen />} />
+          <Route path="/import/history" element={<ImportHistory />} />
+          <Route path="/add" element={<QuickAdd />} />
+          <Route path="/storage" element={<StorageScreen />} />
+          <Route path="/consolidate" element={<ConsolidateScreen />} />
+          <Route path="/bag/binder" element={<Navigate to="/binder" replace />} />
+          <Route path="/bag/:ref" element={<BagScreen />} />
+          <Route path="/labels" element={<LabelsScreen />} />
+          <Route path="/pull" element={<PullListsScreen />} />
+          <Route path="/pull/:id" element={<PullListScreen />} />
+          <Route path="/stats" element={<StatsScreen />} />
+          <Route path="/settings" element={<SettingsScreen />} />
+          <Route path="/history" element={<HistoryScreen />} />
+          <Route path="/more" element={<MoreScreen />} />
+          <Route path="/binder" element={<BinderScreen />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
+    </Layout>
+  );
+}
+
+export default function App() {
+  return (
+    <HashRouter>
+      <ToastProvider>
+        <CollectionProvider>
+          <Shell />
+        </CollectionProvider>
+      </ToastProvider>
+    </HashRouter>
+  );
+}

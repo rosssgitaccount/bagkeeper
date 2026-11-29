@@ -1,0 +1,276 @@
+import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useCollection, useSessionState } from '../../db/hooks';
+import { BOX_TYPES, createBag, createBox, deleteBox, updateBox } from '../../db/repo';
+import { EmptyState, PageHeader } from '../../components/EmptyState';
+import { Dialog } from '../../components/Dialog';
+import { FillBar } from '../../components/FillBar';
+import { Icon } from '../../components/Icon';
+import { fillStatus } from '../../storage/health';
+import { formatMoney, unitPrice } from '../../lib/format';
+import type { Box, BoxType } from '../../db/types';
+import { useToast } from '../../components/Toast';
+import { undoLast } from '../../db/write';
+import { HealthCard } from './HealthCard';
+import { formatLabel } from '../../lib/labels';
+import { isBinderWorthy } from '../../storage/binder';
+
+function BoxDialog({ open, onClose, box }: { open: boolean; onClose: () => void; box?: Box }) {
+  const { boxes } = useCollection();
+  const nextNumber = boxes.reduce((m, b) => Math.max(m, b.number), 0) + 1;
+  const [name, setName] = useState(box?.name ?? '');
+  const [type, setType] = useState<BoxType>(box?.type ?? 'monster3200');
+  const [rows, setRows] = useState(box?.rows ?? 4);
+  const [number, setNumber] = useState(box?.number ?? nextNumber);
+  const [notes, setNotes] = useState(box?.notes ?? '');
+  const [error, setError] = useState<string | null>(null);
+  const save = async () => {
+    setError(null);
+    try {
+      if (box) await updateBox(box.id, { name: name.trim() || `Box ${number}`, type, rows: Math.max(1, rows), number, notes });
+      else await createBox({ name, type, rows, number, notes });
+      onClose();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={box ? `Edit ${box.name}` : 'New box'}
+      footer={
+        <>
+          <button className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn btn-primary" onClick={save}>
+            {box ? 'Save' : 'Create box'}
+          </button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <label className="flex flex-col gap-1 text-sm font-medium">
+          Type
+          <select
+            className="select"
+            value={type}
+            onChange={(e) => {
+              const t = e.target.value as BoxType;
+              setType(t);
+              setRows(BOX_TYPES.find((x) => x.value === t)?.rows ?? rows);
+            }}
+          >
+            {BOX_TYPES.map((t) => (
+              <option key={t.value} value={t.value}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="flex flex-col gap-1 text-sm font-medium">
+            Box number (B#)
+            <input className="input" type="number" min={1} value={number} onChange={(e) => setNumber(Math.max(1, Number(e.target.value) || 1))} />
+          </label>
+          <label className="flex flex-col gap-1 text-sm font-medium">
+            Rows
+            <input className="input" type="number" min={1} max={20} value={rows} onChange={(e) => setRows(Math.max(1, Number(e.target.value) || 1))} />
+          </label>
+        </div>
+        <label className="flex flex-col gap-1 text-sm font-medium">
+          Name
+          <input className="input" placeholder={`Box ${number}`} value={name} onChange={(e) => setName(e.target.value)} />
+        </label>
+        <label className="flex flex-col gap-1 text-sm font-medium">
+          Notes
+          <input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} />
+        </label>
+        {error && <p className="text-sm text-danger">{error}</p>}
+      </div>
+    </Dialog>
+  );
+}
+
+export default function StorageScreen() {
+  const { boxes, slots, labelOf, thresholds, settings, entries, cards } = useCollection();
+  const [onlyLow, setOnlyLow] = useSessionState('storage.onlyLow', false);
+  const [editing, setEditing] = useState<Box | 'new' | null>(null);
+  const [deleting, setDeleting] = useState<Box | null>(null);
+  const toast = useToast();
+
+  const bagValue = useMemo(() => {
+    const v = new Map<string, number>();
+    for (const e of entries) {
+      if (e.locationType !== 'bag') continue;
+      const p = unitPrice(cards.get(e.scryfallId), e.finish, settings) ?? 0;
+      v.set(e.locationId, (v.get(e.locationId) ?? 0) + p * e.quantity);
+    }
+    return v;
+  }, [entries, cards, settings]);
+
+  const sortedBoxes = [...boxes].sort((a, b) => a.number - b.number);
+  const inboxCount = entries.filter((e) => e.locationType === 'inbox').reduce((s, e) => s + e.quantity, 0);
+  const binderCount = entries.filter((e) => e.locationType === 'binder').reduce((s, e) => s + e.quantity, 0);
+  const toBinder = useMemo(
+    () =>
+      entries
+        .filter((e) => (e.locationType === 'bag' || e.locationType === 'inbox') && isBinderWorthy(cards.get(e.scryfallId), e.finish, settings.binderThreshold))
+        .reduce((s, e) => s + e.quantity, 0),
+    [entries, cards, settings.binderThreshold],
+  );
+
+  if (!boxes.length) {
+    return (
+      <div>
+        <PageHeader title="Storage" />
+        <EmptyState icon="box" title="Create your first box" action={<button className="btn btn-primary" onClick={() => setEditing('new')}>New box</button>}>
+          A Monster 3200 box holds 4 rows of team bags. Bags get IDs like B1-R2-07.
+        </EmptyState>
+        {editing && <BoxDialog open onClose={() => setEditing(null)} />}
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <PageHeader title="Storage">
+        <Link className="btn btn-sm" to="/consolidate">
+          <Icon name="merge" size={16} /> Consolidate
+        </Link>
+        <button className="btn btn-sm btn-primary" onClick={() => setEditing('new')}>
+          <Icon name="plus" size={16} /> Box
+        </button>
+      </PageHeader>
+      <div className="mb-3 flex flex-col gap-3">
+        <HealthCard />
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="chip cursor-pointer">
+            <input type="checkbox" className="h-4 w-4 accent-[rgb(var(--accent))]" checked={onlyLow} onChange={(e) => setOnlyLow(e.target.checked)} />
+            Show only low/empty bags
+          </label>
+          <Link to="/bag/inbox" className="chip">
+            Inbox · {inboxCount}
+          </Link>
+          <Link to="/binder" className={`chip ${toBinder ? 'border-accent text-accent' : ''}`}>
+            Binder · {binderCount}
+            {toBinder > 0 && ` · ${toBinder} over $${settings.binderThreshold.toFixed(2)} to pull`}
+          </Link>
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-4">
+        {sortedBoxes.map((box) => {
+          const boxSlots = slots.filter((s) => s.boxId === box.id);
+          const total = boxSlots.reduce((s, b) => s + b.physical, 0);
+          return (
+            <section key={box.id} className="card overflow-hidden">
+              <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
+                <h2 className="font-bold">{box.name}</h2>
+                <span className="text-xs text-muted">
+                  B{box.number} · {BOX_TYPES.find((t) => t.value === box.type)?.label} · {boxSlots.length} bags · {total} cards
+                </span>
+                <span className="flex-1" />
+                <Link className="btn btn-sm" to={`/labels?box=${box.id}`} aria-label={`Print labels for ${box.name}`}>
+                  <Icon name="print" size={16} />
+                </Link>
+                <button className="btn btn-sm" onClick={() => setEditing(box)} aria-label={`Edit ${box.name}`}>
+                  <Icon name="settings" size={16} />
+                </button>
+                <button className="btn btn-sm btn-danger" onClick={() => setDeleting(box)} aria-label={`Delete ${box.name}`}>
+                  <Icon name="trash" size={16} />
+                </button>
+              </div>
+              <div className="flex flex-col divide-y divide-line">
+                {Array.from({ length: box.rows }, (_, i) => i + 1).map((row) => {
+                  const rowSlots = boxSlots.filter((s) => s.row === row).sort((a, b) => a.position - b.position);
+                  const shown = onlyLow ? rowSlots.filter((s) => ['low', 'empty'].includes(fillStatus(s, thresholds))) : rowSlots;
+                  return (
+                    <div key={row} className="p-3">
+                      <div className="mb-2 flex items-center gap-2">
+                        <span className="text-xs font-semibold uppercase tracking-wider text-muted">Row {row}</span>
+                        <span className="flex-1" />
+                        <button
+                          className="btn btn-sm btn-ghost"
+                          onClick={async () => {
+                            const bag = await createBag({ boxId: box.id, row });
+                            toast.show({ message: `Created ${formatLabel(settings.labelFormat, box.number, row, bag.position)}`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+                          }}
+                        >
+                          <Icon name="plus" size={16} /> Bag
+                        </button>
+                      </div>
+                      {shown.length === 0 ? (
+                        <p className="text-xs text-muted">{rowSlots.length ? 'No low or empty bags here.' : 'No bags in this row yet.'}</p>
+                      ) : (
+                        <div className="grid grid-cols-2 gap-2 min-[480px]:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                          {shown.map((s) => {
+                            const st = fillStatus(s, thresholds);
+                            const label = labelOf(s.id);
+                            return (
+                              <Link
+                                key={s.id}
+                                to={`/bag/${encodeURIComponent(label)}`}
+                                className={`flex flex-col gap-1.5 rounded-lg border p-2 hover:bg-raised ${st === 'empty' ? 'border-dashed border-muted/60 bg-transparent' : st === 'low' ? 'border-warn/60' : 'border-line bg-bg/40'}`}
+                              >
+                                <div className="flex items-center gap-1">
+                                  <span className="label-tag text-xs">{label}</span>
+                                  {st === 'low' && (
+                                    <span className="ml-auto rounded bg-warn/20 px-1 text-[10px] font-bold uppercase text-warn" title="Low">
+                                      Low
+                                    </span>
+                                  )}
+                                  {st === 'empty' && <span className="ml-auto rounded bg-raised px-1 text-[10px] font-bold uppercase text-muted">Empty</span>}
+                                  {s.status !== 'open' && st !== 'low' && st !== 'empty' && <span className="ml-auto text-[10px] uppercase text-muted">{s.status}</span>}
+                                </div>
+                                <FillBar bag={s} thresholds={thresholds} />
+                                <div className="flex justify-between text-[11px] text-muted">
+                                  <span className="tabular-nums">
+                                    {s.physical}
+                                    {s.reserved ? `+${s.reserved}` : ''}/{s.capacity}
+                                  </span>
+                                  <span>{formatMoney(bagValue.get(s.id) ?? 0, settings.currency)}</span>
+                                </div>
+                              </Link>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+      {editing && <BoxDialog open onClose={() => setEditing(null)} box={editing === 'new' ? undefined : editing} />}
+      <Dialog
+        open={!!deleting}
+        onClose={() => setDeleting(null)}
+        title={`Delete ${deleting?.name}?`}
+        footer={
+          <>
+            <button className="btn" onClick={() => setDeleting(null)}>
+              Cancel
+            </button>
+            <button
+              className="btn btn-danger"
+              onClick={async () => {
+                if (!deleting) return;
+                await deleteBox(deleting.id);
+                setDeleting(null);
+                toast.show({ message: 'Box deleted; its cards are in the Inbox', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+              }}
+            >
+              Delete box
+            </button>
+          </>
+        }
+      >
+        <p className="text-sm">All bags in this box are deleted and their cards move to the Inbox. You can undo this.</p>
+      </Dialog>
+    </div>
+  );
+}

@@ -1,0 +1,229 @@
+# Bagkeeper
+
+A local-first, phone-friendly organizer for Magic: The Gathering collections stored with **chaos sorting**: cards go into numbered **team bags** in whatever order you bag them, the bags sit in rows inside cardboard boxes, and Bagkeeper is the index that tells you exactly which bag every card is in.
+
+- **Import fast** from ManaBox (primary), Delver Lens or Moxfield CSVs, pasted text lists, or any CSV (column mapper).
+- **Find any card instantly**: `Lightning Bolt → B1-R2-07 ×3 · B2-R1-03 ×1 (foil)`, with Scryfall-style query syntax.
+- **Browse** by color, type, rarity, set, finish, tags and price, in a grid or a full-screen **flip-through**.
+- **Pull decks**: paste a decklist, get a pick list grouped by bag in walking order, a missing list, and a one-tap **Return deck**.
+- **Binder for valuable cards**: anything over $5 (TCGplayer market price, adjustable) is flagged on import and pulled out of the stack before bagging; the Binder page lists any still in bags, by bag.
+- **Keep physical and digital in sync**: QR bag labels, capacity and fill tracking, low-bag flags, a consolidation planner, and easy moves.
+- Works **offline** (PWA), stores everything in your browser (IndexedDB), and can optionally **sync** between your phone and computer through your own free Supabase project.
+
+Card data and images come from the public [Scryfall API](https://scryfall.com/docs/api). Bagkeeper is unofficial Fan Content and isn't affiliated with Wizards of the Coast or Scryfall.
+
+---
+
+## Quick start
+
+Requirements: Node.js 20+ and npm.
+
+```bash
+npm install
+npm run dev
+```
+
+Open the printed URL (usually http://localhost:5173). On first run Bagkeeper creates **Box 1** (a 3200-count "Monster" box with 4 rows) and explains the bag IDs in three short screens (you can skip them).
+
+Want to look around first? **Settings → Load demo data** adds 2 boxes, 12 bags and ~150 real cards (looked up on Scryfall, so you need to be online).
+
+Other scripts:
+
+| Command | What it does |
+| --- | --- |
+| `npm run build` | Type-checks and builds the static site into `dist/` |
+| `npm run preview` | Serves the production build locally |
+| `npm run test` | Runs the Vitest + React Testing Library suite |
+| `npm run lint` | ESLint plus TypeScript type-checking |
+
+To test on your phone during development: `npm run dev -- --host`, then open the "Network" URL on your phone (same Wi-Fi).
+
+---
+
+## Importing from ManaBox, step by step
+
+The idea: scan **one bag's worth of cards** at a time, keep the scanned pile together, and let Bagkeeper tell you where to split it.
+
+1. In **ManaBox**, scan the stack into a new (or empty) binder or list. If you put each scanned card face-down on a new pile, the last card scanned ends up on top — that is the default (**Top of your stack: Last card scanned**). If your top card is the first one scanned, change it on the import screen or in Settings. Card 1 in every instruction is the card on top of the pile.
+2. Open that binder/list in ManaBox, use its menu to **Export → CSV**, and save or share the file (to your Files app, Drive, email, etc.).
+3. In Bagkeeper, tap **Import** → **Choose file** and pick the CSV (or drag it onto the drop zone on desktop). The format is detected from the header row; ManaBox's `Scryfall ID` column is used so every printing matches exactly.
+4. Choose where the cards go:
+   - **Recommended bags** (default): tops off partly-filled bags first (the best fit — the smallest gap that still holds the stack, to avoid splitting), then reuses empty bags, then opens new bags.
+   - **Auto-fill bags**: start at a bag you pick (for example `B1-R1-01`), fill it to capacity in scan order, then continue to the next positions, creating bags as needed.
+   - **Existing bag**, **New bag** (next free position in a box/row), or **Inbox** (place later).
+5. **Binder cards**: cards worth more than the binder amount (default $5, TCGplayer market price via Scryfall) are marked `→ Binder`, and you get a first instruction like `Pull 2 cards over $5.00 out of the stack for the binder first: #1 Rhystic Study ($68.19), #3 Ragavan ($39.13)`. The bag instructions then count the stack without them. Untick **Send cards over $5.00 to the Binder** to bag everything.
+6. Check the **preview**: ✓ exact match, ~ fuzzy match, ✗ unresolved. Tap **Fix** on any row to search by name and pick the exact printing. Untick rows to skip them.
+7. Tap **Import**. Everything is written in one transaction, and you get **physical instructions**, e.g.
+   `Cards 1–14 → top off B1-R1-04 (36→50) (first: Opt · last: Shock)` and `Cards 15–64 → B1-R2-07 (new bag — new label)` — the first and last card names tell you exactly where to cut the stack.
+8. Tap **Print new labels** for any new bags. Every import can be undone later from **Import → History**.
+
+Other formats work the same way:
+
+- **Delver Lens CSV** — columns vary by export settings; common names (Name, Edition/Set, Collector Number, Foil, Quantity/Count, Condition, Language, Scryfall ID) are detected.
+- **Moxfield collection CSV** — `Count, Tradelist Count, Name, Edition, Condition, Language, Foil, Tags, …`.
+- **Text lists** (paste them): `4 Lightning Bolt`, `4x Lightning Bolt`, `1 Sol Ring (C21) 263`, `1 Sol Ring (C21) 263 *F*`, or just `Lightning Bolt`. Blank lines, `//` comments and headers like `Sideboard` or `Commander` are ignored.
+- **Any other CSV** — you get a column-mapping screen, and the mapping is remembered for files with the same columns.
+
+**Quick add** (More → Quick add) is for single new pickups: type a name, pick the printing, set quantity/finish, and accept the suggested bag (the last bag you used if it has room, otherwise the best partly-filled bag).
+
+---
+
+## The bag ID scheme
+
+```
+B1-R2-07
+│  │  └─ 7th bag in the row (zero-padded)
+│  └──── row 2 of the box
+└─────── box 1
+```
+
+- Boxes: Monster 3200 (4 rows), Shoebox 1600 (2 rows), 800-count (1 row) or Custom.
+- Bags default to a capacity of 50 cards (change the default in Settings or per bag).
+- Moving a bag to another box/row changes its ID; the app warns you and offers a new label.
+- You can pick another label format in Settings (tokens `{box} {row} {pos} {pos2} {pos3}`); `B1-R2-07` is the default, and QR codes printed in the default format keep working.
+- Special locations: **Inbox** (imported but not placed yet) and **Out: {deck name}** (pulled for a deck; the cards still reserve their space in their original bag).
+
+Labels (Storage → print icon, a bag's **Label** button, or after an import) print as **2″ × 1″** stickers with the bag ID in large type and a **QR code** that opens `#/bag/B1-R2-07` in the app. Print at 100% scale.
+
+---
+
+## Search syntax cheat sheet
+
+Bare words match card names (case-, accent- and typo-tolerant: `lightnig bolt` finds Lightning Bolt). Combine terms with spaces (AND), `or`, `-` for NOT, and parentheses.
+
+| Query | Meaning |
+| --- | --- |
+| `c:r` · `c:wu` · `c=r` · `c>=2` · `c:m` · `c:c` | Colors: includes red · includes white **and** blue · exactly red · 2+ colors · multicolor · colorless (guild/shard names work too: `c:boros`) |
+| `id:esper` · `id<=rg` | Color identity within (for Commander) |
+| `t:instant` · `t:"legendary creature"` | Type line contains |
+| `o:"draw a card"` · `o:"~ deals 3"` | Oracle text contains (`~` = the card's name) |
+| `cmc<=3` · `mv=2` | Mana value |
+| `r:mythic` · `r>=rare` | Rarity |
+| `s:mh3` | Set code |
+| `is:foil` · `is:etched` · `is:nonfoil` · `is:dfc` · `is:commander` · `is:inbox` · `is:binder` · `is:out` | Finish and other properties |
+| `tag:trade` | Your tags |
+| `bag:B1-R2-07` · `bag:B1-R2*` · `bag:inbox` | Location (wildcard with `*`) |
+| `box:1` · `row:2` | Box number / row |
+| `price>5` · `usd>=1` · `eur<2` | Price per copy (USD unless `eur`) |
+| `lang:ja` · `cond:LP` · `cond<NM` | Language and condition |
+| `qty>=4` · `f:commander` · `cn:263` | Quantity, format legality, collector number |
+| `!"Lightning Bolt"` | Exact name |
+| `-t:land` · `t:artifact or t:enchantment` · `(c:u or c:b) t:legendary` | Negation, or, grouping |
+
+Sort by relevance, name, price, mana value, color, set, date added or location (walking order). Browse adds filter chips and **saved views** ("Red instants", "Trade binder candidates").
+
+---
+
+## Pull lists (deck pulling)
+
+1. **More → Pull lists → New**, paste a decklist (same text formats as imports) and tap **Build pick list**.
+2. Any printing counts unless you tick **Exact printing**. Optionally ignore basic lands.
+3. The pick list is grouped **by bag in walking order** (box → row → position), so you walk your boxes once. Check items as you pull them (or **Pull bag** / **Pull all**); they move to `Out: {deck}` and remember their original bag. Every pull can be undone.
+4. **Missing** cards (not owned or not enough copies) are listed separately; **Copy missing list** gives plain `qty name` lines for a proxy tool or store.
+5. When you're done with the deck, **Return deck** → *Return to original bags* (or *to Inbox*).
+
+## The Binder (valuable cards)
+
+Cards worth more than an amount you choose (Settings → **Binder & scanning**, default **$5**, `0` turns it off) don't belong in a chaos-sorted bag. The price is the TCGplayer market price that Scryfall publishes, for the card's finish (foil price for foils).
+
+- **On import**, flagged cards go straight to the Binder and you are told which ones to pull from the stack first, by position.
+- **More → Binder → To pull** lists flagged cards that are still in bags or the Inbox, grouped by bag in walking order (prices change, and older imports may predate the setting). Tick them, put them in the binder, tap **Move to Binder**. Bags that drop low are flagged as usual.
+- **In the Binder** lists what is there and its value, and marks cards whose price has fallen to the threshold or below, so you can move them back to the Inbox for bagging.
+- Search `is:binder`; pull lists can pick from the Binder, and **Return deck → Return to original bags** puts those cards back in the Binder.
+- Prices are refreshed when cards are older than 7 days (Settings → Prices → Refresh prices).
+
+## Bag health and consolidation
+
+- Fill levels: **Empty** (0), **Low** (below 30%), **Nearly full** (90%+), **Full** (at capacity) — thresholds are editable in Settings.
+- Cards that are out with a deck still **reserve** their space (shown as a lighter segment on fill bars) unless you turn that off.
+- When an action drops a bag below Low you get a toast — "B1-R2-07 is low (12/50). Consolidate?" — that opens the plan.
+- **Consolidate** (Storage or More) proposes whole-bag moves with the fewest physical moves, preferring the same row, then the same box, never overfilling and never using reserved space. Apply steps one at a time (each can be undone). Emptied bags can be kept as **empty & reusable** (the default suggestion — labels stay valid), deleted, or the row can be renumbered (with the label changes listed and printable).
+
+## Data safety
+
+- **Settings → Export backup** saves the whole database (including cached card data) as one JSON file with a schema version. **Import backup** asks for confirmation and lets you **Replace** or **Merge**.
+- **Export Moxfield CSV** / **Export ManaBox CSV** so you're never locked in.
+- A reminder appears after 5 imports or 14 days without a backup.
+- **Undo** covers deletes, moves, quantity changes, pulls, consolidation steps and imports (last 50 actions under More → Undo history; imports can also be undone from Import history at any time).
+- Bagkeeper asks the browser for **persistent storage** on first run; Settings shows whether it was granted and how much space is used.
+- **Settings → Refresh prices** re-fetches cached cards older than 7 days.
+
+---
+
+## Deploying
+
+The app is a static site (hash routing, no server). Any static host works.
+
+### GitHub Pages (workflow included)
+
+1. Push this project to a GitHub repository (default branch `main`).
+2. In the repository: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+3. (Optional, for sync) **Settings → Secrets and variables → Actions → New repository secret**: add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
+4. Push to `main` (or run the workflow manually). `.github/workflows/deploy-pages.yml` lints, tests, builds with `BASE_PATH=/<repo>/` and publishes to `https://<user>.github.io/<repo>/`.
+
+### Netlify
+
+New site → import the repository. `netlify.toml` already sets the build command (`npm run build`) and publish directory (`dist`). For sync, add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` under **Site configuration → Environment variables**, then redeploy.
+
+### Vercel
+
+New project → import the repository. `vercel.json` sets the build (`npm run build`, output `dist`). For sync, add the two `VITE_SUPABASE_*` variables under **Settings → Environment Variables**, then redeploy.
+
+For a manual deploy anywhere: `npm run build` and upload the `dist/` folder. If the site lives in a sub-folder, build with `BASE_PATH=/sub-folder/ npm run build`.
+
+---
+
+## Set up sync (optional)
+
+Sync keeps your phone and computer showing the same collection. The app stays local-first: everything works offline and signed out, and changes are pushed/pulled when you're online.
+
+1. **Create a free Supabase project** at [supabase.com](https://supabase.com) (New project → pick a name, password and region).
+2. **Run the migration**: in the Supabase dashboard open **SQL Editor → New query**, paste the contents of [`supabase/migrations/001_init.sql`](supabase/migrations/001_init.sql) and click **Run**. It creates one table per synced store (`boxes`, `bags`, `entries`, `pull_lists`, `import_batches`, `settings`, `history`) with Row Level Security so each user can only read and write their own rows, indexes on `(user_id, updated_at)`, a last-write-wins guard trigger, and Realtime publication.
+3. **Enable email sign-in**: **Authentication → Sign In / Providers → Email** should be enabled (it is by default). Magic links are used, so no passwords.
+4. **Add your site URL to the redirect list**: **Authentication → URL Configuration** — set **Site URL** to your deployed URL (e.g. `https://you.github.io/bagkeeper/`) and add it (plus `http://localhost:5173/` for development) to **Redirect URLs**.
+5. *(Recommended)* **Authentication → Emails → Magic Link** template: add `{{ .Token }}` to the email body. Then you can type the 6-digit code into the app if the link opens in a different browser than the one you signed in from (common on phones).
+6. **Copy the keys**: **Project Settings → API** (or **Connect**) → copy the **Project URL** and the **anon / publishable key**.
+7. Put them in a `.env` file in the project root (copy `.env.example`):
+
+   ```bash
+   VITE_SUPABASE_URL=https://xxxxxxxx.supabase.co
+   VITE_SUPABASE_ANON_KEY=eyJhbGciOi...
+   ```
+
+   and add the same two variables to your hosting provider (GitHub repository secrets, Netlify or Vercel environment variables), then rebuild/redeploy. Without them, sync features are simply hidden.
+8. In the app: **Settings → Cloud sync**, enter your email, tap the link (or enter the code). The first sign-in on a device that already has data asks whether to **Upload this device's data**, **Replace with cloud data**, or **Merge**. Sign in on your other device with the same email.
+
+How it works: every local change is stamped and queued in an outbox; the outbox is pushed in batches (about 2 seconds after a change, on focus and on reconnect), changes are pulled by `updated_at` cursor, and Supabase Realtime triggers an immediate pull on your other devices. Conflicts are resolved **last write wins per row**; deletes travel as tombstones and are cleaned up after 30 days. Card data (`cardCache`) isn't synced — each device fetches it from Scryfall by ID. The status pill in the header shows Synced / Syncing… / Offline, changes pending / Error (tap to retry).
+
+---
+
+## Install it as an app
+
+**Android (Chrome):** open the site, then tap the **⋮ menu → Add to Home screen / Install app**. It opens full-screen and works offline.
+
+**iPhone / iPad (Safari):** open the site in Safari, tap **Share → Add to Home Screen**, then **Add**. Launch it from the home screen icon.
+
+**Desktop (Chrome/Edge):** click the install icon in the address bar.
+
+After the first load the app shell is cached, and card images you've viewed stay available offline.
+
+---
+
+## Project structure
+
+```
+src/
+  db/          Dexie schema, write layer (outbox + undo history), repositories, backup/CSV export
+  import/      parsers (ManaBox, Delver, Moxfield, text, generic), detector, auto-fill allocator, tests, __fixtures__
+  scryfall/    rate-limited client (100 ms spacing, retry/backoff), batch resolver, card cache
+  search/      query parser + matcher, fuzzy name index, search engine, tests
+  pull/        decklist matching, walking-order pick lists, return planning, tests
+  storage/     bag health (fill status, thresholds) and planner (recommendations, consolidation), tests
+  sync/        Supabase client, sync engine (outbox push, cursor pull, realtime), LWW merge, tests
+  features/    screens: search, browse, card, import, storage, bag, labels, pull, stats, settings, onboarding
+  components/  shared UI (CardImage, BagLabel, FilterChips, Carousel, VirtualList, Dialog, Toast, …)
+  lib/         ids, labels, formatting, text helpers, downloads
+supabase/migrations/001_init.sql
+```
+
+See [DECISIONS.md](DECISIONS.md) for the judgment calls made while building.

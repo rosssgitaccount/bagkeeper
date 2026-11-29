@@ -1,0 +1,257 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { db } from './db';
+import { write, undoLast } from './write';
+import {
+  addToLocation,
+  commitImport,
+  createBag,
+  createBox,
+  createPullList,
+  mergeKey,
+  moveEntries,
+  onBagsBecameLow,
+  returnDeck,
+  setEntryQuantity,
+  setPickPulled,
+  undoImport,
+  applyConsolidationStep,
+} from './repo';
+import { exportBackup, importBackup, parseBackup, clearLocalDatabase, exportManaBoxCsv, exportMoxfieldCsv } from './backup';
+import type { CachedCard, Entry } from './types';
+import { autoFill } from '../import/allocator';
+import { computeSlotBags, toSlotBoxes } from '../storage/slots';
+import { parseManaBox } from '../import/csv';
+import manaboxCsv from '../import/__fixtures__/manabox.csv?raw';
+
+function card(id: string, name: string, extra: Partial<CachedCard> = {}): CachedCard {
+  return { id, name, set: 'tst', set_name: 'Test', collector_number: id, rarity: 'common', colors: ['R'], color_identity: ['R'], cmc: 1, type_line: 'Instant', prices: { usd: '1.00' }, layout: 'normal', fetchedAt: Date.now(), ...extra };
+}
+
+async function reset() {
+  await clearLocalDatabase();
+}
+
+async function entriesAt(locationType: string, locationId: string): Promise<Entry[]> {
+  return db.entries.where('[locationType+locationId]').equals([locationType, locationId]).toArray();
+}
+
+beforeEach(reset);
+
+describe('merge rule', () => {
+  it('increments quantity for the same card + finish + condition + language in the same location', async () => {
+    const box = await createBox({ type: 'monster3200' });
+    const bag = await createBag({ boxId: box.id, row: 1 });
+    await write(async (w) => {
+      await addToLocation(w, { scryfallId: 'bolt', finish: 'nonfoil', condition: 'NM', language: 'en' }, 2, 'bag', bag.id);
+      await addToLocation(w, { scryfallId: 'bolt', finish: 'nonfoil', condition: 'NM', language: 'en' }, 3, 'bag', bag.id);
+    });
+    const rows = await entriesAt('bag', bag.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].quantity).toBe(5);
+  });
+
+  it('keeps separate rows when finish, condition, language or location differ', async () => {
+    const box = await createBox({ type: 'monster3200' });
+    const bag = await createBag({ boxId: box.id, row: 1 });
+    const bag2 = await createBag({ boxId: box.id, row: 1 });
+    await write(async (w) => {
+      const base = { scryfallId: 'bolt', finish: 'nonfoil' as const, condition: 'NM' as const, language: 'en' };
+      await addToLocation(w, base, 1, 'bag', bag.id);
+      await addToLocation(w, { ...base, finish: 'foil' }, 1, 'bag', bag.id);
+      await addToLocation(w, { ...base, condition: 'LP' }, 1, 'bag', bag.id);
+      await addToLocation(w, { ...base, language: 'ja' }, 1, 'bag', bag.id);
+      await addToLocation(w, base, 1, 'bag', bag2.id);
+    });
+    expect(await entriesAt('bag', bag.id)).toHaveLength(4);
+    expect(await entriesAt('bag', bag2.id)).toHaveLength(1);
+  });
+
+  it('moving copies into a bag merges with the matching stack there', async () => {
+    const box = await createBox({ type: 'monster3200' });
+    const a = await createBag({ boxId: box.id, row: 1 });
+    const b = await createBag({ boxId: box.id, row: 1 });
+    const { entry } = await write(async (w) => {
+      await addToLocation(w, { scryfallId: 'bolt', finish: 'nonfoil', condition: 'NM', language: 'en' }, 2, 'bag', b.id);
+      return addToLocation(w, { scryfallId: 'bolt', finish: 'nonfoil', condition: 'NM', language: 'en' }, 3, 'bag', a.id);
+    });
+    await moveEntries([{ entryId: entry.id, quantity: 1 }], 'bag', b.id);
+    expect((await entriesAt('bag', a.id))[0].quantity).toBe(2);
+    expect((await entriesAt('bag', b.id))[0].quantity).toBe(3);
+    await moveEntries([{ entryId: entry.id }], 'bag', b.id);
+    expect(await entriesAt('bag', a.id)).toHaveLength(0);
+    expect((await entriesAt('bag', b.id))[0].quantity).toBe(5);
+  });
+
+  it('mergeKey includes origin only for pulled cards', () => {
+    const base = { scryfallId: 'x', finish: 'nonfoil' as const, condition: 'NM' as const, language: 'en' };
+    expect(mergeKey({ ...base, locationType: 'bag', locationId: 'b', originLocationId: 'z' })).toBe(mergeKey({ ...base, locationType: 'bag', locationId: 'b' }));
+    expect(mergeKey({ ...base, locationType: 'out', locationId: 'd', originLocationId: 'z' })).not.toBe(mergeKey({ ...base, locationType: 'out', locationId: 'd', originLocationId: 'y' }));
+  });
+});
+
+describe('imports', () => {
+  it('auto-fills from a ManaBox CSV, marks full bags, writes instructions and can be undone', async () => {
+    const box = await createBox({ type: 'monster3200' });
+    const parsed = parseManaBox(manaboxCsv);
+    const cards = parsed.rows.map((r, i) => card(r.scryfallId ?? `x${i}`, r.name));
+    await db.cardCache.bulkPut(cards);
+    const names = parsed.rows.flatMap((r) => Array(r.quantity).fill(r.name));
+    const plan = autoFill(names, { boxId: box.id, row: 1, position: 1 }, [], toSlotBoxes([box]), { defaultCapacity: 5, maxBagsPerRow: 0 });
+    const batch = await commitImport({ rows: parsed.rows.map((row, i) => ({ row, card: cards[i] })), source: 'manabox', filename: 'manabox.csv', targetMode: 'autofill', plan });
+    expect(batch.counts.cards).toBe(14);
+    expect(batch.createdBagIds).toHaveLength(3);
+    expect(batch.instructions?.[0]).toMatch(/^Cards 1–5 → B1-R1-01 \(new bag/);
+    expect(batch.instructions?.[2]).toMatch(/^Cards 11–14 → B1-R1-03/);
+    const bags = await db.bags.toArray();
+    const statuses = bags.sort((a, b) => a.position - b.position).map((b) => b.status);
+    expect(statuses).toEqual(['full', 'full', 'open']);
+    const total = (await db.entries.toArray()).reduce((s, e) => s + e.quantity, 0);
+    expect(total).toBe(14);
+
+    await undoImport(batch.id);
+    expect(await db.entries.count()).toBe(0);
+    expect(await db.bags.count()).toBe(0);
+    expect((await db.importBatches.get(batch.id))?.undone).toBe(true);
+  });
+
+  it('undo of an import into an existing stack only removes the imported copies', async () => {
+    const box = await createBox({ type: 'monster3200' });
+    const bag = await createBag({ boxId: box.id, row: 1 });
+    await db.cardCache.put(card('bolt', 'Lightning Bolt'));
+    await write((w) => addToLocation(w, { scryfallId: 'bolt', finish: 'nonfoil', condition: 'NM', language: 'en' }, 2, 'bag', bag.id));
+    const slots = computeSlotBags(await db.bags.toArray(), [box], await db.entries.toArray(), 75);
+    const plan = autoFill(['Lightning Bolt', 'Lightning Bolt'], { boxId: box.id, row: 1, position: 1 }, slots, [box], { defaultCapacity: 75, maxBagsPerRow: 0 });
+    const batch = await commitImport({
+      rows: [{ row: { line: 1, name: 'Lightning Bolt', quantity: 2, finish: 'nonfoil', condition: 'NM', language: 'en' }, card: card('bolt', 'Lightning Bolt') }],
+      source: 'text',
+      targetMode: 'autofill',
+      plan,
+    });
+    expect((await entriesAt('bag', bag.id))[0].quantity).toBe(4);
+    await undoImport(batch.id);
+    expect((await entriesAt('bag', bag.id))[0].quantity).toBe(2);
+    expect(await db.bags.count()).toBe(1);
+  });
+});
+
+describe('pull list round-trip', () => {
+  it('pulls checked picks to Out: deck, keeps reserved space, and returns everything to the original bags', async () => {
+    const box = await createBox({ type: 'monster3200' });
+    const b1 = await createBag({ boxId: box.id, row: 1 });
+    const b2 = await createBag({ boxId: box.id, row: 2 });
+    await db.cardCache.bulkPut([card('bolt', 'Lightning Bolt'), card('sol', 'Sol Ring', { colors: [] })]);
+    await write(async (w) => {
+      await addToLocation(w, { scryfallId: 'bolt', finish: 'nonfoil', condition: 'NM', language: 'en' }, 3, 'bag', b1.id);
+      await addToLocation(w, { scryfallId: 'bolt', finish: 'foil', condition: 'NM', language: 'en' }, 1, 'bag', b2.id);
+      await addToLocation(w, { scryfallId: 'sol', finish: 'nonfoil', condition: 'NM', language: 'en' }, 1, 'bag', b2.id);
+    });
+    const before = (await db.entries.toArray()).map((e) => `${e.scryfallId}|${e.finish}|${e.locationId}|${e.quantity}`).sort();
+    const list = await createPullList({ name: 'Burn', decklist: '4 Lightning Bolt\n1 Sol Ring\n1 Black Lotus', exactPrinting: false, ignoreBasics: false });
+    expect(list.missing).toEqual([{ quantity: 1, name: 'Black Lotus' }]);
+    expect(list.picks.reduce((s, p) => s + p.quantity, 0)).toBe(5);
+
+    await setPickPulled(list.id, list.picks.map((p) => p.id), true);
+    const out = await entriesAt('out', list.id);
+    expect(out.reduce((s, e) => s + e.quantity, 0)).toBe(5);
+    expect(await entriesAt('bag', b1.id)).toHaveLength(0);
+    // reserved space still counts toward the original bags
+    const slots = computeSlotBags(await db.bags.toArray(), [box], await db.entries.toArray(), 75);
+    expect(slots.find((s) => s.id === b1.id)).toMatchObject({ physical: 0, reserved: 3 });
+
+    // undo the pull
+    await undoLast();
+    expect((await entriesAt('bag', b1.id))[0].quantity).toBe(3);
+    await setPickPulled(list.id, list.picks.map((p) => p.id), true);
+
+    const returned = await returnDeck(list.id, 'original');
+    expect(returned).toBe(5);
+    expect(await entriesAt('out', list.id)).toHaveLength(0);
+    const after = (await db.entries.toArray()).map((e) => `${e.scryfallId}|${e.finish}|${e.locationId}|${e.quantity}`).sort();
+    expect(after).toEqual(before);
+    expect((await db.pullLists.get(list.id))?.status).toBe('returned');
+  });
+
+  it('return to Inbox sends everything to the inbox', async () => {
+    const box = await createBox({ type: 'monster3200' });
+    const b1 = await createBag({ boxId: box.id, row: 1 });
+    await db.cardCache.put(card('bolt', 'Lightning Bolt'));
+    await write((w) => addToLocation(w, { scryfallId: 'bolt', finish: 'nonfoil', condition: 'NM', language: 'en' }, 2, 'bag', b1.id));
+    const list = await createPullList({ name: 'D', decklist: '2 Lightning Bolt', exactPrinting: false, ignoreBasics: false });
+    await setPickPulled(list.id, list.picks.map((p) => p.id), true);
+    await returnDeck(list.id, 'inbox');
+    expect((await entriesAt('inbox', 'inbox'))[0].quantity).toBe(2);
+  });
+});
+
+describe('low bag flags and consolidation', () => {
+  it('notifies when an action drops a bag below the low threshold, and consolidation merges it', async () => {
+    const box = await createBox({ type: 'monster3200' });
+    const low = await createBag({ boxId: box.id, row: 1, capacity: 10 });
+    const dest = await createBag({ boxId: box.id, row: 1, capacity: 10 });
+    const { entry } = await write(async (w) => {
+      await addToLocation(w, { scryfallId: 'b', finish: 'nonfoil', condition: 'NM', language: 'en' }, 5, 'bag', dest.id);
+      return addToLocation(w, { scryfallId: 'a', finish: 'nonfoil', condition: 'NM', language: 'en' }, 4, 'bag', low.id);
+    });
+    const flagged: string[] = [];
+    const off = onBagsBecameLow((bags) => flagged.push(...bags.map((b) => b.id)));
+    await setEntryQuantity(entry.id, 2);
+    off();
+    expect(flagged).toEqual([low.id]);
+    await applyConsolidationStep(low.id, dest.id);
+    expect(await entriesAt('bag', low.id)).toHaveLength(0);
+    expect((await entriesAt('bag', dest.id)).reduce((s, e) => s + e.quantity, 0)).toBe(7);
+    await undoLast();
+    expect((await entriesAt('bag', low.id))[0].quantity).toBe(2);
+  });
+});
+
+describe('backup', () => {
+  it('export → import round-trip produces an identical database', async () => {
+    const box = await createBox({ type: 'monster3200' });
+    const bag = await createBag({ boxId: box.id, row: 2, nickname: 'Reds' });
+    await db.cardCache.bulkPut([card('bolt', 'Lightning Bolt'), card('sol', 'Sol Ring')]);
+    await write(async (w) => {
+      await addToLocation(w, { scryfallId: 'bolt', finish: 'foil', condition: 'LP', language: 'ja', tags: ['trade'] }, 3, 'bag', bag.id);
+      await addToLocation(w, { scryfallId: 'sol', finish: 'nonfoil', condition: 'NM', language: 'en' }, 1, 'inbox', 'inbox');
+    }, { label: 'seed' });
+    await createPullList({ name: 'Deck', decklist: '1 Sol Ring', exactPrinting: false, ignoreBasics: false });
+
+    const first = await exportBackup();
+    const json = JSON.stringify(first);
+    await clearLocalDatabase();
+    expect(await db.entries.count()).toBe(0);
+    await importBackup(parseBackup(json), 'replace');
+    const second = await exportBackup();
+    expect({ ...second, exportedAt: '' }).toEqual({ ...first, exportedAt: '' });
+  });
+
+  it('rejects files that are not backups', () => {
+    expect(() => parseBackup('{"hello":1}')).toThrow(/not a Bagkeeper backup/);
+    expect(() => parseBackup('nope')).toThrow(/not valid JSON/);
+  });
+
+  it('merge keeps local rows and renumbers clashing boxes', async () => {
+    await createBox({ type: 'monster3200' });
+    const backup = await exportBackup();
+    await clearLocalDatabase();
+    await createBox({ type: 'shoebox1600' });
+    await importBackup(backup, 'merge');
+    const numbers = (await db.boxes.toArray()).map((b) => b.number).sort();
+    expect(numbers).toEqual([1, 2]);
+  });
+
+  it('exports Moxfield and ManaBox CSVs', async () => {
+    const box = await createBox({ type: 'monster3200' });
+    const bag = await createBag({ boxId: box.id, row: 1 });
+    await db.cardCache.put(card('bolt', 'Lightning Bolt'));
+    await write((w) => addToLocation(w, { scryfallId: 'bolt', finish: 'foil', condition: 'LP', language: 'en' }, 2, 'bag', bag.id));
+    const mox = await exportMoxfieldCsv();
+    expect(mox.split('\n')[0]).toContain('"Count","Tradelist Count","Name","Edition"');
+    expect(mox).toContain('"Lightly Played"');
+    const mb = await exportManaBoxCsv();
+    expect(mb.split('\n')[0]).toContain('Name,Set code,Set name,Collector number,Foil');
+    expect(mb).toContain('B1-R1-01');
+    // exported ManaBox CSV parses back with our own parser
+    expect(parseManaBox(mb).rows[0]).toMatchObject({ name: 'Lightning Bolt', quantity: 2, finish: 'foil', condition: 'LP' });
+  });
+});
