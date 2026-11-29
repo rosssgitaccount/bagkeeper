@@ -18,6 +18,10 @@ export type VoiceCommand =
 const PHRASES: [string, VoiceCommand][] = [
   // buttons: Previous / Next / Done
   ['previous', { type: 'prev' }],
+  ['previews', { type: 'prev' }],
+  ['preview', { type: 'prev' }],
+  ['pervious', { type: 'prev' }],
+  ['prior', { type: 'prev' }],
   // buttons: Change this card / Change all N
   ['change this card', { type: 'scope', all: false }],
   ['change all', { type: 'scope', all: true }],
@@ -87,7 +91,10 @@ const PHRASES: [string, VoiceCommand][] = [
 ];
 PHRASES.sort((a, b) => b[0].split(' ').length - a[0].split(' ').length);
 
-const MOVE_WORDS = new Set(['next', 'necks', 'neck', 'text', 'nest', 'back', 'previous', 'done', 'finished', 'stop', 'remove', 'delete']);
+const MOVE_WORDS = new Set(['next', 'necks', 'neck', 'text', 'nest', 'back', 'previous', 'previews', 'preview', 'pervious', 'done', 'finished', 'stop', 'remove', 'delete']);
+
+/** Pause after a command before starting a fresh listening session (see useVoiceCommands). */
+const RECYCLE_MS = 700;
 
 export function normalizeSpeech(text: string): string[] {
   return text
@@ -190,11 +197,14 @@ export function useVoiceCommands(onCommand: (cmd: VoiceCommand) => void) {
   const wanted = useRef(false);
   const running = useRef(false);
   const timer = useRef<number | undefined>(undefined);
+  const recycle = useRef<number | undefined>(undefined);
 
   const stop = () => {
     wanted.current = false;
     running.current = false;
     window.clearTimeout(timer.current);
+    window.clearTimeout(recycle.current);
+    recycle.current = undefined;
     setListening(false);
     setLive(false);
     const r = rec.current;
@@ -209,6 +219,8 @@ export function useVoiceCommands(onCommand: (cmd: VoiceCommand) => void) {
   const begin = () => {
     const Ctor = recognitionCtor();
     if (!Ctor || !wanted.current) return;
+    window.clearTimeout(recycle.current);
+    recycle.current = undefined;
     // Drop any previous recognizer first so only one holds the microphone.
     const old = rec.current;
     rec.current = null;
@@ -226,10 +238,13 @@ export function useVoiceCommands(onCommand: (cmd: VoiceCommand) => void) {
     const fired = new Map<number, number>();
     r.onresult = (e) => {
       if (rec.current !== r) return;
+      let acted = false;
+      let waitingForVersion = false;
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const res = e.results[i];
         const text = res[0].transcript.trim();
         if (text) setHeard(text);
+        if (!res.isFinal && normalizeSpeech(text).includes('version')) waitingForVersion = true;
         const { commands } = parseCommands(normalizeSpeech(text), 0, res.isFinal);
         const { fresh, fired: count } = takeFresh(fired.get(i) ?? 0, commands, res.isFinal);
         fired.set(i, count);
@@ -240,7 +255,21 @@ export function useVoiceCommands(onCommand: (cmd: VoiceCommand) => void) {
           }
           setLastAction({ text: c.type === 'finish' ? c.finish : c.type === 'condition' ? c.condition : c.type, at: Date.now() });
           handler.current(c);
+          acted = true;
         }
+      }
+      // Recognizers often don't add a repeated word ("next next next") to their running text, so a
+      // third "next" can go unseen. Once a command was acted on and you've paused, start a fresh
+      // session so the next word arrives in clean text. Wait while a "version ..." is being said.
+      if (waitingForVersion) {
+        window.clearTimeout(recycle.current);
+        recycle.current = undefined;
+      } else if (acted || recycle.current !== undefined) {
+        window.clearTimeout(recycle.current);
+        recycle.current = window.setTimeout(() => {
+          recycle.current = undefined;
+          if (wanted.current && rec.current === r) begin();
+        }, RECYCLE_MS);
       }
     };
     r.onerror = (e) => {

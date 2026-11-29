@@ -110,3 +110,11 @@ describe('repeated next', () => {
     expect(step(2, false)).toBe(1); // another "next" is still acted on
   });
 });
+
+describe('previous', () => {
+  it('accepts common mishearings', () => {
+    for (const said of ['previous', 'Previews', 'preview', 'pervious', 'go back', 'back']) {
+      expect(parseCommands(normalizeSpeech(said)).commands).toEqual([{ type: 'prev' }]);
+    }
+  });
+});
