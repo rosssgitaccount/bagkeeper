@@ -8,7 +8,7 @@ const LINKS: { to: string; label: string; icon: IconName; hint: string }[] = [
   { to: '/add', label: 'Quick add', icon: 'plus', hint: 'Add a single new pickup' },
   { to: '/stats', label: 'Stats', icon: 'chart', hint: 'Totals, value, colors, top cards' },
   { to: '/consolidate', label: 'Consolidate bags', icon: 'merge', hint: 'Merge low bags to free space' },
-  { to: '/labels', label: 'Print labels', icon: 'print', hint: 'QR bag labels, 2″ × 1″' },
+  { to: '/labels', label: 'Print labels', icon: 'print', hint: 'Stickers or bag inserts with QR codes; print ahead' },
   { to: '/import/history', label: 'Import history', icon: 'history', hint: 'Undo any import' },
   { to: '/history', label: 'Undo history', icon: 'undo', hint: 'The last 50 changes' },
   { to: '/settings', label: 'Settings', icon: 'settings', hint: 'Backup, sync, labels, thresholds' },

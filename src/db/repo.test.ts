@@ -13,6 +13,7 @@ import {
   returnDeck,
   reverseBagOrder,
   backfillBagOrder,
+  editEntry,
   setEntryQuantity,
   setPickPulled,
   undoImport,
@@ -331,5 +332,27 @@ describe('bag order backfill', () => {
     expect(order).toEqual(['Dragonclaw Strike', 'Opt', 'Abrade', 'Street Wraith', 'Zzz Late']);
     expect(await backfillBagOrder()).toBe(0);
     expect(await db.history.count()).toBeLessThanOrEqual(2);
+  });
+});
+
+describe('editing a stack in a bag', () => {
+  it('changes version, finish, condition and quantity, merges with a matching stack, and removes at 0', async () => {
+    const box = await createBox({ type: 'monster3200' });
+    const bag = await createBag({ boxId: box.id, row: 1 });
+    const add = (id: string, finish: 'nonfoil' | 'foil') =>
+      write((w) => addToLocation(w, { scryfallId: id, finish, condition: 'NM', language: 'en' }, 1, 'bag', bag.id));
+    const a = await add('m19-shock', 'nonfoil');
+    await add('m20-shock', 'foil');
+    await editEntry(a.entry.id, { condition: 'LP', quantity: 2 });
+    expect((await db.entries.get(a.entry.id))).toMatchObject({ condition: 'LP', quantity: 2 });
+    // becomes identical to the other stack, so they merge
+    await editEntry(a.entry.id, { scryfallId: 'm20-shock', finish: 'foil', condition: 'NM' });
+    const here = await entriesAt('bag', bag.id);
+    expect(here).toHaveLength(1);
+    expect(here[0]).toMatchObject({ scryfallId: 'm20-shock', finish: 'foil', quantity: 3 });
+    await editEntry(here[0].id, { quantity: 0 });
+    expect(await entriesAt('bag', bag.id)).toHaveLength(0);
+    await undoLast();
+    expect((await entriesAt('bag', bag.id))[0].quantity).toBe(3);
   });
 });

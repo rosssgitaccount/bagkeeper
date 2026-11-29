@@ -202,3 +202,17 @@ describe('planConsolidation', () => {
     ]);
   });
 });
+
+describe('split instructions with identical cards', () => {
+  it('says which copy the cut falls on', async () => {
+    const { autoFill } = await import('../import/allocator');
+    const { describeChunk } = await import('./model');
+    const names = ['A', 'B', 'Tempest Hawk', 'Tempest Hawk', 'Tempest Hawk', 'Tempest Hawk', 'C'];
+    const box = { id: 'x', number: 1, rows: 1, type: 'monster3200' as const };
+    const plan = autoFill(names, { boxId: 'x', row: 1, position: 1 }, [], [box], { defaultCapacity: 4, maxBagsPerRow: 0 });
+    const [c1, c2] = plan.chunks;
+    expect(describeChunk(c1, 'B1-R1-01')).toContain('last: Tempest Hawk (copy 2 of 4 in a row; the other 2 go in the next bag)');
+    expect(describeChunk(c2, 'B1-R1-02')).toContain('first: Tempest Hawk (copy 3 of 4 in a row)');
+    expect(describeChunk(c2, 'B1-R1-02')).toContain('last: C)');
+  });
+});

@@ -8,7 +8,9 @@ import { BagLabel } from '../../components/BagLabel';
 import { FillBar } from '../../components/FillBar';
 import { Icon } from '../../components/Icon';
 import { CardImage } from '../../components/CardImage';
-import { FINISH_LABEL, formatDate, formatMoney, unitPrice } from '../../lib/format';
+import { FoilMark } from '../../components/FoilMark';
+import { formatDate, formatMoney, unitPrice } from '../../lib/format';
+import { EntryEditDialog } from './EntryEditDialog';
 import { bagOrder, deleteBag, deleteEntries, mergeBags, moveBag, reverseBagOrder, setBagStatus, updateBag } from '../../db/repo';
 import { MoveDialog } from '../search/MoveDialog';
 import { Dialog } from '../../components/Dialog';
@@ -115,6 +117,7 @@ export default function BagScreen() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [dialog, setDialog] = useState<null | 'edit' | 'move' | 'merge' | 'delete' | 'moveCards'>(null);
   const [mergeDest, setMergeDest] = useState<PickedLocation | null>(null);
+  const [editing, setEditing] = useState<SearchItem | null>(null);
 
   const isInbox = ref.toLowerCase() === 'inbox';
   const bag = useMemo(() => {
@@ -323,16 +326,21 @@ export default function BagScreen() {
                     <CardImage card={i.card} name={i.name} />
                   </Link>
                   <Link to={i.card ? `/card/${i.card.id}` : '#'} className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-medium">{i.name}</div>
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span className="truncate text-sm font-medium">{i.name}</span>
+                      <FoilMark finish={i.entry.finish} />
+                    </div>
                     <div className="truncate text-xs text-muted">
                       {i.card?.set.toUpperCase()} #{i.card?.collector_number}
-                      {i.entry.finish !== 'nonfoil' && ` · ${FINISH_LABEL[i.entry.finish]}`}
                       {i.entry.condition !== 'NM' && ` · ${i.entry.condition}`}
                       {i.entry.language !== 'en' && ` · ${i.entry.language}`}
                       {i.entry.tags.length > 0 && ` · ${i.entry.tags.map((t) => `#${t}`).join(' ')}`}
                     </div>
                   </Link>
                   <span className="font-semibold tabular-nums">×{i.entry.quantity}</span>
+                  <button className="btn btn-sm px-2" onClick={() => setEditing(i)} aria-label={`Edit ${i.name}`}>
+                    Edit
+                  </button>
                 </li>
               ))}
             </ul>
@@ -343,6 +351,7 @@ export default function BagScreen() {
                   <CardImage card={i.card} name={i.name} />
                   <span className="absolute right-1 top-1 rounded bg-black/75 px-1 text-xs font-bold text-white">×{i.entry.quantity}</span>
                   {positions.size > 0 && <span className="absolute left-1 top-1 rounded bg-black/75 px-1 font-mono text-xs font-bold text-white">{positions.get(i.entry.id)}</span>}
+                  <FoilMark finish={i.entry.finish} className="absolute bottom-1 left-1" />
                 </button>
               ))}
             </div>
@@ -376,6 +385,7 @@ export default function BagScreen() {
         </div>
       )}
 
+      {editing && <EntryEditDialog item={editing} onClose={() => setEditing(null)} />}
       {dialog === 'moveCards' && (
         <MoveDialog
           open

@@ -9,8 +9,8 @@ import { Icon } from '../../components/Icon';
 import { Dialog } from '../../components/Dialog';
 import { useToast } from '../../components/Toast';
 import { undoLast } from '../../db/write';
-import { FINISH_LABEL } from '../../lib/format';
 import { CardImage } from '../../components/CardImage';
+import { FoilMark } from '../../components/FoilMark';
 import { ProgressBar } from '../../components/FillBar';
 import type { PullPick } from '../../db/types';
 
@@ -143,10 +143,9 @@ export default function PullListScreen() {
                         <CardImage card={cards.get(p.scryfallId)} name={p.name} />
                       </div>
                       <span className={`min-w-0 flex-1 ${p.pulled ? 'text-muted line-through' : ''}`}>
-                        <span className="font-semibold tabular-nums">{p.quantity}×</span> {p.name}
+                        <span className="font-semibold tabular-nums">{p.quantity}×</span> {p.name} <FoilMark finish={p.finish} />
                         <span className="block text-xs text-muted">
                           {cards.get(p.scryfallId)?.set.toUpperCase()}
-                          {p.finish !== 'nonfoil' && ` · ${FINISH_LABEL[p.finish]}`}
                           {p.condition !== 'NM' && ` · ${p.condition}`}
                           {p.pulled && p.pulledQuantity !== undefined && p.pulledQuantity < p.quantity && ` · only ${p.pulledQuantity} found`}
                         </span>

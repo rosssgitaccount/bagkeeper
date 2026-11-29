@@ -49,7 +49,21 @@ export interface AllocationChunk {
   capacity: number;
   firstName: string;
   lastName: string;
+  /** Set when the first/last card is one of several identical cards in a row (e.g. copy 3 of 4). */
+  firstCopy?: { n: number; of: number };
+  lastCopy?: { n: number; of: number };
   fills: boolean;
+}
+
+/** Where card `i` sits in its run of identical consecutive names, if the run has more than one card. */
+export function copyInRun(names: string[], i: number): { n: number; of: number } | undefined {
+  const name = names[i];
+  if (name === undefined) return undefined;
+  let start = i;
+  while (start > 0 && names[start - 1] === name) start--;
+  let end = i;
+  while (end < names.length - 1 && names[end + 1] === name) end++;
+  return end > start ? { n: i - start + 1, of: end - start + 1 } : undefined;
 }
 
 export interface AllocationPlan {
@@ -111,7 +125,13 @@ export function nextSlotAfter(
 /** Plain-language instruction for one chunk of a physical stack. */
 export function describeChunk(chunk: AllocationChunk, label: string): string {
   const range = chunk.from === chunk.to ? `Card ${chunk.from}` : `Cards ${chunk.from}–${chunk.to}`;
-  const names = chunk.from === chunk.to ? ` (${chunk.firstName})` : ` (first: ${chunk.firstName} · last: ${chunk.lastName})`;
+  // When a cut falls inside a run of identical cards, say which copy so the cut point is clear.
+  const first = chunk.firstCopy && chunk.firstCopy.n > 1 ? `${chunk.firstName} (copy ${chunk.firstCopy.n} of ${chunk.firstCopy.of} in a row)` : chunk.firstName;
+  const last =
+    chunk.lastCopy && chunk.lastCopy.n < chunk.lastCopy.of
+      ? `${chunk.lastName} (copy ${chunk.lastCopy.n} of ${chunk.lastCopy.of} in a row; the other ${chunk.lastCopy.of - chunk.lastCopy.n} go in the next bag)`
+      : chunk.lastName;
+  const names = chunk.from === chunk.to ? ` (${first})` : ` (first: ${first} · last: ${last})`;
   switch (chunk.kind) {
     case 'new':
       return `${range} → ${label} (new bag — new label)${names}`;
@@ -148,6 +168,8 @@ export function makeChunk(
     capacity: bag.capacity,
     firstName: names[startIndex] ?? '',
     lastName: names[startIndex + count - 1] ?? '',
+    firstCopy: copyInRun(names, startIndex),
+    lastCopy: copyInRun(names, startIndex + count - 1),
     fills: before + count >= bag.capacity,
   };
 }

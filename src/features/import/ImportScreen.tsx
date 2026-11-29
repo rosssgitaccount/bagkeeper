@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useCollection, useOnline } from '../../db/hooks';
+import { useCollection, useMeta, useOnline } from '../../db/hooks';
+import { PREPRINTED_KEY } from '../../lib/labels';
 import { db } from '../../db/db';
 import { csvHeaders, detectFormat, parseImport } from '../../import/detect';
 import { guessMapping, headerSignature } from '../../import/csv';
@@ -15,13 +16,14 @@ import { PageHeader } from '../../components/EmptyState';
 import { ProgressBar, Spinner } from '../../components/FillBar';
 import { Icon } from '../../components/Icon';
 import { CardImage } from '../../components/CardImage';
+import { FoilMark } from '../../components/FoilMark';
 import { useToast } from '../../components/Toast';
 import { ColumnMapper } from './ColumnMapper';
 import { NameAutocomplete, PrintingPicker } from './CardSearch';
 import { TargetPicker, usePlan, TARGET_LABEL, type ImportTarget } from './TargetPicker';
 import { describeChunk } from '../../storage/model';
 import { formatLabel } from '../../lib/labels';
-import { FINISH_LABEL, usdPrice } from '../../lib/format';
+import { usdPrice } from '../../lib/format';
 import { describeBinderPull, splitForBinder } from '../../storage/binder';
 import { BagLabel } from '../../components/BagLabel';
 import { Dialog } from '../../components/Dialog';
@@ -79,6 +81,7 @@ export default function ImportScreen() {
   const [showAll, setShowAll] = useState(false);
   const [useBinder, setUseBinder] = useState(true);
   const fileRef = useRef<HTMLInputElement>(null);
+  const preprinted = useMeta<string[]>(PREPRINTED_KEY, []);
 
   // Rows in physical stack order, top card first (card 1 in every instruction is the top of the stack).
   const included = useMemo(() => {
@@ -260,11 +263,24 @@ export default function ImportScreen() {
           </div>
         )}
         <div className="flex flex-wrap gap-2">
-          {batch.createdBagIds.length > 0 && (
-            <Link className="btn btn-primary" to={`/labels?bags=${batch.createdBagIds.join(',')}`}>
-              <Icon name="print" size={18} /> Print {batch.createdBagIds.length} new label{batch.createdBagIds.length === 1 ? '' : 's'}
-            </Link>
-          )}
+          {(() => {
+            const toPrint = batch.createdBagIds.filter((id) => !preprinted.includes(labelOf(id)));
+            const ahead = batch.createdBagIds.length - toPrint.length;
+            return (
+              <>
+                {toPrint.length > 0 && (
+                  <Link className="btn btn-primary" to={`/labels?bags=${toPrint.join(',')}`}>
+                    <Icon name="print" size={18} /> Print {toPrint.length} new label{toPrint.length === 1 ? '' : 's'}
+                  </Link>
+                )}
+                {ahead > 0 && (
+                  <span className="self-center text-sm text-muted">
+                    {ahead} new bag label{ahead === 1 ? ' was' : 's were'} printed ahead; use {ahead === 1 ? 'it' : 'them'}.
+                  </span>
+                )}
+              </>
+            );
+          })()}
           <button className="btn" onClick={reset}>
             Import another stack
           </button>
@@ -473,10 +489,12 @@ export default function ImportScreen() {
                   </span>
                   <div className="w-9 shrink-0">{r.card ? <CardImage card={r.card} /> : <div className="aspect-[488/680] rounded bg-raised" />}</div>
                   <div className="min-w-0 flex-1">
-                    <div className="truncate font-medium">{r.card?.name ?? r.row.name}</div>
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span className="truncate font-medium">{r.card?.name ?? r.row.name}</span>
+                      <FoilMark finish={r.row.finish} />
+                    </div>
                     <div className="truncate text-xs text-muted">
                       {r.card ? `${r.card.set.toUpperCase()} #${r.card.collector_number} · ${r.card.set_name}` : `line ${r.row.line}: not found`}
-                      {r.row.finish !== 'nonfoil' && ` · ${FINISH_LABEL[r.row.finish]}`}
                       {r.row.condition !== 'NM' && ` · ${r.row.condition}`}
                       {r.row.language !== 'en' && ` · ${r.row.language}`}
                       {r.printingGuessed && r.status === 'exact' && ' · any printing'}

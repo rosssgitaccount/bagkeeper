@@ -460,6 +460,32 @@ export async function updateEntry(entryId: string, patch: Partial<Pick<Entry, 'f
   }, { label: 'Edit cards', kind: 'edit' });
 }
 
+/**
+ * Edits one stack in place: printing, finish, condition, language and/or quantity. If the result
+ * matches another stack in the same place, the two are merged. Quantity 0 removes the stack.
+ */
+export async function editEntry(entryId: string, patch: Partial<Pick<Entry, 'scryfallId' | 'finish' | 'condition' | 'language' | 'quantity'>>): Promise<void> {
+  const touched = await bagsOfEntries([entryId]);
+  await withHealthCheck(touched, () =>
+    write(async (w) => {
+      const e = await w.get<Entry>('entries', entryId);
+      if (!e) return;
+      const next: Entry = { ...e, ...patch };
+      if (next.quantity <= 0) {
+        await w.remove('entries', e.id);
+      } else {
+        const here = await db.entries.where('[locationType+locationId]').equals([e.locationType, e.locationId]).toArray();
+        const dup = here.find((x) => x.id !== e.id && mergeKey(x) === mergeKey(next));
+        if (dup) {
+          await w.remove('entries', e.id);
+          await w.put('entries', { ...dup, quantity: dup.quantity + next.quantity, tags: [...new Set([...dup.tags, ...next.tags])] });
+        } else await w.put('entries', next);
+      }
+      if (e.locationType === 'bag' && next.quantity < e.quantity) await reopenBags(w, [e.locationId]);
+    }, { label: 'Edit card', kind: 'edit' }),
+  );
+}
+
 export function normalizeTag(tag: string): string {
   return tag.trim().toLowerCase().replace(/\s+/g, '-');
 }

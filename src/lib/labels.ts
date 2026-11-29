@@ -30,3 +30,6 @@ export function validLabelFormat(format: string): boolean {
 export function normalizeLabel(label: string): string {
   return label.trim().toUpperCase();
 }
+
+/** Meta key: bag labels printed ahead of time, so imports that open those bags skip printing them. */
+export const PREPRINTED_KEY = 'preprintedLabels';

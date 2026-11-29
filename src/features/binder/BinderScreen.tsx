@@ -6,10 +6,11 @@ import { undoLast } from '../../db/write';
 import { BINDER_ID, INBOX_ID } from '../../db/types';
 import type { SearchItem } from '../../search/matcher';
 import { binderBelowThreshold, binderCandidates } from '../../storage/binder';
-import { FINISH_LABEL, formatMoney, usdPrice } from '../../lib/format';
+import { formatMoney, usdPrice } from '../../lib/format';
 import { EmptyState, PageHeader } from '../../components/EmptyState';
 import { BagLabel, LocationChip } from '../../components/BagLabel';
 import { CardImage } from '../../components/CardImage';
+import { FoilMark } from '../../components/FoilMark';
 import { Icon } from '../../components/Icon';
 import { Spinner } from '../../components/FillBar';
 import { useToast } from '../../components/Toast';
@@ -35,10 +36,12 @@ function CardRow({ item, checked, onToggle, note }: { item: SearchItem; checked:
         <CardImage card={item.card} name={item.name} />
       </Link>
       <div className="min-w-0 flex-1">
-        <div className="truncate font-medium">{item.name}</div>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate font-medium">{item.name}</span>
+          <FoilMark finish={item.entry.finish} />
+        </div>
         <div className="truncate text-xs text-muted">
           {item.card?.set.toUpperCase()} #{item.card?.collector_number}
-          {item.entry.finish !== 'nonfoil' && ` · ${FINISH_LABEL[item.entry.finish]}`}
           {item.entry.condition !== 'NM' && ` · ${item.entry.condition}`}
           {note && <span className="text-warn"> · {note}</span>}
         </div>

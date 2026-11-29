@@ -86,7 +86,16 @@ B1-R2-07
 - You can pick another label format in Settings (tokens `{box} {row} {pos} {pos2} {pos3}`); `B1-R2-07` is the default, and QR codes printed in the default format keep working.
 - Special locations: **Inbox** (imported but not placed yet) and **Out: {deck name}** (pulled for a deck; the cards still reserve their space in their original bag).
 
-Labels (Storage → print icon, a bag's **Label** button, or after an import) print as **2″ × 1″** stickers with the bag ID in large type and a **QR code** that opens `#/bag/B1-R2-07` in the app. Print at 100% scale.
+Labels (Storage → print icon, a bag's **Label** button, More → Print labels, or after an import) have the bag ID in large type and a **QR code** that opens `#/bag/B1-R2-07` in the app. Print at 100% scale. Two formats:
+
+- **Stickers**, 2″ × 1″ (27 per letter page), for the outside of the bag.
+- **Bag inserts**, 2.5″ wide and 4.75″ tall (4.5″ and 5″ also available; 6 per page). Cut along the dashed lines and stand the insert at the bottom of the team bag behind the cards. The top 1.1″, with the ID and QR code, sticks up above the bag so you can read it while the bags stand in the box.
+
+**Print ahead** (Labels for → Future bags): pick a box, row, starting position (defaults to the next free one) and how many (defaults to one full page). Labels printed ahead are remembered, so when an import later opens those bags it doesn't ask you to print them again.
+
+**Split instructions with repeated cards**: when a cut falls inside a run of identical cards, the instruction says which copy, e.g. `last: Tempest Hawk (copy 2 of 4 in a row; the other 2 go in the next bag)`. This assumes the copies are together in the pile; if the import file lists them as one row (a quantity), Bagkeeper can't know where scattered copies physically are.
+
+**Editing cards in a bag**: tap **Edit** on any card on a bag's page to change its version (printing), finish (normal / foil / etched), condition, language or quantity. Foil and etched cards show a rainbow **✦ FOIL** tag everywhere cards are listed.
 
 ---
 
