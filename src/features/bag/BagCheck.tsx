@@ -299,6 +299,9 @@ export function BagCheck({
             <CardImage card={item.card} name={item.name} size="normal" eager />
             <span className="absolute left-2 top-2 rounded bg-black/75 px-1.5 py-0.5 font-mono text-sm font-bold text-white">#{slide.pos}</span>
             <FoilMark finish={e.finish} className="absolute bottom-2 left-2 text-xs" />
+            {stack > 1 && (
+              <span className="absolute right-2 top-2 rounded bg-warn px-1.5 py-0.5 text-sm font-bold text-black shadow">×{stack} in a row</span>
+            )}
           </div>
 
           <div className="text-center">
@@ -306,12 +309,26 @@ export function BagCheck({
             <div className="text-sm text-muted">
               {item.card?.set_name} · {item.card?.set.toUpperCase()} #{item.card?.collector_number} · {formatMoney(unitPrice(item.card, e.finish, settings), settings.currency)}
             </div>
-            {stack > 1 && (
-              <div className="mt-1 text-xs text-muted">
-                Copy {slide.copy} of {stack} identical cards here
-              </div>
-            )}
           </div>
+          {stack > 1 && (
+            <div className="rounded-lg border-2 border-warn bg-warn/15 p-3 text-sm" role="note">
+              {slide.copy === 1 ? (
+                <>
+                  <div className="font-bold text-warn">
+                    ⚠ {stack}× {item.name} in a row
+                  </div>
+                  <div className="mt-1">
+                    The next {stack - 1 === 1 ? 'card' : `${stack - 1} cards`} should also be {item.name}. If {stack - 1 === 1 ? 'it isn’t' : 'they aren’t'}, find the other {stack - 1 === 1 ? 'copy' : 'copies'} in this bag and <b>bring {stack - 1 === 1 ? 'it' : 'them'} to the front</b>, right behind this one.
+                  </div>
+                </>
+              ) : (
+                <div className="font-bold text-warn">
+                  Copy {slide.copy} of {stack}: {item.name}
+                  {slide.copy === stack ? ' (last one)' : ''}
+                </div>
+              )}
+            </div>
+          )}
           </div>
 
           <div className="flex min-w-0 flex-col gap-3">
