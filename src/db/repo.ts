@@ -303,7 +303,8 @@ export async function addToLocation(
   const existing = here.find((e) => mergeKey(e) === key);
   if (existing) {
     const tags = fields.tags?.length ? [...new Set([...existing.tags, ...fields.tags])] : existing.tags;
-    const entry = await w.put('entries', { ...existing, quantity: existing.quantity + quantity, tags });
+    // A new copy joining a stack in a bag hasn't been checked yet, so the stack needs checking again.
+    const entry = await w.put('entries', { ...existing, quantity: existing.quantity + quantity, tags, ...(locationType === 'bag' ? { checkedAt: 0 } : {}) });
     return { entry, created: false };
   }
   const entry: Entry = {
@@ -484,6 +485,23 @@ export async function editEntry(entryId: string, patch: Partial<Pick<Entry, 'scr
       if (e.locationType === 'bag' && next.quantity < e.quantity) await reopenBags(w, [e.locationId]);
     }, { label: 'Edit card', kind: 'edit' }),
   );
+}
+
+/** Whether a stack in a bag has been checked card by card. */
+export function isEntryChecked(e: Pick<Entry, 'checkedAt' | 'addedAt'>, bagLastCheckedAt?: number): boolean {
+  if (e.checkedAt != null) return e.checkedAt > 0;
+  return !!bagLastCheckedAt && e.addedAt <= bagLastCheckedAt;
+}
+
+/** Marks stacks as checked (not added to the undo history). */
+export async function markEntriesChecked(entryIds: string[]): Promise<void> {
+  if (!entryIds.length) return;
+  await write(async (w) => {
+    for (const id of entryIds) {
+      const e = await w.get<Entry>('entries', id);
+      if (e && e.checkedAt !== w.now) await w.put('entries', { ...e, checkedAt: w.now });
+    }
+  });
 }
 
 /** Removes one copy from each of the given stacks (a stack of 1 is removed entirely). */

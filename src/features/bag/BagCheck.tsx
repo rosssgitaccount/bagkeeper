@@ -4,7 +4,7 @@ import { FoilMark } from '../../components/FoilMark';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import { useCollection, useOnline } from '../../db/hooks';
-import { editCopies, removeOneCopy } from '../../db/repo';
+import { editCopies, markEntriesChecked, removeOneCopy } from '../../db/repo';
 import { undoLast } from '../../db/write';
 import { CONDITIONS, FINISHES, type Entry } from '../../db/types';
 import { KNOWN_LANGS } from '../../import/normalize';
@@ -41,7 +41,20 @@ interface Slide {
  * Flip through a bag one physical card at a time, in bag order, and fix the version, finish,
  * condition or language of each card as you go. Changes save immediately.
  */
-export function BagCheck({ items, label, onClose, onFinished }: { items: SearchItem[]; label: string; onClose: () => void; onFinished?: () => void }) {
+export function BagCheck({
+  items,
+  label,
+  onClose,
+  onFinished,
+  entryIds,
+}: {
+  items: SearchItem[];
+  label: string;
+  onClose: () => void;
+  onFinished?: () => void;
+  /** Only check these stacks (e.g. the unchecked ones, or a range of positions). */
+  entryIds?: string[];
+}) {
   const { settings } = useCollection();
   const online = useOnline();
   const toast = useToast();
@@ -51,18 +64,34 @@ export function BagCheck({ items, label, onClose, onFinished }: { items: SearchI
   const wide = useWide();
   const [allCopies, setAllCopies] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Stacks split off during this session ("change this card") stay in the session.
+  const [extraIds, setExtraIds] = useState<string[]>([]);
   const touchX = useRef<number | null>(null);
 
-  const slides: Slide[] = useMemo(() => {
+  const allSlides: Slide[] = useMemo(() => {
     const out: Slide[] = [];
     for (const item of items) for (let c = 1; c <= item.entry.quantity; c++) out.push({ item, copy: c, pos: out.length + 1 });
     return out;
   }, [items]);
+  const slides = useMemo(() => {
+    if (!entryIds) return allSlides;
+    const keep = new Set([...entryIds, ...extraIds]);
+    return allSlides.filter((s) => keep.has(s.item.entry.id));
+  }, [allSlides, entryIds, extraIds]);
+  const bagTotal = allSlides.length;
   const total = slides.length;
   const at = Math.min(index, Math.max(0, total - 1));
   const slide = slides[at];
 
+  // A stack counts as checked once you move past its last copy in this session.
+  const markPassed = () => {
+    const cur = slides[at];
+    const nxt = slides[at + 1];
+    if (cur && (!nxt || nxt.item.entry.id !== cur.item.entry.id)) void markEntriesChecked([cur.item.entry.id]);
+  };
+
   const go = (d: number) => {
+    if (d > 0) markPassed();
     setPicking(false);
     setPickerFilter('');
     setAllCopies(false);
@@ -122,7 +151,8 @@ export function BagCheck({ items, label, onClose, onFinished }: { items: SearchI
   const apply = async (patch: Partial<Pick<Entry, 'scryfallId' | 'finish' | 'condition' | 'language'>>, what: string) => {
     setBusy(true);
     try {
-      await editCopies(e.id, allCopies ? stack : 1, patch);
+      const newId = await editCopies(e.id, allCopies ? stack : 1, patch);
+      if (newId && newId !== e.id) setExtraIds((x) => [...x, newId]);
       toast.show({
         message: `${item.name}: ${what}${stack > 1 ? (allCopies ? ` (all ${stack})` : ' (this card)') : ''}`,
         tone: 'success',
@@ -134,6 +164,7 @@ export function BagCheck({ items, label, onClose, onFinished }: { items: SearchI
   };
 
   const finish = () => {
+    markPassed();
     voice.stop();
     onFinished?.();
     onClose();
@@ -214,7 +245,8 @@ export function BagCheck({ items, label, onClose, onFinished }: { items: SearchI
       <div className="flex items-center gap-2 border-b border-line px-3 py-2">
         <span className="label-tag text-sm">{label}</span>
         <span className="flex-1 text-sm text-muted tabular-nums">
-          Card {slide.pos} of {total}
+          Card {slide.pos} of {bagTotal}
+          {entryIds && ` · ${at + 1} of ${total} to check`}
         </span>
         {voice.supported && (
           <button
@@ -231,7 +263,7 @@ export function BagCheck({ items, label, onClose, onFinished }: { items: SearchI
         </button>
       </div>
       <div className="h-1 bg-raised">
-        <div className="h-full bg-accent" style={{ width: `${(slide.pos / total) * 100}%` }} />
+        <div className="h-full bg-accent" style={{ width: `${((at + 1) / total) * 100}%` }} />
       </div>
       {(voice.listening || voice.error) && (
         <div className="border-b border-line bg-raised/60 px-3 py-1.5 text-xs" role="status">

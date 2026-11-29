@@ -13,7 +13,7 @@ import { formatDate, formatMoney, unitPrice } from '../../lib/format';
 import { EntryEditDialog } from './EntryEditDialog';
 import { BagCheck } from './BagCheck';
 import { BagQuickAdd } from './BagQuickAdd';
-import { bagOrder, deleteBag, deleteEntries, mergeBags, moveBag, removeOneCopy, reverseBagOrder, setBagStatus, updateBag } from '../../db/repo';
+import { bagOrder, deleteBag, deleteEntries, isEntryChecked, mergeBags, moveBag, removeOneCopy, reverseBagOrder, setBagStatus, updateBag } from '../../db/repo';
 import { MoveDialog } from '../search/MoveDialog';
 import { Dialog } from '../../components/Dialog';
 import { BagPicker, type PickedLocation } from '../../components/BagPicker';
@@ -121,6 +121,9 @@ export default function BagScreen() {
   const [mergeDest, setMergeDest] = useState<PickedLocation | null>(null);
   const [editing, setEditing] = useState<SearchItem | null>(null);
   const [checking, setChecking] = useState(false);
+  const [checkMode, setCheckMode] = useState<{ kind: 'all' | 'unchecked' | 'range'; ids?: string[] }>({ kind: 'all' });
+  const [rangeFrom, setRangeFrom] = useState('');
+  const [rangeTo, setRangeTo] = useState('');
   const [adding, setAdding] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -164,6 +167,37 @@ export default function BagScreen() {
     return out;
   }, [items, isInbox, sort]);
   const front = useMemo(() => (bag ? items.reduce<SearchItem | undefined>((f, i) => (!f || bagOrder(i.entry, f.entry) < 0 ? i : f), undefined) : undefined), [items, bag]);
+  // Bag order with each stack's positions and whether it has been checked card by card.
+  const checkInfo = useMemo(() => {
+    const ordered = [...items].sort((a, b) => bagOrder(a.entry, b.entry) || a.name.localeCompare(b.name));
+    const spans: { id: string; from: number; to: number; checked: boolean }[] = [];
+    let n = 0;
+    for (const i of ordered) {
+      const from = n + 1;
+      n += i.entry.quantity;
+      spans.push({ id: i.entry.id, from, to: n, checked: isEntryChecked(i.entry, bag?.lastCheckedAt) });
+    }
+    const unchecked = spans.filter((s) => !s.checked);
+    const ranges: [number, number][] = [];
+    for (const s of unchecked) {
+      const last = ranges[ranges.length - 1];
+      if (last && last[1] + 1 === s.from) last[1] = s.to;
+      else ranges.push([s.from, s.to]);
+    }
+    return {
+      ordered,
+      spans,
+      total: n,
+      unchecked,
+      uncheckedCount: unchecked.reduce((t, s) => t + s.to - s.from + 1, 0),
+      ranges: ranges.map(([a, b]) => (a === b ? `#${a}` : `#${a}–${b}`)).join(', '),
+      anyChecked: spans.some((s) => s.checked),
+    };
+  }, [items, bag?.lastCheckedAt]);
+  const startCheck = (kind: 'all' | 'unchecked' | 'range', ids?: string[]) => {
+    setCheckMode({ kind, ids });
+    setChecking(true);
+  };
   const reservedItems = useMemo(() => (bag ? index.items.filter((i) => i.entry.locationType === 'out' && i.entry.originLocationId === bag.id) : []), [index, bag]);
 
   if (!isInbox && !bag) {
@@ -299,13 +333,68 @@ export default function BagScreen() {
         </button>
       )}
       {items.length > 0 && (
-        <button className="btn btn-primary mb-3 w-full" onClick={() => setChecking(true)}>
+        <button className={`btn btn-primary w-full ${bag ? 'mb-2' : 'mb-3'}`} onClick={() => startCheck('all')}>
           <Icon name="flip" size={18} />
           <span>
             Check cards one by one ({count})
             {bag && <span className="block text-xs font-normal opacity-80">{bag.lastCheckedAt ? `Last checked ${formatDate(bag.lastCheckedAt)}` : 'Never checked'}</span>}
           </span>
         </button>
+      )}
+      {bag && items.length > 0 && (
+        <div className="card mb-3 flex flex-col gap-2 p-3 text-sm">
+          {checkInfo.anyChecked &&
+            (checkInfo.uncheckedCount > 0 ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="min-w-0 flex-1">
+                  <b>{checkInfo.uncheckedCount}</b> card{checkInfo.uncheckedCount === 1 ? '' : 's'} not checked yet: {checkInfo.ranges}
+                </span>
+                <button className="btn btn-sm btn-primary" onClick={() => startCheck('unchecked', checkInfo.unchecked.map((s) => s.id))}>
+                  Check unchecked ({checkInfo.uncheckedCount})
+                </button>
+              </div>
+            ) : (
+              <span className="text-ok">✓ Every card in this bag has been checked.</span>
+            ))}
+          <form
+            className="flex flex-wrap items-center gap-2"
+            onSubmit={(ev) => {
+              ev.preventDefault();
+              const from = Math.max(1, Number(rangeFrom) || 1);
+              const to = Math.min(checkInfo.total, Number(rangeTo) || checkInfo.total);
+              const ids = checkInfo.spans.filter((s) => s.to >= from && s.from <= to).map((s) => s.id);
+              if (ids.length) startCheck('range', ids);
+            }}
+          >
+            <span>Check cards</span>
+            <input
+              className="input w-20"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={checkInfo.total}
+              aria-label="From card"
+              placeholder={String(checkInfo.unchecked[0]?.from ?? 1)}
+              value={rangeFrom}
+              onChange={(ev) => setRangeFrom(ev.target.value)}
+            />
+            <span>to</span>
+            <input
+              className="input w-20"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={checkInfo.total}
+              aria-label="To card"
+              placeholder={String(checkInfo.total)}
+              value={rangeTo}
+              onChange={(ev) => setRangeTo(ev.target.value)}
+            />
+            <button type="submit" className="btn btn-sm">
+              Check
+            </button>
+          </form>
+        </div>
       )}
 
       {items.length === 0 ? (
@@ -471,13 +560,15 @@ export default function BagScreen() {
       {adding && bag && <BagQuickAdd bagId={bag.id} label={label} onClose={() => setAdding(false)} />}
       {checking && (
         <BagCheck
-          items={[...items].sort((a, b) => bagOrder(a.entry, b.entry) || a.name.localeCompare(b.name))}
+          items={checkInfo.ordered}
           label={label}
+          entryIds={checkMode.ids}
           onClose={() => setChecking(false)}
           onFinished={async () => {
             if (!bag) return;
-            await updateBag(bag.id, { lastCheckedAt: Date.now() }, `Checked ${label}`);
-            toast.show({ message: `${label} checked`, tone: 'success' });
+            // A range check doesn't cover the whole bag, so it doesn't count as checking the bag.
+            if (checkMode.kind !== 'range') await updateBag(bag.id, { lastCheckedAt: Date.now() }, `Checked ${label}`);
+            toast.show({ message: checkMode.kind === 'range' ? 'Those cards are checked' : `${label} checked`, tone: 'success' });
           }}
         />
       )}

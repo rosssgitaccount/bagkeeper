@@ -67,6 +67,11 @@ export interface Entry {
    * cards in stack order; anything added later goes to the back). Undefined outside bags / older data.
    */
   bagSeq?: number;
+  /**
+   * When this stack was last checked card by card (ms epoch). 0 = needs checking again (e.g. a new
+   * copy was added to it). Undefined on older data: then the bag's lastCheckedAt decides.
+   */
+  checkedAt?: number;
 }
 
 export interface CardFace {

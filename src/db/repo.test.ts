@@ -16,6 +16,8 @@ import {
   editEntry,
   editCopies,
   removeOneCopy,
+  isEntryChecked,
+  markEntriesChecked,
   setEntryQuantity,
   setPickPulled,
   undoImport,
@@ -388,5 +390,26 @@ describe('removing one copy', () => {
     await undoLast();
     expect((await db.entries.get(two.entry.id))?.quantity).toBe(2);
     expect((await db.entries.get(one.entry.id))?.quantity).toBe(1);
+  });
+});
+
+describe('checked cards', () => {
+  it('tracks which stacks were checked, and a new copy makes its stack unchecked again', async () => {
+    const box = await createBox({ type: 'monster3200' });
+    const bag = await createBag({ boxId: box.id, row: 1 });
+    const add = () => write((w) => addToLocation(w, { scryfallId: 'opt', finish: 'nonfoil', condition: 'NM', language: 'en' }, 1, 'bag', bag.id));
+    const a = await add();
+    expect(isEntryChecked(a.entry)).toBe(false);
+    await markEntriesChecked([a.entry.id]);
+    expect(isEntryChecked((await db.entries.get(a.entry.id))!)).toBe(true);
+    await add(); // a second copy joins the stack
+    expect(isEntryChecked((await db.entries.get(a.entry.id))!)).toBe(false);
+  });
+
+  it('treats older stacks as checked when they were in the bag at its last full check', () => {
+    expect(isEntryChecked({ addedAt: 100 }, 200)).toBe(true);
+    expect(isEntryChecked({ addedAt: 300 }, 200)).toBe(false);
+    expect(isEntryChecked({ addedAt: 100, checkedAt: 0 }, 200)).toBe(false);
+    expect(isEntryChecked({ addedAt: 100 })).toBe(false);
   });
 });
