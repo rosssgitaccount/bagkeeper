@@ -95,6 +95,8 @@ Labels (Storage → print icon, a bag's **Label** button, More → Print labels,
 
 **Split instructions with repeated cards**: when a cut falls inside a run of identical cards, the instruction says which copy, e.g. `last: Tempest Hawk (copy 2 of 4 in a row; the other 2 go in the next bag)`. This assumes the copies are together in the pile; if the import file lists them as one row (a quantity), Bagkeeper can't know where scattered copies physically are.
 
+**Checking a bag card by card**: on a bag's page tap **Check cards one by one**. You see one physical card at a time in bag order (#1, #2, …), with big buttons to set Normal / Foil / Etched and the condition, a language menu, and **Change version…** to pick the right printing. Changes save immediately (with Undo); swipe or tap **Next**. For a stack of identical cards you choose whether a change applies to **this card** (it is split off into its own stack right behind the others) or **all** of them.
+
 **Editing cards in a bag**: tap **Edit** on any card on a bag's page to change its version (printing), finish (normal / foil / etched), condition, language or quantity. Foil and etched cards show a rainbow **✦ FOIL** tag everywhere cards are listed.
 
 ---

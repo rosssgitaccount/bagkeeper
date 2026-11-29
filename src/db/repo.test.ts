@@ -14,6 +14,7 @@ import {
   reverseBagOrder,
   backfillBagOrder,
   editEntry,
+  editCopies,
   setEntryQuantity,
   setPickPulled,
   undoImport,
@@ -354,5 +355,22 @@ describe('editing a stack in a bag', () => {
     expect(await entriesAt('bag', bag.id)).toHaveLength(0);
     await undoLast();
     expect((await entriesAt('bag', bag.id))[0].quantity).toBe(3);
+  });
+});
+
+describe('editing some copies of a stack', () => {
+  it('splits one copy off right behind its stack, or changes all of them', async () => {
+    const box = await createBox({ type: 'monster3200' });
+    const bag = await createBag({ boxId: box.id, row: 1 });
+    const add = (id: string, qty: number) => write((w) => addToLocation(w, { scryfallId: id, finish: 'nonfoil', condition: 'NM', language: 'en' }, qty, 'bag', bag.id));
+    const hawk = await add('hawk', 4);
+    await add('opt', 1);
+    await editCopies(hawk.entry.id, 1, { finish: 'foil' });
+    const order = (await entriesAt('bag', bag.id)).sort((a, b) => (a.bagSeq ?? 0) - (b.bagSeq ?? 0)).map((e) => `${e.scryfallId}:${e.finish}x${e.quantity}`);
+    expect(order).toEqual(['hawk:nonfoilx3', 'hawk:foilx1', 'opt:nonfoilx1']);
+    await editCopies(hawk.entry.id, 3, { condition: 'LP' });
+    expect((await db.entries.get(hawk.entry.id))?.condition).toBe('LP');
+    await undoLast();
+    expect((await db.entries.get(hawk.entry.id))?.condition).toBe('NM');
   });
 });

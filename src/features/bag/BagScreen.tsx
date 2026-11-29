@@ -11,6 +11,7 @@ import { CardImage } from '../../components/CardImage';
 import { FoilMark } from '../../components/FoilMark';
 import { formatDate, formatMoney, unitPrice } from '../../lib/format';
 import { EntryEditDialog } from './EntryEditDialog';
+import { BagCheck } from './BagCheck';
 import { bagOrder, deleteBag, deleteEntries, mergeBags, moveBag, reverseBagOrder, setBagStatus, updateBag } from '../../db/repo';
 import { MoveDialog } from '../search/MoveDialog';
 import { Dialog } from '../../components/Dialog';
@@ -118,6 +119,7 @@ export default function BagScreen() {
   const [dialog, setDialog] = useState<null | 'edit' | 'move' | 'merge' | 'delete' | 'moveCards'>(null);
   const [mergeDest, setMergeDest] = useState<PickedLocation | null>(null);
   const [editing, setEditing] = useState<SearchItem | null>(null);
+  const [checking, setChecking] = useState(false);
 
   const isInbox = ref.toLowerCase() === 'inbox';
   const bag = useMemo(() => {
@@ -288,6 +290,12 @@ export default function BagScreen() {
         )}
       </div>
 
+      {items.length > 0 && (
+        <button className="btn btn-primary mb-3 w-full" onClick={() => setChecking(true)}>
+          <Icon name="flip" size={18} /> Check cards one by one ({count})
+        </button>
+      )}
+
       {items.length === 0 ? (
         <EmptyState icon="cards" title={isInbox ? 'Inbox is empty' : 'This bag is empty'} action={<Link className="btn" to="/import">Import cards</Link>}>
           {isInbox ? 'Cards imported to the Inbox wait here until you move them into bags.' : 'Imports with “Recommended bags” reuse empty bags first.'}
@@ -386,6 +394,13 @@ export default function BagScreen() {
       )}
 
       {editing && <EntryEditDialog item={editing} onClose={() => setEditing(null)} />}
+      {checking && (
+        <BagCheck
+          items={[...items].sort((a, b) => bagOrder(a.entry, b.entry) || a.name.localeCompare(b.name))}
+          label={label}
+          onClose={() => setChecking(false)}
+        />
+      )}
       {dialog === 'moveCards' && (
         <MoveDialog
           open

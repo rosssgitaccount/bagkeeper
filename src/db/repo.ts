@@ -486,6 +486,36 @@ export async function editEntry(entryId: string, patch: Partial<Pick<Entry, 'scr
   );
 }
 
+/**
+ * Changes some copies of a stack (e.g. one card of 4 was really foil). With `count` below the stack
+ * size, those copies are split off into their own stack right behind the original in the bag.
+ */
+export async function editCopies(entryId: string, count: number, patch: Partial<Pick<Entry, 'scryfallId' | 'finish' | 'condition' | 'language'>>): Promise<string | undefined> {
+  const e = await db.entries.get(entryId);
+  if (!e) return undefined;
+  if (count >= e.quantity) {
+    await editEntry(entryId, patch);
+    return entryId;
+  }
+  let resultId: string | undefined;
+  await write(async (w) => {
+    const cur = await w.get<Entry>('entries', entryId);
+    if (!cur) return;
+    await w.put('entries', { ...cur, quantity: cur.quantity - count });
+    const next: Entry = { ...cur, ...patch, id: uuid(), quantity: count, bagSeq: cur.bagSeq != null ? cur.bagSeq + 0.5 : undefined, updatedAt: w.now };
+    const here = await db.entries.where('[locationType+locationId]').equals([cur.locationType, cur.locationId]).toArray();
+    const dup = here.find((x) => x.id !== cur.id && mergeKey(x) === mergeKey(next));
+    if (dup) {
+      await w.put('entries', { ...dup, quantity: dup.quantity + count });
+      resultId = dup.id;
+    } else {
+      await w.put('entries', next);
+      resultId = next.id;
+    }
+  }, { label: 'Edit card', kind: 'edit' });
+  return resultId;
+}
+
 export function normalizeTag(tag: string): string {
   return tag.trim().toLowerCase().replace(/\s+/g, '-');
 }
