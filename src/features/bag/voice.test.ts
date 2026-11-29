@@ -118,3 +118,12 @@ describe('previous', () => {
     }
   });
 });
+
+describe('hidden next words', () => {
+  it('treats yup / yep as next, alternating with next', () => {
+    expect(parseCommands(normalizeSpeech('Yup')).commands).toEqual([{ type: 'next' }]);
+    expect(parseCommands(normalizeSpeech('yep')).commands).toEqual([{ type: 'next' }]);
+    expect(parseCommands(normalizeSpeech('next yup next yup')).commands.map((c) => c.type)).toEqual(['next', 'next', 'next', 'next']);
+    expect(parseCommands(normalizeSpeech('version m19 yup')).commands).toEqual([{ type: 'version', spoken: 'm19' }, { type: 'next' }]);
+  });
+});

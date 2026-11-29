@@ -61,6 +61,13 @@ const PHRASES: [string, VoiceCommand][] = [
   ['neck', { type: 'next' }],
   ['good', { type: 'next' }],
   ['yes', { type: 'next' }],
+  // Hidden alternatives to "next" (not shown in the on-screen list): alternating "yup" and "next"
+  // keeps each word distinct, so repeated commands are never merged.
+  ['yup', { type: 'next' }],
+  ['yep', { type: 'next' }],
+  ['yeah', { type: 'next' }],
+  ['yap', { type: 'next' }],
+  ['up', { type: 'next' }],
   ['okay', { type: 'next' }],
   ['ok', { type: 'next' }],
   ['skip', { type: 'next' }],
@@ -91,7 +98,7 @@ const PHRASES: [string, VoiceCommand][] = [
 ];
 PHRASES.sort((a, b) => b[0].split(' ').length - a[0].split(' ').length);
 
-const MOVE_WORDS = new Set(['next', 'necks', 'neck', 'text', 'nest', 'back', 'previous', 'previews', 'preview', 'pervious', 'done', 'finished', 'stop', 'remove', 'delete']);
+const MOVE_WORDS = new Set(['yup', 'yep', 'yeah', 'next', 'necks', 'neck', 'text', 'nest', 'back', 'previous', 'previews', 'preview', 'pervious', 'done', 'finished', 'stop', 'remove', 'delete']);
 
 /** Pause after a command before starting a fresh listening session (see useVoiceCommands). */
 const RECYCLE_MS = 700;
