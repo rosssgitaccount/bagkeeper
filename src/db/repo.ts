@@ -135,6 +135,51 @@ export async function updateBag(id: string, patch: Partial<Bag>, label = 'Edit b
   }, { label, kind: 'bag' });
 }
 
+/**
+ * Gives a bag order to stacks saved before bag order existed. Each import records its cards in
+ * stack order, so that record decides the order (older imports first, then anything else by date
+ * added). These stacks go in front of stacks that already have an order. Runs at startup and does
+ * nothing once every bagged stack has an order. Not added to the undo history.
+ */
+export async function backfillBagOrder(): Promise<number> {
+  const missing = (await db.entries.where('locationType').equals('bag').toArray()).filter((e) => e.bagSeq == null);
+  if (!missing.length) return 0;
+  const batches = (await db.importBatches.toArray()).filter((b) => !b.undone).sort((a, b) => a.date - b.date);
+  const rank = new Map<string, [number, number]>();
+  for (const b of batches) {
+    b.entries.forEach((ref, i) => {
+      if (!rank.has(ref.entryId)) rank.set(ref.entryId, [b.date, i]);
+    });
+  }
+  const byBag = new Map<string, Entry[]>();
+  for (const e of missing) byBag.set(e.locationId, [...(byBag.get(e.locationId) ?? []), e]);
+  await write(async (w) => {
+    for (const list of byBag.values()) {
+      const key = (e: Entry) => rank.get(e.id) ?? [e.addedAt, Number.MAX_SAFE_INTEGER];
+      list.sort((a, b) => key(a)[0] - key(b)[0] || key(a)[1] - key(b)[1]);
+      for (let i = 0; i < list.length; i++) await w.put('entries', { ...list[i], bagSeq: i - list.length });
+    }
+  });
+  return missing.length;
+}
+
+/**
+ * Flips a bag's front-to-back order. `frontToBack` is the order currently shown (entry ids);
+ * the last one becomes card 1.
+ */
+export async function reverseBagOrder(bagId: string, frontToBack: string[]): Promise<void> {
+  await write(
+    async (w) => {
+      const n = frontToBack.length;
+      for (let i = 0; i < n; i++) {
+        const e = await w.get<Entry>('entries', frontToBack[i]);
+        if (e && e.locationType === 'bag' && e.locationId === bagId) await w.put('entries', { ...e, bagSeq: n - i });
+      }
+    },
+    { label: 'Reverse bag order', kind: 'move' },
+  );
+}
+
 export async function setBagStatus(id: string, status: BagStatus): Promise<void> {
   await updateBag(id, { status, reusable: false }, `Mark bag ${status}`);
 }

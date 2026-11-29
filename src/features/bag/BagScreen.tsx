@@ -9,7 +9,7 @@ import { FillBar } from '../../components/FillBar';
 import { Icon } from '../../components/Icon';
 import { CardImage } from '../../components/CardImage';
 import { FINISH_LABEL, formatDate, formatMoney, unitPrice } from '../../lib/format';
-import { bagOrder, deleteBag, deleteEntries, mergeBags, moveBag, setBagStatus, updateBag } from '../../db/repo';
+import { bagOrder, deleteBag, deleteEntries, mergeBags, moveBag, reverseBagOrder, setBagStatus, updateBag } from '../../db/repo';
 import { MoveDialog } from '../search/MoveDialog';
 import { Dialog } from '../../components/Dialog';
 import { BagPicker, type PickedLocation } from '../../components/BagPicker';
@@ -255,6 +255,18 @@ export default function BagScreen() {
                 Reserve
               </button>
             )}
+            <button
+              className="btn btn-sm"
+              disabled={items.length < 2}
+              title="Flip front and back, if card 1 is really at the back of the bag"
+              onClick={async () => {
+                const frontToBack = [...items].sort((a, b) => bagOrder(a.entry, b.entry) || a.name.localeCompare(b.name)).map((i) => i.entry.id);
+                await reverseBagOrder(bag.id, frontToBack);
+                toast.show({ message: `Reversed the order of ${label}`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+              }}
+            >
+              <Icon name="sort" size={16} /> Reverse order
+            </button>
             <button className="btn btn-sm" onClick={() => setDialog('merge')} disabled={!items.length}>
               <Icon name="merge" size={16} /> Merge into…
             </button>

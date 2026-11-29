@@ -5,6 +5,7 @@ import App from './App';
 import './index.css';
 import { bootSync } from './sync';
 import { getMeta, setMeta } from './db/db';
+import { backfillBagOrder } from './db/repo';
 
 registerSW({ immediate: true });
 
@@ -20,6 +21,8 @@ async function requestPersistence() {
 }
 
 void requestPersistence();
+// Older stacks get their bag order from their import records.
+void backfillBagOrder().catch(() => undefined);
 void bootSync();
 
 createRoot(document.getElementById('root')!).render(

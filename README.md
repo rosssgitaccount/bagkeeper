@@ -44,7 +44,7 @@ To test on your phone during development: `npm run dev -- --host`, then open the
 
 The idea: scan **one bag's worth of cards** at a time, keep the scanned pile together, and let Bagkeeper tell you where to split it.
 
-1. In **ManaBox**, scan the stack into a new (or empty) binder or list. If you put each scanned card face-down on a new pile, the last card scanned ends up on top — that is the default (**Top of your stack: Last card scanned**). If your top card is the first one scanned, change it on the import screen or in Settings. Card 1 in every instruction is the card on top of the pile.
+1. In **ManaBox**, scan the stack into a new (or empty) binder or list. If you put each scanned card face-down on a new pile, the last card scanned ends up on top — the import screen tells you which card should be on top of your pile, so you can check it against the real pile and switch **Top of your pile** if needed. Card 1 in every instruction is the card on top of the pile.
 2. Open that binder/list in ManaBox, use its menu to **Export → CSV**, and save or share the file (to your Files app, Drive, email, etc.).
 3. In Bagkeeper, tap **Import** → **Choose file** and pick the CSV (or drag it onto the drop zone on desktop). The format is detected from the header row; ManaBox's `Scryfall ID` column is used so every printing matches exactly.
 4. Choose where the cards go:

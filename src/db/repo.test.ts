@@ -11,6 +11,8 @@ import {
   moveEntries,
   onBagsBecameLow,
   returnDeck,
+  reverseBagOrder,
+  backfillBagOrder,
   setEntryQuantity,
   setPickPulled,
   undoImport,
@@ -287,5 +289,47 @@ describe('bag order', () => {
     await moveEntries([{ entryId: byName.get('delta')! }, { entryId: byName.get('charlie')! }], 'bag', other.id);
     expect(await order(other.id)).toEqual(['Echo', 'Charlie', 'Delta']);
     expect(await order(bagId)).toEqual(['Alpha', 'Bravo']);
+  });
+});
+
+describe('reverse bag order', () => {
+  it('flips front and back and can be undone', async () => {
+    const box = await createBox({ type: 'monster3200' });
+    const bag = await createBag({ boxId: box.id, row: 1 });
+    const ids: string[] = [];
+    for (const id of ['a', 'b', 'c']) {
+      const r = await write((w) => addToLocation(w, { scryfallId: id, finish: 'nonfoil', condition: 'NM', language: 'en' }, 1, 'bag', bag.id));
+      ids.push(r.entry.id);
+    }
+    const front = async () => (await entriesAt('bag', bag.id)).sort((x, y) => (x.bagSeq ?? 0) - (y.bagSeq ?? 0)).map((e) => e.scryfallId);
+    expect(await front()).toEqual(['a', 'b', 'c']);
+    await reverseBagOrder(bag.id, ids);
+    expect(await front()).toEqual(['c', 'b', 'a']);
+    await undoLast();
+    expect(await front()).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('bag order backfill', () => {
+  it('rebuilds the order of older stacks from their import record, ahead of newer stacks', async () => {
+    const box = await createBox({ type: 'monster3200' });
+    const names = ['Dragonclaw Strike', 'Opt', 'Abrade', 'Street Wraith'];
+    const cs = names.map((n, i) => card(`c${i}`, n));
+    await db.cardCache.bulkPut(cs);
+    const plan = autoFill(names, { boxId: box.id, row: 1, position: 1 }, [], toSlotBoxes([box]), { defaultCapacity: 50, maxBagsPerRow: 0 });
+    await commitImport({ rows: names.map((n, i) => ({ row: { line: i + 1, name: n, quantity: 1, finish: 'nonfoil' as const, condition: 'NM' as const, language: 'en' }, card: cs[i] })), source: 'manabox', targetMode: 'autofill', plan });
+    const bagId = (await db.bags.toArray())[0].id;
+    // simulate data saved before bag order existed
+    for (const e of await entriesAt('bag', bagId)) await db.entries.put({ ...e, bagSeq: undefined });
+    // a card added afterwards keeps its place at the back
+    await db.cardCache.put(card('late', 'Zzz Late'));
+    await write((w) => addToLocation(w, { scryfallId: 'late', finish: 'nonfoil', condition: 'NM', language: 'en' }, 1, 'bag', bagId));
+
+    expect(await backfillBagOrder()).toBe(4);
+    const byName = new Map((await db.cardCache.toArray()).map((c) => [c.id, c.name]));
+    const order = (await entriesAt('bag', bagId)).sort((a, b) => (a.bagSeq ?? 0) - (b.bagSeq ?? 0)).map((e) => byName.get(e.scryfallId));
+    expect(order).toEqual(['Dragonclaw Strike', 'Opt', 'Abrade', 'Street Wraith', 'Zzz Late']);
+    expect(await backfillBagOrder()).toBe(0);
+    expect(await db.history.count()).toBeLessThanOrEqual(2);
   });
 });

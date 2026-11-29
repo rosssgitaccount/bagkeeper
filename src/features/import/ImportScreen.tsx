@@ -395,7 +395,7 @@ export default function ImportScreen() {
 
           <div className="card flex flex-wrap items-center gap-x-3 gap-y-2 p-3 text-sm">
             <label htmlFor="stack-order" className="font-semibold">
-              Top of your stack
+              Top of your pile
             </label>
             <select
               id="stack-order"
@@ -403,10 +403,17 @@ export default function ImportScreen() {
               value={settings.stackOrder}
               onChange={(e) => void updateSettings({ stackOrder: e.target.value as 'reversed' | 'scan' })}
             >
-              <option value="reversed">Last card scanned (stack is reversed)</option>
-              <option value="scan">First card scanned (same order as the list)</option>
+              <option value="reversed">Last card in the list</option>
+              <option value="scan">First card in the list</option>
             </select>
-            <span className="w-full text-xs text-muted">Card 1 in the instructions below is the card on top of the stack.</span>
+            {included.length > 1 && included[0].card!.name !== included[included.length - 1].card!.name ? (
+              <span className="w-full" role="status">
+                Check: the card on top of your pile should be <span className="font-semibold">{included[0].card!.name}</span>. If{' '}
+                <span className="font-semibold">{included[included.length - 1].card!.name}</span> is on top instead, switch this before importing.
+              </span>
+            ) : (
+              <span className="w-full text-xs text-muted">Card 1 in the instructions below is the card on top of your pile.</span>
+            )}
           </div>
 
           {threshold > 0 && (

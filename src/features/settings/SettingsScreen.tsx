@@ -300,10 +300,10 @@ export default function SettingsScreen() {
           , and the Binder page lists any still in bags.
         </p>
         <label className="flex flex-col gap-1 text-sm">
-          Top of the physical stack after scanning
+          Top of your pile (card 1) when importing
           <select className="select" value={settings.stackOrder} onChange={(e) => save({ stackOrder: e.target.value as 'reversed' | 'scan' })}>
-            <option value="reversed">Last card scanned (stack is reversed)</option>
-            <option value="scan">First card scanned (same order as the list)</option>
+            <option value="reversed">Last card in the list</option>
+            <option value="scan">First card in the list</option>
           </select>
         </label>
       </Section>
