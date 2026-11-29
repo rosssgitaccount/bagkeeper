@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useCollection, useSessionState } from '../../db/hooks';
-import { BOX_TYPES, bagOrder, createBag, createBox, deleteBox, updateBox } from '../../db/repo';
+import { BOX_TYPES, bagOrder, createBag, createBox, deleteBox, isEntryChecked, updateBox } from '../../db/repo';
 import { EmptyState, PageHeader } from '../../components/EmptyState';
 import { Dialog } from '../../components/Dialog';
 import { FillBar } from '../../components/FillBar';
@@ -96,7 +96,7 @@ function BoxDialog({ open, onClose, box }: { open: boolean; onClose: () => void;
 }
 
 export default function StorageScreen() {
-  const { boxes, slots, labelOf, thresholds, settings, entries, cards } = useCollection();
+  const { boxes, bags, slots, labelOf, thresholds, settings, entries, cards } = useCollection();
   const [onlyLow, setOnlyLow] = useSessionState('storage.onlyLow', false);
   const [editing, setEditing] = useState<Box | 'new' | null>(null);
   const [deleting, setDeleting] = useState<Box | null>(null);
@@ -113,6 +113,22 @@ export default function StorageScreen() {
   }, [entries, cards, settings]);
 
   // The front card of each bag (card 1), an easy way to recognise the bag.
+  // Card-by-card check status per bag: how many cards are in it and how many are not checked yet.
+  const checkStatus = useMemo(() => {
+    const lastChecked = new Map(bags.map((b) => [b.id, b.lastCheckedAt]));
+    const m = new Map<string, { cards: number; unchecked: number; anyChecked: boolean }>();
+    for (const e of entries) {
+      if (e.locationType !== 'bag') continue;
+      const cur = m.get(e.locationId) ?? { cards: 0, unchecked: 0, anyChecked: false };
+      const ok = isEntryChecked(e, lastChecked.get(e.locationId));
+      cur.cards += e.quantity;
+      if (ok) cur.anyChecked = true;
+      else cur.unchecked += e.quantity;
+      m.set(e.locationId, cur);
+    }
+    return m;
+  }, [entries, bags]);
+
   const frontEntry = useMemo(() => {
     const m = new Map<string, Entry>();
     for (const e of entries) {
@@ -227,8 +243,21 @@ export default function StorageScreen() {
                                 to={`/bag/${encodeURIComponent(label)}`}
                                 className={`flex flex-col gap-1.5 rounded-lg border p-2 hover:bg-raised ${st === 'empty' ? 'border-dashed border-muted/60 bg-transparent' : st === 'low' ? 'border-warn/60' : 'border-line bg-bg/40'}`}
                               >
-                                <div className="flex items-center gap-1">
-                                  <span className="label-tag text-xs">{label}</span>
+                                <div className="flex flex-wrap items-center gap-1">
+                                  <span className="label-tag shrink-0 whitespace-nowrap text-xs">{label}</span>
+                                  {(() => {
+                                    const cs = checkStatus.get(s.id);
+                                    if (!cs || !cs.anyChecked) return null;
+                                    return cs.unchecked === 0 ? (
+                                      <span className="rounded bg-ok/20 px-1 text-[11px] font-bold leading-4 text-ok" title="Every card checked" aria-label="Every card checked">
+                                        ✓
+                                      </span>
+                                    ) : (
+                                      <span className="whitespace-nowrap rounded bg-warn/20 px-1 text-[10px] font-bold leading-4 text-warn" title={`${cs.unchecked} card${cs.unchecked === 1 ? '' : 's'} not checked yet`}>
+                                        ✓ {cs.unchecked} to check
+                                      </span>
+                                    );
+                                  })()}
                                   {st === 'low' && (
                                     <span className="ml-auto rounded bg-warn/20 px-1 text-[10px] font-bold uppercase text-warn" title="Low">
                                       Low
