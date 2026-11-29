@@ -15,6 +15,20 @@ import { matchPrinting, useVoiceCommands, type VoiceCommand } from './voice';
 import { scryfall } from '../../scryfall/client';
 import { cacheScryfallCards } from '../../scryfall/cache';
 
+/** True on wide screens (PC), where the checker uses two columns and always lists the versions. */
+function useWide(): boolean {
+  const query = '(min-width: 1024px)';
+  const [wide, setWide] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(query).matches);
+  useEffect(() => {
+    const m = window.matchMedia?.(query);
+    if (!m) return;
+    const update = () => setWide(m.matches);
+    m.addEventListener('change', update);
+    return () => m.removeEventListener('change', update);
+  }, []);
+  return wide;
+}
+
 interface Slide {
   item: SearchItem;
   /** Which copy of the stack this slide shows (1-based). */
@@ -34,6 +48,7 @@ export function BagCheck({ items, label, onClose, onFinished }: { items: SearchI
   const [index, setIndex] = useState(0);
   const [picking, setPicking] = useState(false);
   const [pickerFilter, setPickerFilter] = useState('');
+  const wide = useWide();
   const [allCopies, setAllCopies] = useState(false);
   const [busy, setBusy] = useState(false);
   const touchX = useRef<number | null>(null);
@@ -237,9 +252,10 @@ export function BagCheck({ items, label, onClose, onFinished }: { items: SearchI
       )}
 
       <div className="flex-1 overflow-y-auto">
-        <div className="mx-auto flex max-w-md flex-col gap-3 px-4 py-3">
+        <div className="mx-auto grid max-w-md gap-3 px-4 py-3 lg:max-w-7xl lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] lg:gap-8 lg:py-6">
+          <div className="flex flex-col gap-3 lg:sticky lg:top-0 lg:self-start">
           <div
-            className="relative mx-auto w-full max-w-[min(100%,40dvh)]"
+            className="relative mx-auto w-full max-w-[min(100%,40dvh)] lg:max-w-none"
             onTouchStart={(ev) => (touchX.current = ev.touches[0].clientX)}
             onTouchEnd={(ev) => {
               if (touchX.current == null) return;
@@ -264,6 +280,9 @@ export function BagCheck({ items, label, onClose, onFinished }: { items: SearchI
               </div>
             )}
           </div>
+          </div>
+
+          <div className="flex min-w-0 flex-col gap-3">
 
           {stack > 1 && (
             <div className="flex gap-2 text-sm" role="radiogroup" aria-label="Apply changes to">
@@ -315,9 +334,17 @@ export function BagCheck({ items, label, onClose, onFinished }: { items: SearchI
           <div className="flex items-end gap-2">
             <div className="flex-1">
               <div className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted">Version</div>
-              <button className="btn w-full" disabled={!online || !item.card} onClick={() => setPicking((p) => !p)}>
-                {picking ? 'Hide versions' : 'Change version…'}
-              </button>
+              {wide ? (
+                <div className="flex min-h-[44px] items-center text-sm">
+                  <span className="truncate">
+                    <b>{item.card?.set.toUpperCase()}</b> #{item.card?.collector_number} · {item.card?.set_name}
+                  </span>
+                </div>
+              ) : (
+                <button className="btn w-full" disabled={!online || !item.card} onClick={() => setPicking((p) => !p)}>
+                  {picking ? 'Hide versions' : 'Change version…'}
+                </button>
+              )}
             </div>
             <label className="flex flex-col">
               <span className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted">Language</span>
@@ -336,24 +363,30 @@ export function BagCheck({ items, label, onClose, onFinished }: { items: SearchI
           >
             <Icon name="trash" size={16} /> Remove this card
           </button>
-          {picking && item.card && (
-            <PrintingPicker
-              name={item.card.name}
-              selectedId={item.card.id}
-              initialFilter={pickerFilter}
-              onPick={(c) => {
-                setPicking(false);
-                if (c.id !== item.card?.id) void apply({ scryfallId: c.id }, `${c.set.toUpperCase()} #${c.collector_number}`);
-              }}
-            />
+          {(picking || wide) && item.card && (
+            <div>
+              {wide && <div className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted">All versions: click one to switch</div>}
+              <PrintingPicker
+                key={`${item.card.oracle_id ?? item.card.name}-${pickerFilter}`}
+                name={item.card.name}
+                selectedId={item.card.id}
+                initialFilter={pickerFilter}
+                gridClassName={wide ? 'lg:grid-cols-5 xl:grid-cols-6 lg:max-h-[58dvh]' : undefined}
+                onPick={(c) => {
+                  setPicking(false);
+                  if (c.id !== item.card?.id) void apply({ scryfallId: c.id }, `${c.set.toUpperCase()} #${c.collector_number}`);
+                }}
+              />
+            </div>
           )}
+          </div>
         </div>
       </div>
 
       <p className="hidden border-t border-line px-4 pt-2 text-center text-xs text-muted sm:block">
         Keys: <b>Space</b> or <b>→</b> next · <b>←</b> back · <b>F</b> foil · <b>N</b> normal · <b>E</b> etched · <b>1–5</b> NM/LP/MP/HP/DMG · <b>A</b> all copies · <b>V</b> version · <b>Delete</b> remove this card · <b>M</b> voice
       </p>
-      <div className="flex gap-2 border-t border-line bg-bg px-4 py-3 sm:border-t-0" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
+      <div className="flex gap-2 border-t border-line bg-bg px-4 py-3 sm:border-t-0 lg:mx-auto lg:w-full lg:max-w-3xl" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
         <button className="btn flex-1" disabled={at === 0} onClick={() => go(-1)}>
           <Icon name="back" size={18} /> Previous
         </button>

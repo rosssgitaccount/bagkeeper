@@ -91,7 +91,20 @@ export function NameAutocomplete({ initial = '', onPick, autoFocus }: { initial?
 }
 
 /** Grid of printings for a card name (set symbol, set name, collector number, thumbnail). */
-export function PrintingPicker({ name, selectedId, onPick, initialFilter = '' }: { name: string; selectedId?: string; onPick: (card: CachedCard) => void; initialFilter?: string }) {
+export function PrintingPicker({
+  name,
+  selectedId,
+  onPick,
+  initialFilter = '',
+  gridClassName = '',
+}: {
+  name: string;
+  selectedId?: string;
+  onPick: (card: CachedCard) => void;
+  initialFilter?: string;
+  /** Extra classes for the grid, e.g. more columns on wide screens. */
+  gridClassName?: string;
+}) {
   const [prints, setPrints] = useState<ScryfallCard[] | null>(null);
   const [sets, setSets] = useState<ScryfallSet[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -123,7 +136,7 @@ export function PrintingPicker({ name, selectedId, onPick, initialFilter = '' }:
   return (
     <div>
       {(prints.length > 8 || filter) && <input className="input mb-2" placeholder="Filter by set or number" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter printings" />}
-      <div className="grid max-h-[50dvh] grid-cols-3 gap-2 overflow-y-auto sm:grid-cols-4">
+      <div className={`grid max-h-[50dvh] grid-cols-3 gap-2 overflow-y-auto sm:grid-cols-4 ${gridClassName}`}>
         {shown.map((p) => {
           const icon = setIcon(sets, p.set);
           const on = p.id === selectedId;
