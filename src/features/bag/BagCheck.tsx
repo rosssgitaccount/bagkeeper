@@ -4,7 +4,7 @@ import { FoilMark } from '../../components/FoilMark';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import { useCollection, useOnline } from '../../db/hooks';
-import { editCopies } from '../../db/repo';
+import { editCopies, removeOneCopy } from '../../db/repo';
 import { undoLast } from '../../db/write';
 import { CONDITIONS, FINISHES, type Entry } from '../../db/types';
 import { KNOWN_LANGS } from '../../import/normalize';
@@ -278,6 +278,21 @@ export function BagCheck({ items, label, onClose, onFinished }: { items: SearchI
             </label>
           </div>
           {!online && <p className="text-xs text-warn">Changing the version needs a connection.</p>}
+          <button
+            className="btn btn-sm btn-danger self-start"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await removeOneCopy([e.id]);
+                toast.show({ message: `Removed this ${item.name}${stack > 1 ? ` (${stack - 1} left)` : ''}`, action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            <Icon name="trash" size={16} /> Remove this card
+          </button>
           {picking && item.card && (
             <PrintingPicker
               name={item.card.name}

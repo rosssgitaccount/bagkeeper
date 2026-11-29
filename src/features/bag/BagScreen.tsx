@@ -13,7 +13,7 @@ import { formatDate, formatMoney, unitPrice } from '../../lib/format';
 import { EntryEditDialog } from './EntryEditDialog';
 import { BagCheck } from './BagCheck';
 import { BagQuickAdd } from './BagQuickAdd';
-import { bagOrder, deleteBag, deleteEntries, mergeBags, moveBag, reverseBagOrder, setBagStatus, updateBag } from '../../db/repo';
+import { bagOrder, deleteBag, deleteEntries, mergeBags, moveBag, removeOneCopy, reverseBagOrder, setBagStatus, updateBag } from '../../db/repo';
 import { MoveDialog } from '../search/MoveDialog';
 import { Dialog } from '../../components/Dialog';
 import { BagPicker, type PickedLocation } from '../../components/BagPicker';
@@ -122,6 +122,7 @@ export default function BagScreen() {
   const [editing, setEditing] = useState<SearchItem | null>(null);
   const [checking, setChecking] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const isInbox = ref.toLowerCase() === 'inbox';
   const bag = useMemo(() => {
@@ -356,6 +357,19 @@ export default function BagScreen() {
                       {i.entry.tags.length > 0 && ` · ${i.entry.tags.map((t) => `#${t}`).join(' ')}`}
                     </div>
                   </Link>
+                  {i.entry.quantity > 1 && (
+                    <button
+                      className="btn btn-sm px-2"
+                      aria-label={`Remove one copy of ${i.name}`}
+                      title="Remove one copy"
+                      onClick={async () => {
+                        await removeOneCopy([i.entry.id]);
+                        toast.show({ message: `Removed one ${i.name} (${i.entry.quantity - 1} left)`, action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+                      }}
+                    >
+                      −1
+                    </button>
+                  )}
                   <span className="font-semibold tabular-nums">×{i.entry.quantity}</span>
                   <button className="btn btn-sm px-2" onClick={() => setEditing(i)} aria-label={`Edit ${i.name}`}>
                     Edit
@@ -389,7 +403,10 @@ export default function BagScreen() {
             <span className="flex-1 px-2 text-sm">{selected.size} selected</span>
             <button
               className="btn btn-sm btn-danger"
+              aria-label="Delete selected"
               onClick={async () => {
+                // With duplicates selected, ask whether to remove one copy or all of them.
+                if (items.some((i) => selected.has(i.entry.id) && i.entry.quantity > 1)) return setConfirmDelete(true);
                 await deleteEntries([...selected]);
                 setSelected(new Set());
                 toast.show({ message: 'Deleted', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
@@ -405,6 +422,52 @@ export default function BagScreen() {
       )}
 
       {editing && <EntryEditDialog item={editing} onClose={() => setEditing(null)} />}
+      {confirmDelete && (
+        <Dialog
+          open
+          onClose={() => setConfirmDelete(false)}
+          title="Delete which copies?"
+          footer={
+            <>
+              <button className="btn" onClick={() => setConfirmDelete(false)}>
+                Cancel
+              </button>
+              <button
+                className="btn flex-1"
+                onClick={async () => {
+                  await removeOneCopy([...selected]);
+                  setSelected(new Set());
+                  setConfirmDelete(false);
+                  toast.show({ message: 'Removed one copy of each', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+                }}
+              >
+                One copy of each
+              </button>
+              <button
+                className="btn btn-danger flex-1"
+                onClick={async () => {
+                  await deleteEntries([...selected]);
+                  setSelected(new Set());
+                  setConfirmDelete(false);
+                  toast.show({ message: 'Deleted', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+                }}
+              >
+                All copies
+              </button>
+            </>
+          }
+        >
+          <p className="text-sm">
+            Some of the selected cards have more than one copy here (
+            {items
+              .filter((i) => selected.has(i.entry.id) && i.entry.quantity > 1)
+              .slice(0, 4)
+              .map((i) => `${i.name} ×${i.entry.quantity}`)
+              .join(', ')}
+            ). Remove just one copy of each, or every copy?
+          </p>
+        </Dialog>
+      )}
       {adding && bag && <BagQuickAdd bagId={bag.id} label={label} onClose={() => setAdding(false)} />}
       {checking && (
         <BagCheck

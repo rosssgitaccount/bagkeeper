@@ -486,6 +486,24 @@ export async function editEntry(entryId: string, patch: Partial<Pick<Entry, 'scr
   );
 }
 
+/** Removes one copy from each of the given stacks (a stack of 1 is removed entirely). */
+export async function removeOneCopy(entryIds: string[]): Promise<void> {
+  const touched = await bagsOfEntries(entryIds);
+  await withHealthCheck(touched, () =>
+    write(async (w) => {
+      const bags = new Set<string>();
+      for (const id of entryIds) {
+        const e = await w.get<Entry>('entries', id);
+        if (!e) continue;
+        if (e.quantity > 1) await w.put('entries', { ...e, quantity: e.quantity - 1 });
+        else await w.remove('entries', id);
+        if (e.locationType === 'bag') bags.add(e.locationId);
+      }
+      await reopenBags(w, [...bags]);
+    }, { label: entryIds.length === 1 ? 'Remove one copy' : `Remove one copy of ${entryIds.length} cards`, kind: 'delete' }),
+  );
+}
+
 /**
  * Changes some copies of a stack (e.g. one card of 4 was really foil). With `count` below the stack
  * size, those copies are split off into their own stack right behind the original in the bag.

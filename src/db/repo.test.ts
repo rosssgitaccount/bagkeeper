@@ -15,6 +15,7 @@ import {
   backfillBagOrder,
   editEntry,
   editCopies,
+  removeOneCopy,
   setEntryQuantity,
   setPickPulled,
   undoImport,
@@ -372,5 +373,20 @@ describe('editing some copies of a stack', () => {
     expect((await db.entries.get(hawk.entry.id))?.condition).toBe('LP');
     await undoLast();
     expect((await db.entries.get(hawk.entry.id))?.condition).toBe('NM');
+  });
+});
+
+describe('removing one copy', () => {
+  it('takes one card off a stack, removes a single card, and can be undone', async () => {
+    const box = await createBox({ type: 'monster3200' });
+    const bag = await createBag({ boxId: box.id, row: 1 });
+    const two = await write((w) => addToLocation(w, { scryfallId: 'dup', finish: 'nonfoil', condition: 'NM', language: 'en' }, 2, 'bag', bag.id));
+    const one = await write((w) => addToLocation(w, { scryfallId: 'solo', finish: 'nonfoil', condition: 'NM', language: 'en' }, 1, 'bag', bag.id));
+    await removeOneCopy([two.entry.id, one.entry.id]);
+    expect((await db.entries.get(two.entry.id))?.quantity).toBe(1);
+    expect(await db.entries.get(one.entry.id)).toBeUndefined();
+    await undoLast();
+    expect((await db.entries.get(two.entry.id))?.quantity).toBe(2);
+    expect((await db.entries.get(one.entry.id))?.quantity).toBe(1);
   });
 });

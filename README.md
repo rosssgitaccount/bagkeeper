@@ -99,6 +99,8 @@ Labels (Storage → print icon, a bag's **Label** button, More → Print labels,
 
 **Hands-free checking**: in the card checker tap **Voice** (or press **M**) and say **next**, **back**, **foil**, **normal**, **etched**, **near mint**, **lightly played**, **moderately played**, **heavily played**, **damaged**, **all** / **this card**, **version**, **done** or **stop**. It acts as soon as it hears a command word, so you can say "foil next" in one go. It uses the browser's speech recognition (Chrome, Edge, Safari) and asks for the microphone the first time. On a keyboard: **Space**/**→** next, **←** back, **F**/**N**/**E** finish, **1–5** NM/LP/MP/HP/DMG, **A** all copies, **V** version. Finishing a bag records the date, shown on the button as **Last checked …**.
 
+**Removing one copy**: a stack with more than one copy has a **−1** button on the bag page, and the card checker has **Remove this card**, so a duplicate scan can be removed without losing the real card. Deleting selected cards that include duplicates asks: **one copy of each** or **all copies**. Everything can be undone.
+
 **Adding cards to a bag**: on a bag's page tap **Add cards to this bag**, type a name, tap the version, set foil, condition and quantity, and **Add**. Cards go in at the back of the bag and the panel stays open for the next one.
 
 **Editing cards in a bag**: tap **Edit** on any card on a bag's page to change its version (printing), finish (normal / foil / etched), condition, language or quantity. Foil and etched cards show a rainbow **✦ FOIL** tag everywhere cards are listed.
