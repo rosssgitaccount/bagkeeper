@@ -11,7 +11,9 @@ import { KNOWN_LANGS } from '../../import/normalize';
 import { FINISH_LABEL, formatMoney, unitPrice } from '../../lib/format';
 import type { SearchItem } from '../../search/matcher';
 import { PrintingPicker } from '../import/CardSearch';
-import { useVoiceCommands, type VoiceCommand } from './voice';
+import { matchPrinting, useVoiceCommands, type VoiceCommand } from './voice';
+import { scryfall } from '../../scryfall/client';
+import { cacheScryfallCards } from '../../scryfall/cache';
 
 interface Slide {
   item: SearchItem;
@@ -31,6 +33,7 @@ export function BagCheck({ items, label, onClose, onFinished }: { items: SearchI
   const toast = useToast();
   const [index, setIndex] = useState(0);
   const [picking, setPicking] = useState(false);
+  const [pickerFilter, setPickerFilter] = useState('');
   const [allCopies, setAllCopies] = useState(false);
   const [busy, setBusy] = useState(false);
   const touchX = useRef<number | null>(null);
@@ -46,6 +49,7 @@ export function BagCheck({ items, label, onClose, onFinished }: { items: SearchI
 
   const go = (d: number) => {
     setPicking(false);
+    setPickerFilter('');
     setAllCopies(false);
     setIndex((i) => Math.max(0, Math.min(total - 1, i + d)));
   };
@@ -70,6 +74,7 @@ export function BagCheck({ items, label, onClose, onFinished }: { items: SearchI
       '4': { type: 'condition', condition: 'HP' },
       '5': { type: 'condition', condition: 'DMG' },
       v: { type: 'version' },
+      Delete: { type: 'remove' },
     };
     const onKey = (e: KeyboardEvent) => {
       const target = e.target instanceof HTMLElement ? e.target : null;
@@ -119,6 +124,43 @@ export function BagCheck({ items, label, onClose, onFinished }: { items: SearchI
     onClose();
   };
 
+  // "version M19": find that printing of this card and switch to it.
+  const chooseSpokenVersion = async (spoken: string) => {
+    const current = item.card;
+    if (!current) return;
+    setBusy(true);
+    try {
+      const prints = await scryfall.prints(current.name);
+      const match = matchPrinting(spoken, prints);
+      if (!match) {
+        setPickerFilter(spoken.replace(/s+/g, ''));
+        setPicking(true);
+        toast.show({ message: `No version of ${current.name} matches “${spoken}”. Pick it below.`, tone: 'warn' });
+        return;
+      }
+      const [c] = await cacheScryfallCards([match]);
+      if (c.id === current.id) toast.show({ message: `Already ${c.set.toUpperCase()} #${c.collector_number}` });
+      else {
+        setBusy(false);
+        await apply({ scryfallId: c.id }, `${c.set.toUpperCase()} #${c.collector_number} (${c.set_name})`);
+      }
+    } catch {
+      toast.show({ message: "Couldn't load this card's versions.", tone: 'warn' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeThis = async () => {
+    setBusy(true);
+    try {
+      await removeOneCopy([e.id]);
+      toast.show({ message: `Removed this ${item.name}${stack > 1 ? ` (${stack - 1} left)` : ''}`, action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   command.current = (cmd) => {
     if (busy && cmd.type !== 'next' && cmd.type !== 'prev') return;
     switch (cmd.type) {
@@ -141,8 +183,13 @@ export function BagCheck({ items, label, onClose, onFinished }: { items: SearchI
       case 'scope':
         setAllCopies(cmd.all);
         break;
+      case 'remove':
+        void removeThis();
+        break;
       case 'version':
-        if (online && item.card) setPicking(true);
+        if (!online || !item.card) break;
+        if (cmd.spoken) void chooseSpokenVersion(cmd.spoken);
+        else setPicking(true);
         break;
     }
   };
@@ -161,7 +208,7 @@ export function BagCheck({ items, label, onClose, onFinished }: { items: SearchI
             onClick={() => (voice.listening ? voice.stop() : voice.start())}
             title="Voice commands (M)"
           >
-            <Icon name="mic" size={16} /> {voice.listening ? 'Listening' : 'Voice'}
+            <Icon name="mic" size={16} /> {voice.listening ? (voice.live ? 'Listening' : 'Reconnecting…') : 'Voice'}
           </button>
         )}
         <button className="icon-btn" aria-label="Close" onClick={onClose}>
@@ -177,8 +224,12 @@ export function BagCheck({ items, label, onClose, onFinished }: { items: SearchI
             <span className="text-warn">{voice.error}</span>
           ) : (
             <>
-              <span className="mr-1 inline-block h-2 w-2 animate-pulse rounded-full bg-danger align-middle" aria-hidden="true" />
-              Say <b>next</b>, <b>back</b>, <b>foil</b>, <b>normal</b>, <b>near mint</b>, <b>lightly played</b>, <b>damaged</b>, <b>all</b>, <b>version</b>, <b>done</b>, <b>stop</b>.
+              <span className={`mr-1 inline-block h-2 w-2 rounded-full align-middle ${voice.live ? 'animate-pulse bg-danger' : 'bg-muted'}`} aria-hidden="true" />
+              {voice.live ? 'Say any button: ' : 'Microphone reconnecting… '}
+              <b>Next</b>, <b>Previous</b>/<b>back</b>, <b>Normal</b>, <b>Foil</b>, <b>Etched</b>, <b>NM</b>, <b>LP</b>, <b>MP</b>, <b>HP</b>, <b>DMG</b>, <b>Change this card</b>, <b>Change all</b>, <b>Change version</b> (or <b>version M19</b>), <b>Remove this card</b>, <b>Done</b>, <b>stop</b>.
+              {voice.lastAction && Date.now() - voice.lastAction.at < 4000 && (
+                <span key={voice.lastAction.at} className="ml-1 rounded bg-accent px-1.5 py-0.5 font-semibold text-black">✓ {voice.lastAction.text}</span>
+              )}
               {voice.heard && <span className="ml-1 text-muted">Heard: “{voice.heard}”</span>}
             </>
           )}
@@ -281,15 +332,7 @@ export function BagCheck({ items, label, onClose, onFinished }: { items: SearchI
           <button
             className="btn btn-sm btn-danger self-start"
             disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              try {
-                await removeOneCopy([e.id]);
-                toast.show({ message: `Removed this ${item.name}${stack > 1 ? ` (${stack - 1} left)` : ''}`, action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
-              } finally {
-                setBusy(false);
-              }
-            }}
+            onClick={() => void removeThis()}
           >
             <Icon name="trash" size={16} /> Remove this card
           </button>
@@ -297,6 +340,7 @@ export function BagCheck({ items, label, onClose, onFinished }: { items: SearchI
             <PrintingPicker
               name={item.card.name}
               selectedId={item.card.id}
+              initialFilter={pickerFilter}
               onPick={(c) => {
                 setPicking(false);
                 if (c.id !== item.card?.id) void apply({ scryfallId: c.id }, `${c.set.toUpperCase()} #${c.collector_number}`);
@@ -307,7 +351,7 @@ export function BagCheck({ items, label, onClose, onFinished }: { items: SearchI
       </div>
 
       <p className="hidden border-t border-line px-4 pt-2 text-center text-xs text-muted sm:block">
-        Keys: <b>Space</b> or <b>→</b> next · <b>←</b> back · <b>F</b> foil · <b>N</b> normal · <b>E</b> etched · <b>1–5</b> NM/LP/MP/HP/DMG · <b>A</b> all copies · <b>V</b> version · <b>M</b> voice
+        Keys: <b>Space</b> or <b>→</b> next · <b>←</b> back · <b>F</b> foil · <b>N</b> normal · <b>E</b> etched · <b>1–5</b> NM/LP/MP/HP/DMG · <b>A</b> all copies · <b>V</b> version · <b>Delete</b> remove this card · <b>M</b> voice
       </p>
       <div className="flex gap-2 border-t border-line bg-bg px-4 py-3 sm:border-t-0" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
         <button className="btn flex-1" disabled={at === 0} onClick={() => go(-1)}>

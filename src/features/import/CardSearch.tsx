@@ -91,11 +91,11 @@ export function NameAutocomplete({ initial = '', onPick, autoFocus }: { initial?
 }
 
 /** Grid of printings for a card name (set symbol, set name, collector number, thumbnail). */
-export function PrintingPicker({ name, selectedId, onPick }: { name: string; selectedId?: string; onPick: (card: CachedCard) => void }) {
+export function PrintingPicker({ name, selectedId, onPick, initialFilter = '' }: { name: string; selectedId?: string; onPick: (card: CachedCard) => void; initialFilter?: string }) {
   const [prints, setPrints] = useState<ScryfallCard[] | null>(null);
   const [sets, setSets] = useState<ScryfallSet[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [filter, setFilter] = useState('');
+  const [filter, setFilter] = useState(initialFilter);
   useEffect(() => {
     let cancelled = false;
     setPrints(null);
@@ -122,7 +122,7 @@ export function PrintingPicker({ name, selectedId, onPick }: { name: string; sel
   const shown = prints.filter((p) => !filter || p.set_name.toLowerCase().includes(filter.toLowerCase()) || p.set === filter.toLowerCase() || p.collector_number === filter);
   return (
     <div>
-      {prints.length > 8 && <input className="input mb-2" placeholder="Filter by set or number" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter printings" />}
+      {(prints.length > 8 || filter) && <input className="input mb-2" placeholder="Filter by set or number" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter printings" />}
       <div className="grid max-h-[50dvh] grid-cols-3 gap-2 overflow-y-auto sm:grid-cols-4">
         {shown.map((p) => {
           const icon = setIcon(sets, p.set);
