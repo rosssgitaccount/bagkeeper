@@ -11,6 +11,7 @@ import { KNOWN_LANGS } from '../../import/normalize';
 import { FINISH_LABEL, formatMoney, unitPrice } from '../../lib/format';
 import type { SearchItem } from '../../search/matcher';
 import { PrintingPicker } from '../import/CardSearch';
+import { useVoiceCommands, type VoiceCommand } from './voice';
 
 interface Slide {
   item: SearchItem;
@@ -24,7 +25,7 @@ interface Slide {
  * Flip through a bag one physical card at a time, in bag order, and fix the version, finish,
  * condition or language of each card as you go. Changes save immediately.
  */
-export function BagCheck({ items, label, onClose }: { items: SearchItem[]; label: string; onClose: () => void }) {
+export function BagCheck({ items, label, onClose, onFinished }: { items: SearchItem[]; label: string; onClose: () => void; onFinished?: () => void }) {
   const { settings } = useCollection();
   const online = useOnline();
   const toast = useToast();
@@ -49,12 +50,45 @@ export function BagCheck({ items, label, onClose }: { items: SearchItem[]; label
     setIndex((i) => Math.max(0, Math.min(total - 1, i + d)));
   };
 
+  // Voice and keyboard both end up here; it is re-pointed at the current card on every render.
+  const command = useRef<(cmd: VoiceCommand) => void>(() => undefined);
+  const voice = useVoiceCommands((cmd) => command.current(cmd));
+
   useEffect(() => {
+    const KEYS: Record<string, VoiceCommand> = {
+      ArrowRight: { type: 'next' },
+      ' ': { type: 'next' },
+      Enter: { type: 'next' },
+      ArrowLeft: { type: 'prev' },
+      Backspace: { type: 'prev' },
+      f: { type: 'finish', finish: 'foil' },
+      n: { type: 'finish', finish: 'nonfoil' },
+      e: { type: 'finish', finish: 'etched' },
+      '1': { type: 'condition', condition: 'NM' },
+      '2': { type: 'condition', condition: 'LP' },
+      '3': { type: 'condition', condition: 'MP' },
+      '4': { type: 'condition', condition: 'HP' },
+      '5': { type: 'condition', condition: 'DMG' },
+      v: { type: 'version' },
+    };
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.closest('input, select, textarea')) return;
-      if (e.key === 'ArrowRight') go(1);
-      else if (e.key === 'ArrowLeft') go(-1);
-      else if (e.key === 'Escape') onClose();
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (target?.closest('input, select, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'Escape') return onClose();
+      if (e.key === 'm') {
+        e.preventDefault();
+        return voice.listening ? voice.stop() : voice.start();
+      }
+      if (e.key === 'a') {
+        e.preventDefault();
+        return setAllCopies((v) => !v);
+      }
+      const cmd = KEYS[e.key];
+      if (!cmd) return;
+      // Don't let Space/Enter also "click" whichever button was clicked last.
+      e.preventDefault();
+      if (target?.tagName === 'BUTTON') target.blur();
+      command.current(cmd);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -79,6 +113,40 @@ export function BagCheck({ items, label, onClose }: { items: SearchItem[]; label
     }
   };
 
+  const finish = () => {
+    voice.stop();
+    onFinished?.();
+    onClose();
+  };
+
+  command.current = (cmd) => {
+    if (busy && cmd.type !== 'next' && cmd.type !== 'prev') return;
+    switch (cmd.type) {
+      case 'next':
+        if (at < total - 1) go(1);
+        else finish();
+        break;
+      case 'done':
+        if (at === total - 1) finish();
+        break;
+      case 'prev':
+        go(-1);
+        break;
+      case 'finish':
+        if (e.finish !== cmd.finish) void apply({ finish: cmd.finish }, FINISH_LABEL[cmd.finish].toLowerCase());
+        break;
+      case 'condition':
+        if (e.condition !== cmd.condition) void apply({ condition: cmd.condition }, cmd.condition);
+        break;
+      case 'scope':
+        setAllCopies(cmd.all);
+        break;
+      case 'version':
+        if (online && item.card) setPicking(true);
+        break;
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-bg" role="dialog" aria-modal="true" aria-label={`Check cards in ${label}`}>
       <div className="flex items-center gap-2 border-b border-line px-3 py-2">
@@ -86,6 +154,16 @@ export function BagCheck({ items, label, onClose }: { items: SearchItem[]; label
         <span className="flex-1 text-sm text-muted tabular-nums">
           Card {slide.pos} of {total}
         </span>
+        {voice.supported && (
+          <button
+            className={`btn btn-sm ${voice.listening ? 'btn-primary' : ''}`}
+            aria-pressed={voice.listening}
+            onClick={() => (voice.listening ? voice.stop() : voice.start())}
+            title="Voice commands (M)"
+          >
+            <Icon name="mic" size={16} /> {voice.listening ? 'Listening' : 'Voice'}
+          </button>
+        )}
         <button className="icon-btn" aria-label="Close" onClick={onClose}>
           <Icon name="close" />
         </button>
@@ -93,6 +171,19 @@ export function BagCheck({ items, label, onClose }: { items: SearchItem[]; label
       <div className="h-1 bg-raised">
         <div className="h-full bg-accent" style={{ width: `${(slide.pos / total) * 100}%` }} />
       </div>
+      {(voice.listening || voice.error) && (
+        <div className="border-b border-line bg-raised/60 px-3 py-1.5 text-xs" role="status">
+          {voice.error ? (
+            <span className="text-warn">{voice.error}</span>
+          ) : (
+            <>
+              <span className="mr-1 inline-block h-2 w-2 animate-pulse rounded-full bg-danger align-middle" aria-hidden="true" />
+              Say <b>next</b>, <b>back</b>, <b>foil</b>, <b>normal</b>, <b>near mint</b>, <b>lightly played</b>, <b>damaged</b>, <b>all</b>, <b>version</b>, <b>done</b>, <b>stop</b>.
+              {voice.heard && <span className="ml-1 text-muted">Heard: “{voice.heard}”</span>}
+            </>
+          )}
+        </div>
+      )}
 
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-md flex-col gap-3 px-4 py-3">
@@ -200,7 +291,10 @@ export function BagCheck({ items, label, onClose }: { items: SearchItem[]; label
         </div>
       </div>
 
-      <div className="flex gap-2 border-t border-line bg-bg px-4 py-3" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
+      <p className="hidden border-t border-line px-4 pt-2 text-center text-xs text-muted sm:block">
+        Keys: <b>Space</b> or <b>→</b> next · <b>←</b> back · <b>F</b> foil · <b>N</b> normal · <b>E</b> etched · <b>1–5</b> NM/LP/MP/HP/DMG · <b>A</b> all copies · <b>V</b> version · <b>M</b> voice
+      </p>
+      <div className="flex gap-2 border-t border-line bg-bg px-4 py-3 sm:border-t-0" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
         <button className="btn flex-1" disabled={at === 0} onClick={() => go(-1)}>
           <Icon name="back" size={18} /> Previous
         </button>
@@ -209,7 +303,10 @@ export function BagCheck({ items, label, onClose }: { items: SearchItem[]; label
             Next <Icon name="next" size={18} />
           </button>
         ) : (
-          <button className="btn btn-primary flex-[2]" onClick={onClose}>
+          <button
+            className="btn btn-primary flex-[2]"
+            onClick={finish}
+          >
             <Icon name="check" size={18} /> Done
           </button>
         )}

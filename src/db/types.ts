@@ -36,6 +36,8 @@ export interface Bag {
   status: BagStatus;
   /** Set when a bag was emptied (e.g. by consolidation) and kept as reusable. */
   reusable?: boolean;
+  /** When every card in the bag was last checked one by one (ms epoch). */
+  lastCheckedAt?: number;
   notes?: string;
   createdAt: number;
   updatedAt: number;

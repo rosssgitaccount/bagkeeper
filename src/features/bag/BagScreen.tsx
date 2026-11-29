@@ -12,6 +12,7 @@ import { FoilMark } from '../../components/FoilMark';
 import { formatDate, formatMoney, unitPrice } from '../../lib/format';
 import { EntryEditDialog } from './EntryEditDialog';
 import { BagCheck } from './BagCheck';
+import { BagQuickAdd } from './BagQuickAdd';
 import { bagOrder, deleteBag, deleteEntries, mergeBags, moveBag, reverseBagOrder, setBagStatus, updateBag } from '../../db/repo';
 import { MoveDialog } from '../search/MoveDialog';
 import { Dialog } from '../../components/Dialog';
@@ -120,6 +121,7 @@ export default function BagScreen() {
   const [mergeDest, setMergeDest] = useState<PickedLocation | null>(null);
   const [editing, setEditing] = useState<SearchItem | null>(null);
   const [checking, setChecking] = useState(false);
+  const [adding, setAdding] = useState(false);
 
   const isInbox = ref.toLowerCase() === 'inbox';
   const bag = useMemo(() => {
@@ -290,9 +292,18 @@ export default function BagScreen() {
         )}
       </div>
 
+      {bag && (
+        <button className="btn mb-2 w-full" onClick={() => setAdding(true)}>
+          <Icon name="plus" size={18} /> Add cards to this bag
+        </button>
+      )}
       {items.length > 0 && (
         <button className="btn btn-primary mb-3 w-full" onClick={() => setChecking(true)}>
-          <Icon name="flip" size={18} /> Check cards one by one ({count})
+          <Icon name="flip" size={18} />
+          <span>
+            Check cards one by one ({count})
+            {bag && <span className="block text-xs font-normal opacity-80">{bag.lastCheckedAt ? `Last checked ${formatDate(bag.lastCheckedAt)}` : 'Never checked'}</span>}
+          </span>
         </button>
       )}
 
@@ -394,11 +405,17 @@ export default function BagScreen() {
       )}
 
       {editing && <EntryEditDialog item={editing} onClose={() => setEditing(null)} />}
+      {adding && bag && <BagQuickAdd bagId={bag.id} label={label} onClose={() => setAdding(false)} />}
       {checking && (
         <BagCheck
           items={[...items].sort((a, b) => bagOrder(a.entry, b.entry) || a.name.localeCompare(b.name))}
           label={label}
           onClose={() => setChecking(false)}
+          onFinished={async () => {
+            if (!bag) return;
+            await updateBag(bag.id, { lastCheckedAt: Date.now() }, `Checked ${label}`);
+            toast.show({ message: `${label} checked`, tone: 'success' });
+          }}
         />
       )}
       {dialog === 'moveCards' && (
