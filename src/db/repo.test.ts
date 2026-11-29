@@ -255,3 +255,37 @@ describe('backup', () => {
     expect(parseManaBox(mb).rows[0]).toMatchObject({ name: 'Lightning Bolt', quantity: 2, finish: 'foil', condition: 'LP' });
   });
 });
+
+describe('bag order', () => {
+  const row = (line: number, name: string) => ({ line, name, quantity: 1, finish: 'nonfoil' as const, condition: 'NM' as const, language: 'en' });
+  const order = async (bagId: string) => {
+    const list = await entriesAt('bag', bagId);
+    const cards = new Map((await db.cardCache.toArray()).map((c) => [c.id, c.name]));
+    return list.sort((a, b) => (a.bagSeq ?? 0) - (b.bagSeq ?? 0)).map((e) => cards.get(e.scryfallId));
+  };
+
+  it('keeps stack order on import, puts later cards at the back, and keeps order through moves and merges', async () => {
+    const box = await createBox({ type: 'monster3200' });
+    const cs = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo'].map((n) => card(n.toLowerCase(), n));
+    await db.cardCache.bulkPut(cs);
+    const plan = autoFill(['Charlie', 'Alpha', 'Bravo'], { boxId: box.id, row: 1, position: 1 }, [], toSlotBoxes([box]), { defaultCapacity: 50, maxBagsPerRow: 0 });
+    await commitImport({ rows: [row(1, 'Charlie'), row(2, 'Alpha'), row(3, 'Bravo')].map((r, i) => ({ row: r, card: [cs[2], cs[0], cs[1]][i] })), source: 'text', targetMode: 'autofill', plan });
+    const bagId = (await db.bags.toArray())[0].id;
+    expect(await order(bagId)).toEqual(['Charlie', 'Alpha', 'Bravo']);
+
+    // a top-off goes to the back
+    const slots = computeSlotBags(await db.bags.toArray(), [box], await db.entries.toArray(), 50);
+    const plan2 = autoFill(['Delta'], { boxId: box.id, row: 1, position: 1 }, slots, [box], { defaultCapacity: 50, maxBagsPerRow: 0 });
+    await commitImport({ rows: [{ row: row(1, 'Delta'), card: cs[3] }], source: 'text', targetMode: 'autofill', plan: plan2 });
+    expect(await order(bagId)).toEqual(['Charlie', 'Alpha', 'Bravo', 'Delta']);
+
+    // moving several stacks into another bag keeps their relative order, after what is already there
+    const other = await createBag({ boxId: box.id, row: 2 });
+    await write((w) => addToLocation(w, { scryfallId: 'echo', finish: 'nonfoil', condition: 'NM', language: 'en' }, 1, 'bag', other.id));
+    const ids = await entriesAt('bag', bagId);
+    const byName = new Map(ids.map((e) => [e.scryfallId, e.id]));
+    await moveEntries([{ entryId: byName.get('delta')! }, { entryId: byName.get('charlie')! }], 'bag', other.id);
+    expect(await order(other.id)).toEqual(['Echo', 'Charlie', 'Delta']);
+    expect(await order(bagId)).toEqual(['Alpha', 'Bravo']);
+  });
+});

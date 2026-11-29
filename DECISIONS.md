@@ -88,6 +88,13 @@ Judgment calls made while building Bagkeeper from `PROMPT.md`, grouped by area.
 - Stack order defaults to **reversed** (last card scanned on top): scanning card by card onto a new face-down pile reverses the list. Rows are reversed before allocation, so "Cards 1–50" always counts from the top of the physical pile. It is a setting (and a dropdown on the import screen) for people who keep scan order.
 - The binder is not tracked by page/slot; it is one location with a total count and value.
 
+## Bag order and front card
+
+- Entries carry an optional `bagSeq`: a sequence number given when a stack enters a bag (new stack or whole stack moved in). Imports create stacks in stack order, so card 1 gets the lowest number; anything added later goes to the back. Merging into an existing identical stack keeps that stack's place. Moves of several stacks, merges and consolidations keep the source bag's relative order.
+- Positions (`#1`, `#2–3`) are computed from the running quantity in that order, so removing cards closes the gaps automatically.
+- Older data without `bagSeq` sorts first, by date added. No migration is needed (sync stores entries as JSON).
+- The "front card" is card 1 of that order, shown on the Storage map tiles and the bag page.
+
 ## UX
 
 - Dark charcoal theme by default with a brass accent (no neon or purple), mana colors only on color chips/dots/pips; a light theme in Settings. Bag IDs are always rendered as cream "sticker" labels in bold monospace.

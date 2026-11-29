@@ -9,7 +9,7 @@ import { FillBar } from '../../components/FillBar';
 import { Icon } from '../../components/Icon';
 import { CardImage } from '../../components/CardImage';
 import { FINISH_LABEL, formatDate, formatMoney, unitPrice } from '../../lib/format';
-import { deleteBag, deleteEntries, mergeBags, moveBag, setBagStatus, updateBag } from '../../db/repo';
+import { bagOrder, deleteBag, deleteEntries, mergeBags, moveBag, setBagStatus, updateBag } from '../../db/repo';
 import { MoveDialog } from '../search/MoveDialog';
 import { Dialog } from '../../components/Dialog';
 import { BagPicker, type PickedLocation } from '../../components/BagPicker';
@@ -103,12 +103,15 @@ function MoveBagDialog({ bag, onClose }: { bag: Bag; onClose: () => void }) {
   );
 }
 
+type BagSort = 'order' | 'reverse' | 'name';
+
 export default function BagScreen() {
   const { ref = '' } = useParams();
   const navigate = useNavigate();
   const toast = useToast();
   const { bags, boxes, index, labelOf, slotById, thresholds, settings } = useCollection();
   const [view, setView] = useSessionState<'list' | 'grid'>('bag.view', 'list');
+  const [sort, setSort] = useSessionState<BagSort>('bag.sort', 'order');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [dialog, setDialog] = useState<null | 'edit' | 'move' | 'merge' | 'delete' | 'moveCards'>(null);
   const [mergeDest, setMergeDest] = useState<PickedLocation | null>(null);
@@ -131,8 +134,28 @@ export default function BagScreen() {
       : bag
         ? index.items.filter((i) => i.entry.locationType === 'bag' && i.entry.locationId === bag.id)
         : [];
-    return [...list].sort((a, b) => a.name.localeCompare(b.name));
-  }, [index, bag, isInbox]);
+    const sorted = [...list];
+    if (isInbox || sort === 'name') sorted.sort((a, b) => a.name.localeCompare(b.name));
+    else {
+      sorted.sort((a, b) => bagOrder(a.entry, b.entry) || a.name.localeCompare(b.name));
+      if (sort === 'reverse') sorted.reverse();
+    }
+    return sorted;
+  }, [index, bag, isInbox, sort]);
+  // Card positions in the bag (card 1 = first card in), shown in bag order.
+  const positions = useMemo(() => {
+    const out = new Map<string, string>();
+    if (isInbox || sort === 'name') return out;
+    const front = sort === 'order' ? items : [...items].reverse();
+    let n = 0;
+    for (const i of front) {
+      const from = n + 1;
+      n += i.entry.quantity;
+      out.set(i.entry.id, from === n ? `#${from}` : `#${from}–${n}`);
+    }
+    return out;
+  }, [items, isInbox, sort]);
+  const front = useMemo(() => (bag ? items.reduce<SearchItem | undefined>((f, i) => (!f || bagOrder(i.entry, f.entry) < 0 ? i : f), undefined) : undefined), [items, bag]);
   const reservedItems = useMemo(() => (bag ? index.items.filter((i) => i.entry.locationType === 'out' && i.entry.originLocationId === bag.id) : []), [index, bag]);
 
   if (!isInbox && !bag) {
@@ -196,6 +219,15 @@ export default function BagScreen() {
               <span>created {formatDate(bag.createdAt)}</span>
             </div>
             {bag.notes && <p className="mb-2 text-sm text-muted">{bag.notes}</p>}
+            {front && (
+              <Link to={front.card ? `/card/${front.card.id}` : '#'} className="mb-2 flex items-center gap-3 rounded-lg bg-bg/40 p-2 hover:bg-raised">
+                <CardImage card={front.card} name={front.name} className="w-14 shrink-0" />
+                <span className="min-w-0">
+                  <span className="block text-xs uppercase tracking-wider text-muted">Front card</span>
+                  <span className="block truncate font-semibold">{front.name}</span>
+                </span>
+              </Link>
+            )}
           </>
         )}
         <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -258,6 +290,13 @@ export default function BagScreen() {
               Select all
             </label>
             <span className="flex-1" />
+            {!isInbox && (
+              <select className="select min-w-0 text-sm" aria-label="Sort cards" value={sort} onChange={(e) => setSort(e.target.value as BagSort)}>
+                <option value="order">Bag order: card 1 first</option>
+                <option value="reverse">Bag order: last card first</option>
+                <option value="name">Name (A–Z)</option>
+              </select>
+            )}
             <button className="icon-btn" aria-label={view === 'grid' ? 'List view' : 'Grid view'} onClick={() => setView(view === 'grid' ? 'list' : 'grid')}>
               <Icon name={view === 'grid' ? 'list' : 'grid'} />
             </button>
@@ -267,6 +306,7 @@ export default function BagScreen() {
               {items.map((i) => (
                 <li key={i.entry.id} className="flex items-center gap-3 px-3 py-2">
                   <input type="checkbox" className="h-5 w-5 accent-[rgb(var(--accent))]" aria-label={`Select ${i.name}`} checked={selected.has(i.entry.id)} onChange={() => toggle(i.entry.id)} />
+                  {positions.size > 0 && <span className="w-12 shrink-0 text-right font-mono text-xs text-muted tabular-nums">{positions.get(i.entry.id)}</span>}
                   <Link to={i.card ? `/card/${i.card.id}` : '#'} className="w-10 shrink-0">
                     <CardImage card={i.card} name={i.name} />
                   </Link>
@@ -290,6 +330,7 @@ export default function BagScreen() {
                 <button key={i.entry.id} className={`relative rounded-lg p-0.5 ${selected.has(i.entry.id) ? 'ring-2 ring-accent' : ''}`} onClick={() => toggle(i.entry.id)} aria-pressed={selected.has(i.entry.id)} aria-label={`Select ${i.name}`}>
                   <CardImage card={i.card} name={i.name} />
                   <span className="absolute right-1 top-1 rounded bg-black/75 px-1 text-xs font-bold text-white">×{i.entry.quantity}</span>
+                  {positions.size > 0 && <span className="absolute left-1 top-1 rounded bg-black/75 px-1 font-mono text-xs font-bold text-white">{positions.get(i.entry.id)}</span>}
                 </button>
               ))}
             </div>

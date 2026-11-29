@@ -158,7 +158,7 @@ export async function moveBag(id: string, to: { boxId: string; row: number; posi
 
 /** Moves every card out of a bag (and re-points reservations of pulled cards). */
 async function emptyBagInto(w: WriteContext, bagId: string, destType: LocationType, destId: string) {
-  const entries = await db.entries.where('[locationType+locationId]').equals(['bag', bagId]).toArray();
+  const entries = (await db.entries.where('[locationType+locationId]').equals(['bag', bagId]).toArray()).sort(bagOrder);
   for (const e of entries) await moveQuantity(w, e, e.quantity, destType, destId);
   const reserved = await db.entries.where('originLocationId').equals(bagId).toArray();
   for (const e of reserved) await w.put('entries', { ...e, originLocationType: destType, originLocationId: destId });
@@ -230,6 +230,17 @@ export function mergeKey(e: Pick<Entry, 'scryfallId' | 'finish' | 'condition' | 
 export type NewEntryFields = Pick<Entry, 'scryfallId' | 'finish' | 'condition' | 'language'> &
   Partial<Pick<Entry, 'tags' | 'importBatchId' | 'purchasePrice' | 'notes' | 'originLocationType' | 'originLocationId' | 'addedAt'>>;
 
+/** Front-to-back order of stacks inside a bag. */
+export function bagOrder(a: Pick<Entry, 'bagSeq' | 'addedAt'>, b: Pick<Entry, 'bagSeq' | 'addedAt'>): number {
+  return (a.bagSeq ?? 0) - (b.bagSeq ?? 0) || a.addedAt - b.addedAt;
+}
+
+/** Sequence number for a stack going in at the back of a bag. */
+async function nextBagSeq(bagId: string): Promise<number> {
+  const here = await db.entries.where('[locationType+locationId]').equals(['bag', bagId]).toArray();
+  return here.reduce((max, e) => Math.max(max, e.bagSeq ?? 0), 0) + 1;
+}
+
 /**
  * Adds copies to a location. If a stack with the same merge key exists there, its quantity is
  * incremented instead of creating a duplicate row.
@@ -267,6 +278,7 @@ export async function addToLocation(
     notes: fields.notes,
     originLocationType: locationType === 'out' ? fields.originLocationType : undefined,
     originLocationId: locationType === 'out' ? fields.originLocationId : undefined,
+    bagSeq: locationType === 'bag' ? await nextBagSeq(locationId) : undefined,
   };
   await w.put('entries', entry);
   return { entry, created: true };
@@ -311,6 +323,7 @@ export async function moveQuantity(
       locationId: destId,
       originLocationType: destType === 'out' ? origin?.type : undefined,
       originLocationId: destType === 'out' ? origin?.id : undefined,
+      bagSeq: destType === 'bag' ? await nextBagSeq(destId) : undefined,
     });
   }
   await w.put('entries', { ...entry, quantity: entry.quantity - qty });
@@ -342,7 +355,14 @@ export async function moveEntries(moves: { entryId: string; quantity?: number }[
   await withHealthCheck([...touched, ...(destType === 'bag' ? [destId] : [])], () =>
     write(async (w) => {
       const fullBags = new Set<string>();
-      for (const m of moves) {
+      // Keep the cards' front-to-back order when several stacks go into a bag together.
+      const order = new Map((await db.entries.bulkGet(moves.map((m) => m.entryId))).filter((e): e is Entry => !!e).map((e) => [e.id, e]));
+      const sorted = [...moves].sort((a, b) => {
+        const ea = order.get(a.entryId);
+        const eb = order.get(b.entryId);
+        return ea && eb ? bagOrder(ea, eb) : 0;
+      });
+      for (const m of sorted) {
         const e = await w.get<Entry>('entries', m.entryId);
         if (!e) continue;
         if (e.locationType === 'bag') fullBags.add(e.locationId);

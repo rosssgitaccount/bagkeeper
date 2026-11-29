@@ -60,6 +60,11 @@ export interface Entry {
   /** Only for entries that are out: where the copies came from (used by Return deck and reserved space). */
   originLocationType?: LocationType;
   originLocationId?: string;
+  /**
+   * Physical order inside a bag: higher = further back. Set when a stack enters a bag (imports place
+   * cards in stack order; anything added later goes to the back). Undefined outside bags / older data.
+   */
+  bagSeq?: number;
 }
 
 export interface CardFace {

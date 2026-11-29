@@ -79,6 +79,9 @@ B1-R2-07
 
 - Boxes: Monster 3200 (4 rows), Shoebox 1600 (2 rows), 800-count (1 row) or Custom.
 - Bags default to a capacity of 50 cards (change the default in Settings or per bag).
+- **Bag order**: Bagkeeper remembers the order cards went into each bag. An import puts card 1 (the top of your stack) first; cards added later (top-offs, moves, returned decks) go to the back. A bag's page lists cards in bag order with their positions (`#1`, `#2–3`, …), back to front, or A–Z.
+- **Front card**: every bag on the Storage map and on its own page shows its front card (card 1) with a picture, an easy way to spot the bag.
+- Order is only as good as the list you import: identical cards in one stack share a row (e.g. ManaBox's Quantity column), so they show at the position of the first copy.
 - Moving a bag to another box/row changes its ID; the app warns you and offers a new label.
 - You can pick another label format in Settings (tokens `{box} {row} {pos} {pos2} {pos3}`); `B1-R2-07` is the default, and QR codes printed in the default format keep working.
 - Special locations: **Inbox** (imported but not placed yet) and **Out: {deck name}** (pulled for a deck; the cards still reserve their space in their original bag).

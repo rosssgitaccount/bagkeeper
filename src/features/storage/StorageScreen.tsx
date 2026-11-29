@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useCollection, useSessionState } from '../../db/hooks';
-import { BOX_TYPES, createBag, createBox, deleteBox, updateBox } from '../../db/repo';
+import { BOX_TYPES, bagOrder, createBag, createBox, deleteBox, updateBox } from '../../db/repo';
 import { EmptyState, PageHeader } from '../../components/EmptyState';
 import { Dialog } from '../../components/Dialog';
 import { FillBar } from '../../components/FillBar';
@@ -14,6 +14,8 @@ import { undoLast } from '../../db/write';
 import { HealthCard } from './HealthCard';
 import { formatLabel } from '../../lib/labels';
 import { isBinderWorthy } from '../../storage/binder';
+import { CardImage } from '../../components/CardImage';
+import type { Entry } from '../../db/types';
 
 function BoxDialog({ open, onClose, box }: { open: boolean; onClose: () => void; box?: Box }) {
   const { boxes } = useCollection();
@@ -109,6 +111,17 @@ export default function StorageScreen() {
     }
     return v;
   }, [entries, cards, settings]);
+
+  // The front card of each bag (card 1), an easy way to recognise the bag.
+  const frontEntry = useMemo(() => {
+    const m = new Map<string, Entry>();
+    for (const e of entries) {
+      if (e.locationType !== 'bag') continue;
+      const cur = m.get(e.locationId);
+      if (!cur || bagOrder(e, cur) < 0) m.set(e.locationId, e);
+    }
+    return m;
+  }, [entries]);
 
   const sortedBoxes = [...boxes].sort((a, b) => a.number - b.number);
   const inboxCount = entries.filter((e) => e.locationType === 'inbox').reduce((s, e) => s + e.quantity, 0);
@@ -224,6 +237,16 @@ export default function StorageScreen() {
                                   {st === 'empty' && <span className="ml-auto rounded bg-raised px-1 text-[10px] font-bold uppercase text-muted">Empty</span>}
                                   {s.status !== 'open' && st !== 'low' && st !== 'empty' && <span className="ml-auto text-[10px] uppercase text-muted">{s.status}</span>}
                                 </div>
+                                {(() => {
+                                  const fe = frontEntry.get(s.id);
+                                  const fc = fe ? cards.get(fe.scryfallId) : undefined;
+                                  return fe ? (
+                                    <div className="flex min-w-0 items-center gap-1.5" title="Front card">
+                                      <CardImage card={fc} name={fc?.name ?? ''} className="w-7 shrink-0" />
+                                      <span className="min-w-0 truncate text-xs">{fc?.name ?? 'Loading…'}</span>
+                                    </div>
+                                  ) : null;
+                                })()}
                                 <FillBar bag={s} thresholds={thresholds} />
                                 <div className="flex justify-between text-[11px] text-muted">
                                   <span className="tabular-nums">
