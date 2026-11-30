@@ -4,6 +4,7 @@ import { useToast } from '../../components/Toast';
 import type { BinderDef, BinderSort } from '../../db/types';
 import { BINDER_SORTS } from '../../storage/binderPages';
 import { deleteBinder, saveBinder } from '../../storage/binders';
+import { rearrangeBinder } from '../../db/repo';
 import { BinderTypeChoice } from './BinderPages';
 
 const PRESETS: [number, number][] = [
@@ -26,12 +27,15 @@ export function BinderDialog({ binder, isNew, onClose, onDeleted }: { binder: Bi
   const [error, setError] = useState('');
   const set = (patch: Partial<BinderDef>) => setB((x) => ({ ...x, ...patch }));
   const per = b.cols * b.rows;
-  const layoutChanged = !isNew && b.plan && (b.cols !== binder.cols || b.rows !== binder.rows || b.sheets !== binder.sheets || b.sort !== binder.sort || b.stackCopies !== binder.stackCopies);
+  // Pocket positions only mean something for one pocket layout, so changing it lays the binder out again.
+  const pocketsChanged = !isNew && (b.cols !== binder.cols || b.rows !== binder.rows || b.stackCopies !== binder.stackCopies);
+  const planChanged = !isNew && b.type === 'fixed' && b.plan && (b.sheets !== binder.sheets || b.sort !== binder.sort);
 
   const save = async () => {
     if (!b.name.trim()) return setError('Give the binder a name.');
     if (!b.type) return setError('Pick the kind of binder.');
     await saveBinder({ ...b, name: b.name.trim() });
+    if (pocketsChanged) await rearrangeBinder(b.id);
     toast.show({ message: isNew ? `${b.name.trim()} added` : 'Binder saved', tone: 'success' });
     onClose();
   };
@@ -132,7 +136,9 @@ export function BinderDialog({ binder, isNew, onClose, onDeleted }: { binder: Bi
             Start each section on a new page
           </label>
         )}
-        {layoutChanged && <p className="text-sm text-warn">This changes the page plan: you'll be asked to re-plan the pages, and cards will move.</p>}
+        {pocketsChanged && <p className="text-sm text-warn">Changing the pockets per page lays the whole binder out again, so cards will change pockets.</p>}
+        {!pocketsChanged && planChanged && <p className="text-sm text-warn">You'll be asked to divide the pages among the sections again. Cards stay in their pockets unless you choose to lay them out again.</p>}
+        {!isNew && !pocketsChanged && b.sort !== binder.sort && <p className="text-xs text-muted">Changing the sort doesn't move any cards. It decides which section new cards go in and is used when you Re-arrange.</p>}
         {error && <p className="text-sm text-danger">{error}</p>}
       </div>
     </Dialog>

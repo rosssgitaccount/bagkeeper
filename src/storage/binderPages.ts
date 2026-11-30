@@ -208,36 +208,51 @@ function sectionInfo(pages: BinderPage[], per: number): SectionInfo[] {
 }
 
 /**
- * Plans a fixed binder: each section gets the pages its cards need (at least one), and the spare pages
- * are shared out in proportion to each section's size (plus a little for small or empty ones), so every
- * section has room to grow without moving the others. `plan` is null when the cards don't fit.
+ * Plans a fixed binder: the pages are divided evenly among the sections (40 pages over 8 colors = 5
+ * each; leftover pages go to the first sections). `plan` is null when there are more sections than pages.
+ * Each section's page count can be changed afterwards (see withSectionPages).
  */
 export function planBinder(items: SearchItem[], b: BinderLayoutInput, now = Date.now()): { plan: BinderPlan | null; neededPages: number; totalPages: number } {
-  const per = Math.max(1, b.cols * b.rows);
   const totalPages = Math.max(0, b.sheets * 2);
   const pockets = toPockets(items, b);
   const labels = sectionsFor(b.sort, [...new Set(pockets.map((p) => p.section))]);
-  const counts = labels.map((label) => pockets.filter((p) => p.section === label).length);
-  const need = counts.map((n) => Math.max(1, Math.ceil(n / per)));
-  const neededPages = need.reduce((s, n) => s + n, 0);
+  const neededPages = labels.length;
   if (!totalPages || neededPages > totalPages) return { plan: null, neededPages, totalPages };
-  const spare = totalPages - neededPages;
-  const weights = counts.map((n) => n + per / 2);
-  const wsum = weights.reduce((s, w) => s + w, 0);
-  const exact = weights.map((w) => (spare * w) / wsum);
-  const extra = exact.map(Math.floor);
-  let left = spare - extra.reduce((s, n) => s + n, 0);
-  const byRemainder = exact.map((x, i) => [x - Math.floor(x), i] as const).sort((p, q) => q[0] - p[0]);
-  for (const [, i] of byRemainder) {
-    if (left <= 0) break;
-    extra[i] += 1;
-    left -= 1;
-  }
+  const each = Math.floor(totalPages / labels.length);
+  const extra = totalPages - each * labels.length;
   return {
-    plan: { sort: b.sort, cols: b.cols, rows: b.rows, sheets: b.sheets, stackCopies: b.stackCopies, sections: labels.map((label, i) => ({ label, pages: need[i] + extra[i] })), at: now },
+    plan: { sort: b.sort, cols: b.cols, rows: b.rows, sheets: b.sheets, stackCopies: b.stackCopies, sections: labels.map((label, i) => ({ label, pages: each + (i < extra ? 1 : 0) })), at: now },
     neededPages,
     totalPages,
   };
+}
+
+/**
+ * Gives one section a different number of pages, taking them from (or giving them to) the sections after
+ * it, last first, so the total stays the binder's page count. Every section keeps at least one page.
+ */
+export function withSectionPages(plan: BinderPlan, label: string, pages: number): BinderPlan {
+  const sections = plan.sections.map((s) => ({ ...s }));
+  const i = sections.findIndex((s) => s.label === label);
+  if (i < 0) return plan;
+  const total = sections.reduce((t, s) => t + s.pages, 0);
+  const others = sections.length - 1;
+  const target = Math.max(1, Math.min(total - others, Math.round(pages)));
+  let diff = target - sections[i].pages;
+  sections[i].pages = target;
+  const order = [...sections.keys()].filter((k) => k !== i).reverse();
+  for (const k of order) {
+    if (diff === 0) break;
+    if (diff > 0) {
+      const take = Math.min(diff, sections[k].pages - 1);
+      sections[k].pages -= take;
+      diff -= take;
+    } else {
+      sections[k].pages -= diff;
+      diff = 0;
+    }
+  }
+  return { ...plan, sections };
 }
 
 /** The plan still fits the binder as it's set up now. */

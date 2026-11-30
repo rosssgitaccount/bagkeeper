@@ -31,6 +31,9 @@ import { parseTextList } from '../import/text';
 import type { CachedCard } from './types';
 import { renumberRow as planRenumber } from '../storage/planner';
 import { nameKey } from '../lib/text';
+import { bindersOf } from '../storage/binderDefs';
+import { arrangeAll, fillPockets } from '../storage/binderSlots';
+import type { SearchItem } from '../search/matcher';
 
 // ---------------------------------------------------------------- settings
 
@@ -375,6 +378,7 @@ export async function moveQuantity(
       originLocationType: destType === 'out' ? origin?.type : undefined,
       originLocationId: destType === 'out' ? origin?.id : undefined,
       bagSeq: destType === 'bag' || destType === 'binder' ? await nextBagSeq(destId, destType) : undefined,
+      binderSlots: undefined,
     });
   }
   await w.put('entries', { ...entry, quantity: entry.quantity - qty });
@@ -426,6 +430,44 @@ export async function moveEntries(moves: { entryId: string; quantity?: number }[
     }, { label: label ?? `Move ${total === 1 ? '1 stack' : `${total} stacks`} to ${destLabel}`, kind: 'move' }),
   );
   if (destType === 'bag') await setMeta('lastBagId', destId);
+  if (destType === 'binder') await fillBinderPockets(destId);
+}
+
+// ---------------------------------------------------------------- binder pockets
+
+async function binderItems(binderId: string): Promise<SearchItem[]> {
+  const entries = await db.entries.where('[locationType+locationId]').equals(['binder', binderId]).toArray();
+  const cards = await db.cardCache.bulkGet(entries.map((e) => e.scryfallId));
+  return entries.map((entry, i) => ({ entry, card: cards[i], name: cards[i]?.name ?? '', nameNorm: '', groupKey: '', locationLabel: '', locSort: 0 }));
+}
+
+async function savePockets(changes: Map<string, number[]>, label?: string): Promise<number> {
+  if (!changes.size) return 0;
+  await write(async (w) => {
+    for (const [id, slots] of changes) {
+      const e = await w.get<Entry>('entries', id);
+      if (e) await w.put('entries', { ...e, binderSlots: slots });
+    }
+  }, label ? { label, kind: 'move' } : {});
+  return changes.size;
+}
+
+/** Gives pockets to binder cards that don't have one (holes first); nothing that has a pocket moves. */
+export async function fillBinderPockets(binderId: string): Promise<number> {
+  const binder = bindersOf(await getSettings()).find((b) => b.id === binderId);
+  if (!binder) return 0;
+  // Not an undo step of its own: undoing the move that brought the cards in also undoes this.
+  return savePockets(fillPockets(await binderItems(binderId), binder));
+}
+
+/** Lays the whole binder out again in sort order (every card may change pocket). */
+export async function rearrangeBinder(binderId: string): Promise<number> {
+  const binder = bindersOf(await getSettings()).find((b) => b.id === binderId);
+  if (!binder) return 0;
+  const items = await binderItems(binderId);
+  const all = arrangeAll(items, binder);
+  for (const i of items) if (!all.has(i.entry.id)) all.set(i.entry.id, []);
+  return savePockets(all, `Re-arrange ${binder.name}`);
 }
 
 /** Bags marked full go back to open when cards leave them. */
@@ -769,6 +811,7 @@ export async function commitImport(input: CommitImportInput): Promise<ImportBatc
   const last = batch.targetBagIds[batch.targetBagIds.length - 1];
   if (last) await setMeta('lastBagId', last);
   if (input.source !== 'quickadd' && input.source !== 'demo') await setMeta('importsSinceBackup', (await getMeta<number>('importsSinceBackup', 0)) + 1);
+  if (batch.counts.binder) await fillBinderPockets(BINDER_ID);
   return batch;
 }
 

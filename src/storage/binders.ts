@@ -2,28 +2,11 @@
 // from older versions (and valuable cards from imports) stay in it.
 import { db } from '../db/db';
 import { getSettings, updateSettings } from '../db/repo';
-import { BINDER_ID, type BinderDef, type Settings } from '../db/types';
+import { BINDER_ID, type BinderDef } from '../db/types';
+import { bindersOf } from './binderDefs';
+
+export { bindersOf, binderName } from './binderDefs';
 import { uuid } from '../lib/ids';
-
-export function bindersOf(settings: Settings): BinderDef[] {
-  const saved = settings.binders ?? [];
-  const main: BinderDef = saved.find((b) => b.id === BINDER_ID) ?? {
-    id: BINDER_ID,
-    name: 'Binder',
-    cols: settings.binderCols,
-    rows: settings.binderRows,
-    sheets: settings.binderSheets,
-    sort: settings.binderSort,
-    stackCopies: settings.binderStackCopies,
-    sectionPages: settings.binderSectionPages,
-    createdAt: 0,
-  };
-  return [main, ...saved.filter((b) => b.id !== BINDER_ID)];
-}
-
-export function binderName(settings: Settings, id: string): string {
-  return bindersOf(settings).find((b) => b.id === id)?.name ?? 'Binder';
-}
 
 export function newBinder(): BinderDef {
   return { id: uuid(), name: '', cols: 3, rows: 3, sheets: 0, sort: 'color', stackCopies: false, sectionPages: true, createdAt: Date.now() };

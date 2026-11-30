@@ -1,15 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useCollection, useSessionState } from '../../db/hooks';
-import type { BinderDef, Settings } from '../../db/types';
+import type { BinderDef, BinderPlan, Settings } from '../../db/types';
+import { fillBinderPockets, rearrangeBinder } from '../../db/repo';
+import { undoLast } from '../../db/write';
 import { CardImage } from '../../components/CardImage';
 import { FoilMark } from '../../components/FoilMark';
 import { Icon } from '../../components/Icon';
+import { Dialog } from '../../components/Dialog';
 import { useToast } from '../../components/Toast';
 import { formatMoney, unitPrice, usdPrice } from '../../lib/format';
 import { normalizeName } from '../../lib/text';
 import type { SearchItem } from '../../search/matcher';
-import { BINDER_SORTS, layoutBinder, planBinder, type Pocket } from '../../storage/binderPages';
+import { BINDER_SORTS, planBinder, planMatches, withSectionPages, type Pocket } from '../../storage/binderPages';
+import { capacityOf, fillPockets, pagesFromSlots, perPage } from '../../storage/binderSlots';
 import { saveBinder } from '../../storage/binders';
 
 function useWide(): boolean {
@@ -26,7 +30,7 @@ function useWide(): boolean {
 }
 
 function PocketView({ pocket, cols, matched, dim, flagged }: { pocket?: Pocket; cols: number; matched: boolean; dim: boolean; flagged: boolean }) {
-  if (!pocket) return <div className="aspect-[488/680] rounded-[4.75%] border border-dashed border-line/80 bg-surface/40" aria-label="Empty pocket" />;
+  if (!pocket) return <div className={`aspect-[488/680] rounded-[4.75%] border border-dashed border-line/80 bg-surface/40 ${dim ? 'opacity-30' : ''}`} aria-label="Empty pocket" />;
   const i = pocket.item;
   const ring = matched ? 'ring-4 ring-accent' : flagged ? 'ring-2 ring-warn' : '';
   return (
@@ -68,8 +72,8 @@ function Page({ number, pockets, sections, binder, settings, query, flaggedIds }
 /** Asks whether the binder's pages can move, which decides how space is planned. */
 export function BinderTypeChoice({ value, onChange }: { value?: 'ring' | 'fixed'; onChange: (t: 'ring' | 'fixed') => void }) {
   const options = [
-    ['ring', 'Ring binder', 'Pages can be added, removed or moved (3-ring, D-ring). Each section starts on a new page; add a page when one fills up.'],
-    ['fixed', 'Fixed pages', "Zip or bound binder: the pages can't move. Each section gets a set number of pages with room to grow."],
+    ['ring', 'Ring binder', 'Pages can be added, removed or moved (3-ring, D-ring).'],
+    ['fixed', 'Fixed pages', "Zip or bound binder: the pages can't move. The pages are divided among the sections (colors, …)."],
   ] as const;
   return (
     <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Kind of binder">
@@ -83,21 +87,103 @@ export function BinderTypeChoice({ value, onChange }: { value?: 'ring' | 'fixed'
   );
 }
 
+/** Pages per section for a fixed binder: split evenly, each count adjustable. */
+function PlanEditor({ binder, items, onDone }: { binder: BinderDef; items: SearchItem[]; onDone: () => void }) {
+  const toast = useToast();
+  const total = binder.sheets * 2;
+  const fresh = useMemo(() => planBinder(items, binder), [items, binder]);
+  const [draft, setDraft] = useState<BinderPlan | null>(planMatches(binder.plan, binder) ? binder.plan : fresh.plan);
+  const hasCards = items.length > 0;
+  if (!draft) {
+    return (
+      <div className="card mb-3 p-3 text-sm text-danger">
+        This sort has {fresh.neededPages} sections but the binder has {total} pages. Add sheets or pick a sort with fewer sections.
+      </div>
+    );
+  }
+  let first = 1;
+  const save = async (rearrange: boolean) => {
+    await saveBinder({ ...binder, plan: { ...draft, at: Date.now() } });
+    if (rearrange) await rearrangeBinder(binder.id);
+    toast.show({ message: rearrange ? 'Plan saved and cards laid out in it' : 'Plan saved. Cards stay where they are; new cards go into their section’s pages.', tone: 'success', action: rearrange ? { label: 'Undo', onClick: async () => void (await undoLast()) } : undefined });
+    onDone();
+  };
+  return (
+    <div className="card mb-3 p-3 text-sm">
+      <h3 className="font-semibold">Pages for each section</h3>
+      <p className="mt-1 text-muted">
+        Your {total} pages are divided evenly among the {draft.sections.length} sections. Change a number to give a section more or fewer pages; the difference comes from the sections after it.
+      </p>
+      <ul className="mt-2 grid gap-x-6 gap-y-1 sm:grid-cols-2">
+        {draft.sections.map((sct) => {
+          const from = first;
+          first += sct.pages;
+          return (
+            <li key={sct.label || 'all'} className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 truncate">{sct.label || 'All cards'}</span>
+              <span className="text-xs tabular-nums text-muted">
+                p.{from}
+                {sct.pages > 1 ? `–${from + sct.pages - 1}` : ''}
+              </span>
+              <input
+                type="number"
+                inputMode="numeric"
+                className="input h-9 min-h-[36px] w-16 px-2 py-0 text-sm"
+                aria-label={`Pages for ${sct.label || 'all cards'}`}
+                min={1}
+                value={sct.pages}
+                onChange={(e) => setDraft(withSectionPages(draft, sct.label, Number(e.target.value) || 1))}
+              />
+            </li>
+          );
+        })}
+      </ul>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {hasCards ? (
+          <>
+            <button className="btn btn-sm btn-primary" onClick={() => save(true)}>
+              Save and lay the cards out in it
+            </button>
+            <button className="btn btn-sm" onClick={() => save(false)}>
+              Save; keep cards where they are
+            </button>
+          </>
+        ) : (
+          <button className="btn btn-sm btn-primary" onClick={() => save(false)}>
+            Save plan
+          </button>
+        )}
+        {planMatches(binder.plan, binder) && (
+          <button className="btn btn-sm btn-ghost" onClick={onDone}>
+            Cancel
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function BinderPages({ binder, items, onEdit }: { binder: BinderDef; items: SearchItem[]; onEdit: () => void }) {
   const { settings } = useCollection();
   const toast = useToast();
   const wide = useWide();
   const [page, setPage] = useSessionState(`binder.page.${binder.id}`, 1);
   const [find, setFind] = useState('');
-  const per = binder.cols * binder.rows;
-  const layout = useMemo(() => layoutBinder(items, binder), [items, binder]);
+  const [editingPlan, setEditingPlan] = useState(false);
+  const [confirmArrange, setConfirmArrange] = useState(false);
+  const per = perPage(binder);
+  const cap = capacityOf(binder);
+
+  // Cards new to the binder (or stacks that changed size) get pockets; nothing else moves.
+  const needsPockets = useMemo(() => fillPockets(items, binder).size > 0, [items, binder]);
+  useEffect(() => {
+    if (needsPockets) void fillBinderPockets(binder.id);
+  }, [needsPockets, binder.id]);
+
+  const layout = useMemo(() => pagesFromSlots(items, binder), [items, binder]);
   const { pages } = layout;
-  const proposal = useMemo(() => (binder.type === 'fixed' ? planBinder(items, binder) : null), [items, binder]);
-  // Cards per section (for the free-pocket counts in a plan preview).
-  const usedBySection = useMemo(() => new Map(layoutBinder(items, { ...binder, type: 'ring' }).sections.map((s) => [s.label, s.used])), [items, binder]);
   const pageCount = Math.max(1, pages.length);
-  const totalPages = binder.sheets > 0 ? binder.sheets * 2 : 0;
-  const pocketsUsed = pages.reduce((s, p) => s + p.pockets.length, 0) + layout.overflow.length;
+  const filled = pages.reduce((s, p) => s + p.pockets.filter(Boolean).length, 0);
   const query = normalizeName(find);
   const threshold = settings.binderThreshold;
   const flaggedIds = useMemo(() => {
@@ -110,6 +196,23 @@ export function BinderPages({ binder, items, onEdit }: { binder: BinderDef; item
     return out;
   }, [items, threshold]);
   const sortInfo = BINDER_SORTS.find((x) => x.value === binder.sort) ?? BINDER_SORTS[0];
+  const planned = binder.type === 'fixed' && planMatches(binder.plan, binder);
+
+  // Sections: planned page ranges (fixed binders) or where each section's cards are.
+  const sections = useMemo(() => {
+    const out: { label: string; firstPage: number; free?: number }[] = [];
+    if (planned) {
+      let first = 0;
+      for (const s of binder.plan!.sections) {
+        const own = pages.slice(first, first + s.pages);
+        out.push({ label: s.label, firstPage: first + 1, free: s.pages * per - own.reduce((t, p) => t + p.pockets.filter(Boolean).length, 0) });
+        first += s.pages;
+      }
+      return out.filter((s) => s.label);
+    }
+    pages.forEach((p, i) => p.sections.forEach((sec) => sec && !out.some((o) => o.label === sec) && out.push({ label: sec, firstPage: i + 1 })));
+    return out;
+  }, [pages, planned, binder.plan, per]);
 
   // Wide screens show the binder open: page 1 alone on the right, then 2–3, 4–5, …
   const spreadOf = (p: number) => Math.floor(p / 2);
@@ -137,109 +240,69 @@ export function BinderPages({ binder, items, onEdit }: { binder: BinderDef; item
     const out: { name: string; page: number; pocket: number; row: number; col: number }[] = [];
     pages.forEach((pk, pi) =>
       pk.pockets.forEach((p, k) => {
-        if (normalizeName(p.item.name).includes(query)) out.push({ name: p.item.name, page: pi + 1, pocket: k + 1, row: Math.floor(k / binder.cols) + 1, col: (k % binder.cols) + 1 });
+        if (p && normalizeName(p.item.name).includes(query)) out.push({ name: p.item.name, page: pi + 1, pocket: k + 1, row: Math.floor(k / binder.cols) + 1, col: (k % binder.cols) + 1 });
       }),
     );
     return out;
   }, [pages, query, binder.cols]);
 
-  const usePlan = async () => {
-    if (!proposal?.plan) return;
-    await saveBinder({ ...binder, plan: proposal.plan });
-    toast.show({ message: 'Page plan saved. New cards go into their section’s free pockets.', tone: 'success' });
-  };
-
   if (!binder.type) {
     return (
       <div className="card p-4">
         <h2 className="mb-1 font-semibold">What kind of binder is {binder.name}?</h2>
-        <p className="mb-3 text-sm text-muted">This decides how space is laid out.</p>
+        <p className="mb-3 text-sm text-muted">This decides how its pages are used.</p>
         <BinderTypeChoice onChange={(t) => void saveBinder({ ...binder, type: t })} />
       </div>
     );
   }
 
-  const planSections = proposal?.plan?.sections ?? [];
-  const planStarts = planSections.map((_, i) => 1 + planSections.slice(0, i).reduce((t, x) => t + x.pages, 0));
+  const showPlanEditor = binder.type === 'fixed' && binder.sheets > 0 && (editingPlan || !planned);
 
   return (
     <div className="pb-8">
       <div className="card mb-3 flex flex-wrap items-center gap-2 p-3 text-sm">
         <span className="min-w-0 flex-1">
-          <b>{pocketsUsed}</b> card{pocketsUsed === 1 ? '' : 's'} · {binder.cols} × {binder.rows} pages · {binder.type === 'fixed' ? 'fixed pages' : 'ring binder'}
-          {totalPages > 0 && <span className="text-muted"> · {Math.max(0, totalPages * per - pocketsUsed)} of {totalPages * per} pockets free</span>}
-          <span className="block text-xs text-muted">{sortInfo.label}</span>
+          <b>{filled + layout.overflow.length}</b> card{filled + layout.overflow.length === 1 ? '' : 's'} · {binder.cols} × {binder.rows} pages · {binder.type === 'fixed' ? 'fixed pages' : 'ring binder'}
+          {cap > 0 && <span className="text-muted"> · {Math.max(0, cap - filled)} of {cap} pockets free</span>}
+          <span className="block text-xs text-muted">Cards keep their pockets; new cards fill empty ones. Layout: {sortInfo.label.replace(' (recommended)', '')}.</span>
         </span>
+        {binder.type === 'fixed' && binder.sheets > 0 && planned && (
+          <button className="btn btn-sm" onClick={() => setEditingPlan(true)}>
+            Pages per section
+          </button>
+        )}
+        <button className="btn btn-sm" disabled={!items.length} onClick={() => setConfirmArrange(true)}>
+          <Icon name="sort" size={16} /> Re-arrange
+        </button>
         <button className="btn btn-sm" onClick={onEdit}>
-          <Icon name="settings" size={16} /> Binder setup
+          <Icon name="settings" size={16} /> Setup
         </button>
       </div>
 
-      {binder.type === 'ring' && totalPages > 0 && pages.length > totalPages && (
-        <p className="card mb-3 border-warn/50 p-3 text-sm text-warn">
-          These cards take {pages.length} pages but the binder has {totalPages} ({binder.sheets} sheets). Add sheets, or move some cards to another binder.
-        </p>
-      )}
-
-      {binder.type === 'fixed' && !totalPages && (
+      {binder.type === 'fixed' && !binder.sheets && (
         <div className="card mb-3 border-warn/50 p-3 text-sm">
-          A fixed binder needs its number of sheets so its space can be planned.{' '}
+          Enter how many sheets this binder has so its pages can be divided among the sections.{' '}
           <button className="font-semibold text-accent underline" onClick={onEdit}>
-            Set it in Binder setup
+            Binder setup
           </button>
         </div>
       )}
 
-      {binder.type === 'fixed' && totalPages > 0 && layout.needsPlan && proposal && (
-        <div className="card mb-3 p-3 text-sm">
-          <h3 className="font-semibold">{binder.plan ? 'Re-plan the pages' : 'Plan the pages'}</h3>
-          {binder.plan && <p className="mt-1 text-warn">The saved plan was made for a different layout, size or sort.</p>}
-          {proposal.plan ? (
-            <>
-              <p className="mt-1 text-muted">The pages can't move, so each section gets its own pages, with the spare room shared out by section size. Suggested for {totalPages} pages:</p>
-              <ul className="mt-2 grid gap-x-4 gap-y-0.5 sm:grid-cols-2">
-                {planSections.map((sct, i) => (
-                  <li key={sct.label || 'all'} className="flex justify-between gap-2">
-                    <span>{sct.label || 'All cards'}</span>
-                    <span className="tabular-nums text-muted">
-                      p.{planStarts[i]}
-                      {sct.pages > 1 ? `–${planStarts[i] + sct.pages - 1}` : ''} · {sct.pages * per - (usedBySection.get(sct.label) ?? 0)} free
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <button className="btn btn-sm btn-primary mt-3" onClick={usePlan}>
-                Use this plan
-              </button>
-            </>
-          ) : (
-            <p className="mt-1 text-danger">
-              These cards need at least {proposal.neededPages} pages (every section gets at least one) but the binder has {totalPages}. Add sheets, stack copies in one pocket, pick a sort with fewer sections, or move cards to another binder.
-            </p>
-          )}
-        </div>
+      {showPlanEditor && <PlanEditor key={`${binder.plan?.at ?? 0}-${binder.sheets}-${binder.sort}`} binder={binder} items={items} onDone={() => setEditingPlan(false)} />}
+
+      {binder.type === 'ring' && cap > 0 && pages.length > cap / per && (
+        <p className="card mb-3 border-warn/50 p-3 text-sm text-warn">
+          These cards reach page {pages.length} but the binder has {cap / per} pages ({binder.sheets} sheets). Add sheets, or move some cards to another binder.
+        </p>
       )}
 
       {layout.overflow.length > 0 && (
         <div className="card mb-3 border-warn/50 p-3 text-sm">
           <p className="font-semibold text-warn">
-            {layout.overflow.length} card{layout.overflow.length === 1 ? " doesn't" : "s don't"} fit in their section's pages
+            The binder is full: {layout.overflow.length} card{layout.overflow.length === 1 ? " doesn't" : "s don't"} have a pocket
           </p>
-          <p className="mt-1 text-muted">
-            {[...new Set(layout.overflow.map((p) => p.section))]
-              .map((sec) => {
-                const names = layout.overflow.filter((p) => p.section === sec).map((p) => p.item.name);
-                return `${sec || 'Cards'}: ${names.slice(0, 4).join(', ')}${names.length > 4 ? '…' : ''}`;
-              })
-              .join(' · ')}
-          </p>
-          {proposal?.plan ? (
-            <button className="btn btn-sm mt-2" onClick={usePlan}>
-              Re-plan the pages (cards will move pages)
-            </button>
-          ) : (
-            <p className="mt-1 text-xs text-muted">The binder is too full to re-plan; move some cards to another binder.</p>
-          )}
+          <p className="mt-1 text-muted">{layout.overflow.map((p) => p.item.name).slice(0, 8).join(', ')}{layout.overflow.length > 8 ? '…' : ''}</p>
+          <p className="mt-1 text-xs text-muted">Take some cards out (their pockets free up for these), add sheets, or move cards to another binder.</p>
         </div>
       )}
 
@@ -262,19 +325,17 @@ export function BinderPages({ binder, items, onEdit }: { binder: BinderDef; item
         </div>
       </div>
 
-      {layout.sections.filter((s) => s.label).length > 1 && (
+      {sections.length > 1 && (
         <div className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1" role="group" aria-label="Go to section">
-          {layout.sections
-            .filter((s) => s.label)
-            .map((sct) => (
-              <button key={sct.label} className="chip shrink-0" aria-pressed={shownPages.some((n) => pages[n - 1]?.sections.includes(sct.label))} onClick={() => setPage(sct.firstPage)}>
-                {sct.label}{' '}
-                <span className="text-xs text-muted">
-                  p.{sct.firstPage}
-                  {binder.type === 'fixed' && !layout.needsPlan ? ` · ${sct.capacity - sct.used} free` : ''}
-                </span>
-              </button>
-            ))}
+          {sections.map((sct) => (
+            <button key={sct.label} className="chip shrink-0" aria-pressed={shownPages.some((n) => pages[n - 1]?.sections.includes(sct.label))} onClick={() => setPage(sct.firstPage)}>
+              {sct.label}{' '}
+              <span className="text-xs text-muted">
+                p.{sct.firstPage}
+                {sct.free !== undefined ? ` · ${sct.free} free` : ''}
+              </span>
+            </button>
+          ))}
         </div>
       )}
 
@@ -292,7 +353,7 @@ export function BinderPages({ binder, items, onEdit }: { binder: BinderDef; item
               {matches.length > 12 && <li className="text-muted">and {matches.length - 12} more</li>}
             </ul>
           ) : (
-            <span className="text-muted">Not in this binder{layout.overflow.some((p) => normalizeName(p.item.name).includes(query)) ? " (it's in the list of cards that don't fit)" : ''}.</span>
+            <span className="text-muted">Not in this binder{layout.overflow.some((p) => normalizeName(p.item.name).includes(query)) ? " (it's waiting for a free pocket)" : ''}.</span>
           )}
         </div>
       )}
@@ -313,6 +374,34 @@ export function BinderPages({ binder, items, onEdit }: { binder: BinderDef; item
           <span className="inline-block h-2.5 w-2.5 rounded-sm ring-2 ring-warn" /> Orange outline: now worth ${threshold.toFixed(2)} or less, so it could leave the binder.
         </p>
       )}
+
+      <Dialog
+        open={confirmArrange}
+        onClose={() => setConfirmArrange(false)}
+        title={`Re-arrange ${binder.name}?`}
+        footer={
+          <>
+            <button className="btn" onClick={() => setConfirmArrange(false)}>
+              Cancel
+            </button>
+            <button
+              className="btn btn-primary"
+              onClick={async () => {
+                await rearrangeBinder(binder.id);
+                setConfirmArrange(false);
+                toast.show({ message: `${binder.name} laid out again`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+              }}
+            >
+              Re-arrange
+            </button>
+          </>
+        }
+      >
+        <p className="text-sm">
+          Every card is laid out again from the first pocket, {sortInfo.label.replace(' (recommended)', '').toLowerCase()}
+          {planned ? ', each section in its own pages' : ''}. Cards will change pockets, so you'd re-sort the physical binder to match. Normally you never need this: cards keep their pockets and new ones fill the gaps.
+        </p>
+      </Dialog>
     </div>
   );
 }

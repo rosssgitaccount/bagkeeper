@@ -74,6 +74,8 @@ export interface Entry {
    * copy was added to it). Undefined on older data: then the bag's lastCheckedAt decides.
    */
   checkedAt?: number;
+  /** Binder pockets this stack sits in (0-based, page × pockets per page + pocket); one per copy, or one for the stack. */
+  binderSlots?: number[];
   /** A move you still have to do by hand (a task); applied when you confirm the card has been moved. */
   pendingMove?: PendingMove;
 }

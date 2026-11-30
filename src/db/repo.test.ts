@@ -533,3 +533,27 @@ describe('move tasks', () => {
     expect((await entriesAt('out', deck.id))[0]).toMatchObject({ originLocationType: 'bag', originLocationId: bag.id });
   });
 });
+
+describe('binder pockets', () => {
+  it('a card taken out leaves a hole that the next card fills; nothing else moves', async () => {
+    await db.cardCache.bulkPut([card('a', 'Alpha', { colors: ['R'] }), card('b', 'Bravo', { colors: ['R'] }), card('c', 'Charlie', { colors: ['R'] }), card('d', 'Delta', { colors: ['R'] })]);
+    const box = await createBox({ type: 'monster3200' });
+    const bag = await createBag({ boxId: box.id, row: 1 });
+    await write(async (w) => {
+      for (const id of ['a', 'b', 'c', 'd']) await addToLocation(w, { scryfallId: id, finish: 'nonfoil', condition: 'NM', language: 'en' }, 1, 'bag', bag.id);
+    });
+    const inBag = await entriesAt('bag', bag.id);
+    const byCard = (id: string) => inBag.find((e) => e.scryfallId === id)!.id;
+    await moveEntries(['a', 'b', 'c'].map((id) => ({ entryId: byCard(id) })), 'binder', 'binder');
+    const pockets = async () => Object.fromEntries((await entriesAt('binder', 'binder')).map((e) => [e.scryfallId, e.binderSlots]));
+    expect(await pockets()).toEqual({ a: [0], b: [1], c: [2] });
+
+    const bravo = (await entriesAt('binder', 'binder')).find((e) => e.scryfallId === 'b')!;
+    await moveEntries([{ entryId: bravo.id }], 'bag', bag.id);
+    expect(await pockets()).toEqual({ a: [0], c: [2] });
+    expect((await entriesAt('bag', bag.id)).find((e) => e.scryfallId === 'b')!.binderSlots).toBeUndefined();
+
+    await moveEntries([{ entryId: byCard('d') }], 'binder', 'binder');
+    expect(await pockets()).toEqual({ a: [0], c: [2], d: [1] });
+  });
+});

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { CachedCard, Entry } from '../db/types';
+import type { BinderDef, CachedCard, Entry } from '../db/types';
 import type { SearchItem } from '../search/matcher';
-import { layoutBinder, planBinder, sortBinder, type BinderLayoutInput } from './binderPages';
+import { layoutBinder, planBinder, sortBinder, withSectionPages, type BinderLayoutInput } from './binderPages';
+import { fillPockets, pagesFromSlots } from './binderSlots';
 
 function item(id: string, name: string, quantity: number, seq: number, usd: string, colors: string[] = [], type = 'Instant'): SearchItem {
   const card = { id, name, set: 'tst', set_name: 'T', collector_number: '1', rarity: 'rare', colors, color_identity: colors, cmc: 2, type_line: type, prices: { usd }, layout: 'normal', fetchedAt: 0 } as CachedCard;
@@ -69,36 +70,80 @@ describe('binder pages', () => {
 });
 
 describe('fixed binders', () => {
-  const fixed: BinderLayoutInput = { ...base, type: 'fixed', sort: 'color', cols: 2, rows: 1, sheets: 10 };
-  const blues = Array.from({ length: 5 }, (_, k) => item(`u${k}`, `Blue ${k}`, 1, 0, '1', ['U']));
+  const fixed: BinderLayoutInput = { ...base, type: 'fixed', sort: 'color', cols: 2, rows: 1, sheets: 20 };
 
-  it('budgets pages for every color section, sharing spare pages by size', () => {
-    const { plan, neededPages, totalPages } = planBinder([...colorCards, ...blues], fixed);
-    expect(totalPages).toBe(20);
-    // 8 sections need 1 page each, Blue (7 cards, 2 per page) needs 4: 11.
-    expect(neededPages).toBe(11);
-    expect(plan!.sections.reduce((s, x) => s + x.pages, 0)).toBe(20);
-    const pages = Object.fromEntries(plan!.sections.map((x) => [x.label, x.pages]));
-    expect(pages.Blue).toBeGreaterThan(pages.White);
-    expect(Object.values(pages).every((n) => n >= 1)).toBe(true);
-  });
-
-  it('places each section in its own pages and lists cards that outgrow them', () => {
-    const { plan } = planBinder(colorCards, fixed);
-    const layout = layoutBinder([...colorCards, ...blues, ...blues.map((_, k) => item(`v${k}`, `Blue x${k}`, 1, 0, '1', ['U']))], { ...fixed, plan: plan! });
-    expect(layout.needsPlan).toBe(false);
-    expect(layout.pages).toHaveLength(20);
-    const blue = layout.sections.find((s) => s.label === 'Blue')!;
-    // Blue gets the pages after White, whatever happens to the other colors.
-    expect(blue.firstPage).toBe(1 + plan!.sections[0].pages);
-    expect(layout.overflow.length).toBe(Math.max(0, 12 - blue.capacity));
-    expect(layout.overflow.every((p) => p.section === 'Blue')).toBe(true);
-  });
-
-  it('asks for a plan when there is none or the layout changed, and refuses when it cannot fit', () => {
-    expect(layoutBinder(colorCards, fixed).needsPlan).toBe(true);
-    const { plan } = planBinder(colorCards, fixed);
-    expect(layoutBinder(colorCards, { ...fixed, cols: 3, plan: plan! }).needsPlan).toBe(true);
+  it('divides the pages evenly among the sections', () => {
+    const { plan, totalPages } = planBinder(colorCards, fixed);
+    expect(totalPages).toBe(40);
+    expect(plan!.sections.map((s) => s.pages)).toEqual([5, 5, 5, 5, 5, 5, 5, 5]);
+    // 42 pages over 8 sections: the first two get the extra pages.
+    expect(planBinder(colorCards, { ...fixed, sheets: 21 }).plan!.sections.map((s) => s.pages)).toEqual([6, 6, 5, 5, 5, 5, 5, 5]);
+    // More sections than pages: no plan.
     expect(planBinder(colorCards, { ...fixed, sheets: 2 }).plan).toBeNull();
+  });
+
+  it('lets one section have more pages, taken from the sections after it', () => {
+    const { plan } = planBinder(colorCards, fixed);
+    const more = withSectionPages(plan!, 'Blue', 8);
+    expect(more.sections.map((s) => s.pages)).toEqual([5, 8, 5, 5, 5, 5, 5, 2]);
+    expect(more.sections.reduce((t, s) => t + s.pages, 0)).toBe(40);
+    expect(withSectionPages(more, 'Blue', 3).sections.map((s) => s.pages)).toEqual([5, 3, 5, 5, 5, 5, 5, 7]);
+  });
+
+  it('lays each section out in its own pages', () => {
+    const { plan } = planBinder(colorCards, fixed);
+    const layout = layoutBinder(colorCards, { ...fixed, plan: plan! });
+    expect(layout.pages).toHaveLength(40);
+    expect(layout.sections.find((s) => s.label === 'Blue')!.firstPage).toBe(6);
+  });
+});
+
+describe('binder pockets', () => {
+  const ring: BinderDef = { id: 'b', name: 'B', cols: 2, rows: 1, type: 'ring', sheets: 0, sort: 'color', stackCopies: false, sectionPages: true, createdAt: 0 };
+  const withSlots = (i: SearchItem, slots: number[]): SearchItem => ({ ...i, entry: { ...i.entry, binderSlots: slots } });
+
+  it('lays a binder out from scratch in sort order the first time', () => {
+    const slots = fillPockets(colorCards, ring);
+    // White on page 1, Blue (2 cards) on page 2, …: each section starts a new page.
+    expect(slots.get('e4')).toEqual([0]);
+    expect([slots.get('e6'), slots.get('e5')]).toEqual([[2], [3]]);
+  });
+
+  it('keeps every card in its pocket and fills holes when a card comes in', () => {
+    const placed = fillPockets(colorCards, ring);
+    // Brainstorm (pocket 2) was taken out: its pocket is now a hole.
+    const after = colorCards.filter((c) => c.entry.id !== 'e6').map((c) => withSlots(c, placed.get(c.entry.id)!));
+    expect(fillPockets(after, ring).size).toBe(0);
+    // A new blue card fills Blue's hole; nothing else moves.
+    const ponder = item('p', 'Ponder', 1, 0, '1', ['U']);
+    const next = fillPockets([...after, ponder], ring);
+    expect([...next.keys()]).toEqual(['ep']);
+    expect(next.get('ep')).toEqual([2]);
+    // A card whose section is full takes the first hole anywhere.
+    const red = fillPockets([...after, item('r', 'Shock', 1, 0, '1', ['R']), item('r2', 'Lava Spike', 1, 0, '1', ['R'])], ring);
+    expect([red.get('er2'), red.get('er')]).toEqual([[7], [1]]);
+    // A section with no pages yet starts a new page at the back (ring binders).
+    const noLands = after.filter((c) => !/Land/.test(c.card?.type_line ?? ''));
+    const wasteland = fillPockets([...noLands, item('q', 'Wasteland', 1, 0, '1', [], 'Land')], ring);
+    expect(wasteland.get('eq')).toEqual([14]);
+  });
+
+  it('gives a stack that grew more pockets, and frees the last ones when it shrinks', () => {
+    const placed = fillPockets(colorCards, ring);
+    const bolts = colorCards.map((c) => withSlots(c, placed.get(c.entry.id)!)).map((c) => (c.entry.id === 'e10' ? { ...c, entry: { ...c.entry, quantity: 2 } } : c));
+    const grown = fillPockets(bolts, ring).get('e10')!;
+    expect(grown).toHaveLength(2);
+    expect(grown[0]).toBe(placed.get('e10')![0]);
+    const shrunk = fillPockets(bolts.map((c) => (c.entry.id === 'e10' ? { ...withSlots(c, grown), entry: { ...c.entry, quantity: 1, binderSlots: grown } } : c)), ring).get('e10');
+    expect(shrunk).toEqual([grown[0]]);
+  });
+
+  it('shows empty pockets as holes and cards past the end as not fitting', () => {
+    const cards = [withSlots(colorCards[3], [0]), withSlots(colorCards[4], [3]), withSlots(colorCards[5], [9])];
+    const view = pagesFromSlots(cards, { ...ring, type: 'fixed', sheets: 1 });
+    expect(view.pages).toHaveLength(2);
+    expect(view.pages[1].pockets[0]).toBeUndefined();
+    expect(view.pages[1].pockets[1]?.item.name).toBe('Counterspell');
+    expect(view.overflow.map((p) => p.item.name)).toEqual(['Brainstorm']);
   });
 });
