@@ -45,6 +45,11 @@ begin
 
     execute format('alter table public.%I enable row level security;', t);
 
+    -- Explicit API access for signed-in users only (newer Supabase projects don't grant it by default).
+    -- Row Level Security below still limits each user to their own rows.
+    execute format('revoke all on public.%I from anon;', t);
+    execute format('grant select, insert, update, delete on public.%I to authenticated;', t);
+
     execute format('drop policy if exists "own rows select" on public.%I;', t);
     execute format('drop policy if exists "own rows insert" on public.%I;', t);
     execute format('drop policy if exists "own rows update" on public.%I;', t);
@@ -82,3 +87,6 @@ begin
   end loop;
 end;
 $$;
+
+revoke all on function public.bagkeeper_purge_tombstones() from anon, public;
+grant execute on function public.bagkeeper_purge_tombstones() to authenticated;

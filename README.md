@@ -206,9 +206,9 @@ Sync keeps your phone and computer showing the same collection. The app stays lo
 
 1. **Create a free Supabase project** at [supabase.com](https://supabase.com) (New project → pick a name, password and region).
 2. **Run the migration**: in the Supabase dashboard open **SQL Editor → New query**, paste the contents of [`supabase/migrations/001_init.sql`](supabase/migrations/001_init.sql) and click **Run**. It creates one table per synced store (`boxes`, `bags`, `entries`, `pull_lists`, `import_batches`, `settings`, `history`) with Row Level Security so each user can only read and write their own rows, indexes on `(user_id, updated_at)`, a last-write-wins guard trigger, and Realtime publication.
-3. **Enable email sign-in**: **Authentication → Sign In / Providers → Email** should be enabled (it is by default). Magic links are used, so no passwords.
+3. **Email sign-in** is enabled by default (**Authentication → Sign In / Providers → Email**). The app signs in with **email + password** (works the same in every browser and in an installed home-screen app) or, alternatively, an email link.
 4. **Add your site URL to the redirect list**: **Authentication → URL Configuration** — set **Site URL** to your deployed URL (e.g. `https://you.github.io/bagkeeper/`) and add it (plus `http://localhost:5173/` for development) to **Redirect URLs**.
-5. *(Recommended)* **Authentication → Emails → Magic Link** template: add `{{ .Token }}` to the email body. Then you can type the 6-digit code into the app if the link opens in a different browser than the one you signed in from (common on phones).
+5. *(Optional)* Email templates can only be edited after setting up custom SMTP. With it, adding `{{ .Token }}` to the **Magic link or OTP** template lets the email-link option show a 6-digit code too. Password sign-in doesn't need any of this.
 6. **Copy the keys**: **Project Settings → API** (or **Connect**) → copy the **Project URL** and the **anon / publishable key**.
 7. Put them in a `.env` file in the project root (copy `.env.example`):
 
@@ -218,7 +218,7 @@ Sync keeps your phone and computer showing the same collection. The app stays lo
    ```
 
    and add the same two variables to your hosting provider (GitHub repository secrets, Netlify or Vercel environment variables), then rebuild/redeploy. Without them, sync features are simply hidden.
-8. In the app: **Settings → Cloud sync**, enter your email, tap the link (or enter the code). The first sign-in on a device that already has data asks whether to **Upload this device's data**, **Replace with cloud data**, or **Merge**. Sign in on your other device with the same email.
+8. In the app: **Settings → Cloud sync → Email + password**. Tap **Create account** once, confirm the email (the link can open in any browser), then **Sign in** on each device with the same email and password. The first sign-in on a device that already has data asks whether to **Upload this device's data**, **Replace with cloud data**, or **Merge**. Sign in on your other device with the same email.
 
 How it works: every local change is stamped and queued in an outbox; the outbox is pushed in batches (about 2 seconds after a change, on focus and on reconnect), changes are pulled by `updated_at` cursor, and Supabase Realtime triggers an immediate pull on your other devices. Conflicts are resolved **last write wins per row**; deletes travel as tombstones and are cleaned up after 30 days. Card data (`cardCache`) isn't synced — each device fetches it from Scryfall by ID. The status pill in the header shows Synced / Syncing… / Offline, changes pending / Error (tap to retry).
 

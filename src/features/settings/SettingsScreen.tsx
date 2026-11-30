@@ -14,7 +14,7 @@ import { ProgressBar, Spinner } from '../../components/FillBar';
 import { Dialog } from '../../components/Dialog';
 import { useToast } from '../../components/Toast';
 import { loadDemoData } from './demo';
-import { syncConfigured, sendMagicLink, verifyEmailCode } from '../../sync/supabase';
+import { syncConfigured, sendMagicLink, signInWithPassword, signUpWithPassword, verifyEmailCode } from '../../sync/supabase';
 import { signOut, syncEngine } from '../../sync';
 import { useSyncState } from '../../components/SyncPill';
 import { formatDateTime, timeAgo } from '../../lib/format';
@@ -61,6 +61,9 @@ function SyncSection() {
   const s = useSyncState();
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
+  const [password, setPassword] = useState('');
+  const [method, setMethod] = useState<'password' | 'link'>('password');
+  const [notice, setNotice] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -105,37 +108,31 @@ function SyncSection() {
   }
   return (
     <Section id="sync" title="Cloud sync">
-      <p className="text-sm text-muted">Sign in with a magic link to sync this collection between your phone and computer.</p>
-      <form
-        className="flex flex-col gap-2"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          setBusy(true);
-          setError(null);
-          try {
-            await sendMagicLink(email.trim());
-            setSent(true);
-          } catch (err) {
-            setError((err as Error).message);
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <input className="input" type="email" autoComplete="email" required placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="Email" />
-        <button className="btn btn-primary" disabled={busy || !email.includes('@')}>
-          {busy ? <Spinner /> : null} Email me a sign-in link
+      <p className="text-sm text-muted">Sign in to keep this collection the same on your phone and computer. Use the same email and password on every device.</p>
+      <div className="flex gap-2" role="tablist">
+        <button role="tab" aria-selected={method === 'password'} className={`btn btn-sm flex-1 ${method === 'password' ? 'btn-primary' : ''}`} onClick={() => setMethod('password')}>
+          Email + password
         </button>
-      </form>
-      {sent && (
+        <button role="tab" aria-selected={method === 'link'} className={`btn btn-sm flex-1 ${method === 'link' ? 'btn-primary' : ''}`} onClick={() => setMethod('link')}>
+          Email link
+        </button>
+      </div>
+      {method === 'password' ? (
         <form
           className="flex flex-col gap-2"
           onSubmit={async (e) => {
             e.preventDefault();
+            const create = (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'create';
             setBusy(true);
             setError(null);
+            setNotice(null);
             try {
-              await verifyEmailCode(email.trim(), code);
+              if (create) {
+                const r = await signUpWithPassword(email.trim(), password);
+                if (r === 'confirm-email') setNotice('Account created. Open the confirmation email (any browser is fine), then come back here and tap Sign in.');
+              } else {
+                await signInWithPassword(email.trim(), password);
+              }
             } catch (err) {
               setError((err as Error).message);
             } finally {
@@ -143,15 +140,79 @@ function SyncSection() {
             }
           }}
         >
-          <p className="text-sm">Check your email and tap the link (open it in this browser). If your email shows a 6-digit code, you can enter it here instead:</p>
+          <input className="input" type="email" autoComplete="email" required placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="Email" />
+          <input
+            className="input"
+            type="password"
+            autoComplete="current-password"
+            required
+            minLength={8}
+            placeholder="Password (8+ characters)"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            aria-label="Password"
+          />
           <div className="flex gap-2">
-            <input className="input" inputMode="numeric" autoComplete="one-time-code" placeholder="123456" value={code} onChange={(e) => setCode(e.target.value)} aria-label="Sign-in code" />
-            <button className="btn" disabled={busy || code.trim().length < 6}>
-              Verify
+            <button className="btn btn-primary flex-1" value="signin" disabled={busy || !email.includes('@') || password.length < 8}>
+              {busy ? <Spinner /> : null} Sign in
+            </button>
+            <button className="btn flex-1" value="create" disabled={busy || !email.includes('@') || password.length < 8}>
+              Create account
             </button>
           </div>
+          <p className="text-xs text-muted">First time? Tap Create account once (on any device), confirm the email, then Sign in on each device.</p>
         </form>
+      ) : (
+        <>
+        <form
+          className="flex flex-col gap-2"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setBusy(true);
+            setError(null);
+            try {
+              await sendMagicLink(email.trim());
+              setSent(true);
+            } catch (err) {
+              setError((err as Error).message);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <input className="input" type="email" autoComplete="email" required placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="Email" />
+          <button className="btn btn-primary" disabled={busy || !email.includes('@')}>
+            {busy ? <Spinner /> : null} Email me a sign-in link
+          </button>
+        </form>
+        {sent && (
+          <form
+            className="flex flex-col gap-2"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setBusy(true);
+              setError(null);
+              try {
+                await verifyEmailCode(email.trim(), code);
+              } catch (err) {
+                setError((err as Error).message);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            <p className="text-sm">Check your email and tap the link (open it in this browser). If your email shows a 6-digit code, you can enter it here instead:</p>
+            <div className="flex gap-2">
+              <input className="input" inputMode="numeric" autoComplete="one-time-code" placeholder="123456" value={code} onChange={(e) => setCode(e.target.value)} aria-label="Sign-in code" />
+              <button className="btn" disabled={busy || code.trim().length < 6}>
+                Verify
+              </button>
+            </div>
+          </form>
+        )}
+        </>
       )}
+      {notice && <p className="text-sm text-ok">{notice}</p>}
       {error && <p className="text-sm text-danger">{error}</p>}
     </Section>
   );

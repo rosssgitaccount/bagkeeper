@@ -80,6 +80,28 @@ export async function verifyEmailCode(email: string, token: string): Promise<voi
   if (error) throw new Error(error.message);
 }
 
+/**
+ * Email + password sign-in. Works the same in every browser and in an installed home-screen app,
+ * because nothing depends on opening an email link in a particular browser.
+ */
+export async function signInWithPassword(email: string, password: string): Promise<void> {
+  const client = await getSupabase();
+  const { error } = await client.auth.signInWithPassword({ email, password });
+  if (error) {
+    if (/email not confirmed/i.test(error.message)) throw new Error('Confirm your email first: open the link Supabase emailed you, then sign in here.');
+    if (/invalid login credentials/i.test(error.message)) throw new Error('Wrong email or password. New here? Use "Create account".');
+    throw new Error(error.message);
+  }
+}
+
+/** Creates an account. Returns 'signed-in', or 'confirm-email' when the email must be confirmed first. */
+export async function signUpWithPassword(email: string, password: string): Promise<'signed-in' | 'confirm-email'> {
+  const client = await getSupabase();
+  const { data, error } = await client.auth.signUp({ email, password, options: { emailRedirectTo: authRedirectUrl() } });
+  if (error) throw new Error(error.message);
+  return data.session ? 'signed-in' : 'confirm-email';
+}
+
 export async function signOutSupabase(): Promise<void> {
   const client = await getSupabase();
   await client.auth.signOut();
