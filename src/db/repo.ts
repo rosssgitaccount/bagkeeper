@@ -33,7 +33,7 @@ import type { CachedCard } from './types';
 import { renumberRow as planRenumber } from '../storage/planner';
 import { nameKey } from '../lib/text';
 import { bindersOf } from '../storage/binderDefs';
-import { arrangeAll, fillPockets } from '../storage/binderSlots';
+import { arrangeAll, arrangePart, fillPockets, type ArrangeScope } from '../storage/binderSlots';
 import type { SearchItem } from '../search/matcher';
 
 // ---------------------------------------------------------------- settings
@@ -521,6 +521,14 @@ export async function rearrangeBinder(binderId: string): Promise<number> {
   return savePockets(all, `Re-arrange ${binder.name}`);
 }
 
+/** Lays out again one page or one section of a binder; every other card keeps its pocket. */
+export async function rearrangeBinderPart(binderId: string, scope: ArrangeScope): Promise<number> {
+  const binder = bindersOf(await getSettings()).find((b) => b.id === binderId);
+  if (!binder) return 0;
+  const label = 'page' in scope ? `Re-arrange page ${scope.page} of ${binder.name}` : `Re-arrange ${scope.section || 'cards'} in ${binder.name}`;
+  return savePockets(arrangePart(await binderItems(binderId), binder, scope), label);
+}
+
 /** Bags that filled up go back to open when cards leave them (not ones marked full by hand). */
 async function reopenBags(w: WriteContext, bagIds: string[]) {
   const settings = await getSettings();
@@ -580,7 +588,9 @@ export async function editEntry(entryId: string, patch: Partial<Pick<Entry, 'scr
         const dup = here.find((x) => x.id !== e.id && mergeKey(x) === mergeKey(next));
         if (dup) {
           await w.remove('entries', e.id);
-          await w.put('entries', { ...dup, quantity: dup.quantity + next.quantity, tags: [...new Set([...dup.tags, ...next.tags])] });
+          // In a binder the edited card keeps its pocket(s) after joining the other stack.
+          const binderSlots = dup.binderSlots || next.binderSlots ? [...(dup.binderSlots ?? []), ...(next.binderSlots ?? [])] : undefined;
+          await w.put('entries', { ...dup, quantity: dup.quantity + next.quantity, tags: [...new Set([...dup.tags, ...next.tags])], ...(binderSlots ? { binderSlots } : {}) });
         } else await w.put('entries', next);
       }
       if (e.locationType === 'bag' && next.quantity < e.quantity) await reopenBags(w, [e.locationId]);

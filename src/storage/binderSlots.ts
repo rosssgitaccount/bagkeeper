@@ -117,6 +117,57 @@ export function fillPockets(items: SearchItem[], b: BinderDef): Map<string, numb
   return result;
 }
 
+export type ArrangeScope = { page: number } | { section: string };
+
+/**
+ * Lays out again only one page (1-based) or one section; every other card stays in its pocket. The
+ * cards are put in sort order into the pockets they and the gaps around them take up (the page, or
+ * the section's pages), first pocket first, so gaps close up at the end. Returns only the entries
+ * whose pockets change.
+ */
+export function arrangePart(items: SearchItem[], b: BinderDef, scope: ArrangeScope): Map<string, number[]> {
+  const per = perPage(b);
+  const current = new Map<string, number[]>();
+  const holder = new Map<number, string>();
+  const placed = new Map<number, string>();
+  for (const item of items) {
+    const slots = (item.entry.binderSlots ?? []).slice(0, pocketsFor(item, b));
+    current.set(item.entry.id, slots);
+    for (const s of slots)
+      if (!holder.has(s)) {
+        holder.set(s, item.entry.id);
+        placed.set(s, sectionOf(item, b.sort).label);
+      }
+  }
+  let region: number[];
+  let moving: { id: string; slot: number }[];
+  if ('page' in scope) {
+    const first = (scope.page - 1) * per;
+    region = Array.from({ length: per }, (_, k) => first + k);
+    moving = region.filter((s) => holder.has(s)).map((s) => ({ id: holder.get(s)!, slot: s }));
+  } else {
+    region = sectionSlots(scope.section, b, placed);
+    moving = items
+      .filter((i) => sectionOf(i, b.sort).label === scope.section)
+      .flatMap((i) => current.get(i.entry.id)!.filter((s) => holder.get(s) === i.entry.id).map((s) => ({ id: i.entry.id, slot: s })));
+  }
+  if (!moving.length) return new Map();
+  const movingSlots = new Set(moving.map((m) => m.slot));
+  const targets = [...new Set([...region, ...movingSlots])].filter((s) => !holder.has(s) || movingSlots.has(s)).sort((x, y) => x - y);
+  const order = new Map(sortBinder(items, b.sort, b.sectionOrder).map((x, k) => [x.item.entry.id, k]));
+  moving.sort((x, y) => (order.get(x.id) ?? 0) - (order.get(y.id) ?? 0) || x.slot - y.slot);
+  const next = new Map<string, number[]>();
+  for (const m of moving) next.set(m.id, (next.get(m.id) ?? current.get(m.id)!).filter((s) => s !== m.slot));
+  moving.forEach((m, k) => next.get(m.id)!.push(targets[k]));
+  const result = new Map<string, number[]>();
+  for (const [id, slots] of next) {
+    const sorted = [...slots].sort((x, y) => x - y);
+    const before = current.get(id)!;
+    if (sorted.length !== before.length || sorted.some((s, k) => s !== before[k])) result.set(id, sorted);
+  }
+  return result;
+}
+
 export interface SlotLayout {
   pages: BinderPage[];
   /** Cards in pockets past the end of the binder (it's full). */

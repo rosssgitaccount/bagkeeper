@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BinderDef, CachedCard, Entry } from '../db/types';
 import type { SearchItem } from '../search/matcher';
 import { layoutBinder, planBinder, sortBinder, withSectionPages, type BinderLayoutInput } from './binderPages';
-import { fillPockets, pagesFromSlots } from './binderSlots';
+import { arrangePart, fillPockets, pagesFromSlots } from './binderSlots';
 
 function item(id: string, name: string, quantity: number, seq: number, usd: string, colors: string[] = [], type = 'Instant'): SearchItem {
   const card = { id, name, set: 'tst', set_name: 'T', collector_number: '1', rarity: 'rare', colors, color_identity: colors, cmc: 2, type_line: type, prices: { usd }, layout: 'normal', fetchedAt: 0 } as CachedCard;
@@ -167,5 +167,38 @@ describe('section order and color-then-price', () => {
 
   it('sorts by color, then price (most valuable first)', () => {
     expect(sortBinder(cards, 'color-price').filter((x) => x.section === 'Blue').map((x) => x.item.name)).toEqual(['Force of Will', 'Brainstorm']);
+  });
+});
+
+describe('re-arranging one page or section', () => {
+  const ring: BinderDef = { id: 'b', name: 'B', cols: 2, rows: 2, type: 'ring', sheets: 0, sort: 'color', stackCopies: false, sectionPages: true, createdAt: 0 };
+  const at = (i: SearchItem, slots: number[]): SearchItem => ({ ...i, entry: { ...i.entry, binderSlots: slots } });
+  const swords = colorCards[3];
+  const counter = colorCards[4];
+  const brainstorm = colorCards[5];
+  const bolt = colorCards[9];
+  const ponder = item('p', 'Ponder', 1, 0, '1', ['U']);
+
+  it('sorts just one page and moves its gaps to the end of the page', () => {
+    const cards = [at(brainstorm, [1]), at(swords, [2]), at(counter, [3]), at(bolt, [4])];
+    const moves = arrangePart(cards, ring, { page: 1 });
+    expect(moves.get('e4')).toEqual([0]);
+    expect(moves.has('e10')).toBe(false);
+    const blue = [moves.get('e5') ?? [3], moves.get('e6') ?? [1]].flat().sort();
+    expect(blue).toEqual([1, 2]);
+    expect(arrangePart([...cards.filter((c) => c.entry.id === 'e10')], ring, { page: 1 }).size).toBe(0);
+  });
+
+  it('sorts just one section into its pages and leaves other sections alone', () => {
+    const cards = [at(swords, [0]), at(counter, [1]), at(bolt, [4]), at(brainstorm, [5]), at(ponder, [7])];
+    const moves = arrangePart(cards, ring, { section: 'Blue' });
+    expect(moves.has('e4')).toBe(false);
+    expect(moves.has('e10')).toBe(false);
+    const after = cards.map((c) => moves.get(c.entry.id) ?? c.entry.binderSlots!);
+    expect(after.slice(0, 1).concat(after.slice(2, 3))).toEqual([[0], [4]]);
+    expect([after[1], after[3], after[4]].flat().sort()).toEqual([1, 2, 3]);
+    // Doing it again changes nothing.
+    const again = cards.map((c) => at(c, moves.get(c.entry.id) ?? c.entry.binderSlots!));
+    expect(arrangePart(again, ring, { section: 'Blue' }).size).toBe(0);
   });
 });

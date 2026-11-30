@@ -13,7 +13,7 @@ import { FINISH_LABEL, formatMoney, unitPrice } from '../../lib/format';
 import type { SearchItem } from '../../search/matcher';
 import { PrintingPicker } from '../import/CardSearch';
 
-/** Edit one stack in a bag: version (printing), foil, condition, language and quantity. */
+/** Edit one stack in a bag or binder: version (printing), foil, condition, language and quantity. */
 export function EntryEditDialog({ item, onClose }: { item: SearchItem; onClose: () => void }) {
   const { settings } = useCollection();
   const online = useOnline();
@@ -25,6 +25,7 @@ export function EntryEditDialog({ item, onClose }: { item: SearchItem; onClose: 
   const [quantity, setQuantity] = useState(item.entry.quantity);
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
+  const place = item.entry.locationType === 'binder' ? 'binder' : item.entry.locationType === 'inbox' ? 'Inbox' : 'bag';
 
   const changed =
     card?.id !== item.entry.scryfallId ||
@@ -56,7 +57,7 @@ export function EntryEditDialog({ item, onClose }: { item: SearchItem; onClose: 
             Cancel
           </button>
           <button className="btn btn-primary flex-1" disabled={busy || !changed} onClick={save}>
-            <Icon name="check" size={18} /> {quantity > 0 ? 'Save' : 'Remove from bag'}
+            <Icon name="check" size={18} /> {quantity > 0 ? 'Save' : `Remove from ${place === 'Inbox' ? 'the Inbox' : place}`}
           </button>
         </>
       }
@@ -78,6 +79,7 @@ export function EntryEditDialog({ item, onClose }: { item: SearchItem; onClose: 
             {picking ? 'Hide versions' : 'Change version'}
           </button>
           {!online && <p className="mt-1 text-xs text-warn">Changing the version needs a connection.</p>}
+          {place === 'binder' && <p className="mt-1 text-xs text-muted">The card stays in its pocket.</p>}
         </div>
       </div>
 
@@ -129,7 +131,7 @@ export function EntryEditDialog({ item, onClose }: { item: SearchItem; onClose: 
             <button className="icon-btn border border-line" aria-label="One more" onClick={() => setQuantity((q) => q + 1)}>
               <Icon name="plus" size={18} />
             </button>
-            {quantity === 0 && <span className="text-xs text-warn">Saving removes this card from the bag.</span>}
+            {quantity === 0 && <span className="text-xs text-warn">Saving removes this card from the {place === 'Inbox' ? 'Inbox' : place}.</span>}
           </div>
         </div>
       </div>

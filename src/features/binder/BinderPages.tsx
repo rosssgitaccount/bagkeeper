@@ -2,19 +2,20 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useCollection, useSessionState } from '../../db/hooks';
 import type { BinderDef, BinderPlan, Settings } from '../../db/types';
-import { fillBinderPockets, rearrangeBinder } from '../../db/repo';
+import { fillBinderPockets, rearrangeBinder, rearrangeBinderPart } from '../../db/repo';
 import { undoLast } from '../../db/write';
 import { CardImage } from '../../components/CardImage';
 import { FoilMark } from '../../components/FoilMark';
 import { Icon } from '../../components/Icon';
 import { Dialog } from '../../components/Dialog';
 import { Carousel } from '../../components/Carousel';
+import { EntryEditDialog } from '../bag/EntryEditDialog';
 import { useToast } from '../../components/Toast';
 import { formatMoney, unitPrice, usdPrice } from '../../lib/format';
 import { normalizeName } from '../../lib/text';
 import type { SearchItem } from '../../search/matcher';
 import { BINDER_SORTS, planBinder, planMatches, withSectionPages, type Pocket } from '../../storage/binderPages';
-import { capacityOf, fillPockets, pagesFromSlots, perPage } from '../../storage/binderSlots';
+import { arrangePart, capacityOf, fillPockets, pagesFromSlots, perPage, type ArrangeScope } from '../../storage/binderSlots';
 import { saveBinder } from '../../storage/binders';
 
 function useWide(): boolean {
@@ -59,7 +60,7 @@ interface Viewed {
 }
 
 /** One card in the binder viewer: where it sits, the picture, and the essentials. */
-function ViewerSlide({ v, binder, settings }: { v: Viewed; binder: BinderDef; settings: Settings }) {
+function ViewerSlide({ v, binder, settings, onEdit }: { v: Viewed; binder: BinderDef; settings: Settings; onEdit: () => void }) {
   const i = v.pocket.item;
   const price = unitPrice(i.card, i.entry.finish, settings);
   return (
@@ -87,11 +88,16 @@ function ViewerSlide({ v, binder, settings }: { v: Viewed; binder: BinderDef; se
           </span>
           {i.entry.condition !== 'NM' && <span className="rounded-md bg-raised px-2 py-1">{i.entry.condition}</span>}
         </div>
-        {i.card && (
-          <Link className="btn btn-sm mt-3" to={`/card/${i.card.id}`}>
-            Card details
-          </Link>
-        )}
+        <div className="mt-3 flex flex-wrap justify-center gap-2">
+          <button className="btn btn-sm" onClick={onEdit}>
+            <Icon name="flip" size={16} /> Edit / change version
+          </button>
+          {i.card && (
+            <Link className="btn btn-sm" to={`/card/${i.card.id}`}>
+              Card details
+            </Link>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -114,6 +120,15 @@ function Page({ number, pockets, sections, binder, settings, query, flaggedIds, 
           return <PocketView key={k} pocket={p} cols={binder.cols} matched={matched} dim={Boolean(query) && !matched} flagged={Boolean(p && flaggedIds.has(p.item.entry.id))} onOpen={() => onOpen(number, k)} />;
         })}
       </div>
+    </div>
+  );
+}
+
+function ArrangeOption({ checked, onSelect, title, children }: { checked: boolean; onSelect: () => void; title: string; children: React.ReactNode }) {
+  return (
+    <div role="radio" aria-checked={checked} tabIndex={0} className={`cursor-pointer rounded-lg border p-3 ${checked ? 'border-accent bg-accent/10' : 'border-line hover:bg-raised'}`} onClick={onSelect} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget && (e.preventDefault(), onSelect())}>
+      <div className="font-semibold">{title}</div>
+      <div className="text-xs text-muted">{children}</div>
     </div>
   );
 }
@@ -220,6 +235,9 @@ export function BinderPages({ binder, items, onEdit }: { binder: BinderDef; item
   const [find, setFind] = useState('');
   const [editingPlan, setEditingPlan] = useState(false);
   const [confirmArrange, setConfirmArrange] = useState(false);
+  // What Re-arrange covers: 'page:N', 'section' (arrangeSection) or 'all'.
+  const [arrangeChoice, setArrangeChoice] = useState('all');
+  const [arrangeSection, setArrangeSection] = useState('');
   const per = perPage(binder);
   const cap = capacityOf(binder);
 
@@ -236,6 +254,8 @@ export function BinderPages({ binder, items, onEdit }: { binder: BinderDef; item
   // Every filled pocket in binder order, for the card viewer's Previous / Next.
   const viewList = useMemo<Viewed[]>(() => pages.flatMap((p, pi) => p.pockets.map((pocket, index) => (pocket ? { pocket, page: pi + 1, index } : null)).filter((x): x is Viewed => x !== null)), [pages]);
   const [viewAt, setViewAt] = useState<number | null>(null);
+  // Editing a card from the viewer: the viewer closes for the dialog and opens again on the same pocket.
+  const [editing, setEditing] = useState<Viewed | null>(null);
   const openPocket = (page: number, index: number) => {
     const at = viewList.findIndex((v) => v.page === page && v.index === index);
     if (at >= 0) setViewAt(at);
@@ -291,6 +311,30 @@ export function BinderPages({ binder, items, onEdit }: { binder: BinderDef; item
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  const arrangeScope: ArrangeScope | null = arrangeChoice.startsWith('page:') ? { page: Number(arrangeChoice.slice(5)) } : arrangeChoice === 'section' ? { section: arrangeSection } : null;
+  const arrangeMoves = useMemo(() => {
+    if (!confirmArrange) return 0;
+    if (arrangeChoice.startsWith('page:')) return arrangePart(items, binder, { page: Number(arrangeChoice.slice(5)) }).size;
+    if (arrangeChoice === 'section') return arrangePart(items, binder, { section: arrangeSection }).size;
+    return -1;
+  }, [confirmArrange, arrangeChoice, arrangeSection, items, binder]);
+  const openArrange = () => {
+    const onScreen = shownPages.flatMap((n) => pages[n - 1]?.sections ?? []).filter(Boolean);
+    setArrangeChoice(`page:${shownPages[0] ?? 1}`);
+    setArrangeSection(onScreen[0] ?? sections[0]?.label ?? '');
+    setConfirmArrange(true);
+  };
+  const doArrange = async () => {
+    const changed = arrangeScope ? await rearrangeBinderPart(binder.id, arrangeScope) : await rearrangeBinder(binder.id);
+    setConfirmArrange(false);
+    const what = arrangeScope ? ('page' in arrangeScope ? `Page ${arrangeScope.page}` : arrangeScope.section) : binder.name;
+    toast.show({
+      message: changed ? `${what} laid out again` : `${what} was already in order`,
+      tone: 'success',
+      action: changed ? { label: 'Undo', onClick: async () => void (await undoLast()) } : undefined,
+    });
+  };
+
   const matches = useMemo(() => {
     if (!query) return [];
     const out: { name: string; page: number; pocket: number; row: number; col: number }[] = [];
@@ -327,8 +371,8 @@ export function BinderPages({ binder, items, onEdit }: { binder: BinderDef; item
             Pages per section
           </button>
         )}
-        <button className="btn btn-sm" disabled={!items.length} onClick={() => setConfirmArrange(true)}>
-          <Icon name="sort" size={16} /> Re-arrange
+        <button className="btn btn-sm" disabled={!items.length} onClick={openArrange}>
+          <Icon name="sort" size={16} /> Re-arrange…
         </button>
         <button className="btn btn-sm" onClick={onEdit}>
           <Icon name="settings" size={16} /> Setup
@@ -438,36 +482,86 @@ export function BinderPages({ binder, items, onEdit }: { binder: BinderDef; item
           title={binder.name}
           getKey={(v) => `${v.page}-${v.index}`}
           onClose={() => setViewAt(null)}
-          renderSlide={(v) => <ViewerSlide v={v} binder={binder} settings={settings} />}
+          renderSlide={(v) => (
+            <ViewerSlide
+              v={v}
+              binder={binder}
+              settings={settings}
+              onEdit={() => {
+                setEditing(v);
+                setViewAt(null);
+              }}
+            />
+          )}
+        />
+      )}
+      {editing && (
+        <EntryEditDialog
+          item={editing.pocket.item}
+          onClose={() => {
+            const at = viewList.findIndex((v) => v.page === editing.page && v.index === editing.index);
+            setEditing(null);
+            if (at >= 0) setViewAt(at);
+          }}
         />
       )}
 
       <Dialog
         open={confirmArrange}
         onClose={() => setConfirmArrange(false)}
-        title={`Re-arrange ${binder.name}?`}
+        title="Re-arrange"
         footer={
           <>
             <button className="btn" onClick={() => setConfirmArrange(false)}>
               Cancel
             </button>
-            <button
-              className="btn btn-primary"
-              onClick={async () => {
-                await rearrangeBinder(binder.id);
-                setConfirmArrange(false);
-                toast.show({ message: `${binder.name} laid out again`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
-              }}
-            >
+            <button className="btn btn-primary" disabled={arrangeMoves === 0} onClick={doArrange}>
               Re-arrange
             </button>
           </>
         }
       >
-        <p className="text-sm">
-          Every card is laid out again from the first pocket, {sortInfo.label.replace(' (recommended)', '').toLowerCase()}
-          {planned ? ', each section in its own pages' : ''}. Cards will change pockets, so you'd re-sort the physical binder to match. Normally you never need this: cards keep their pockets and new ones fill the gaps.
-        </p>
+        <div className="flex flex-col gap-2 text-sm" role="radiogroup" aria-label="What to re-arrange">
+          {shownPages.map((n) => (
+            <ArrangeOption key={n} checked={arrangeChoice === `page:${n}`} onSelect={() => setArrangeChoice(`page:${n}`)} title={`Just page ${n}`}>
+              Sorts the cards on this page; its empty pockets end up at the end of the page. Nothing else moves.
+            </ArrangeOption>
+          ))}
+          {sections.length > 0 && (
+            <ArrangeOption checked={arrangeChoice === 'section'} onSelect={() => setArrangeChoice('section')} title="Just one section">
+              <select
+                className="select mt-1 h-10 w-full"
+                aria-label="Section to re-arrange"
+                value={arrangeSection}
+                onClick={(e) => e.stopPropagation()}
+                onChange={(e) => {
+                  setArrangeSection(e.target.value);
+                  setArrangeChoice('section');
+                }}
+              >
+                {sections.map((sct) => (
+                  <option key={sct.label} value={sct.label}>
+                    {sct.label}
+                  </option>
+                ))}
+              </select>
+              <span className="mt-1 block">
+                Sorts that section's cards within {planned ? 'its pages' : 'the pages it is on'}, closing up its gaps. Other sections stay as they are.
+              </span>
+            </ArrangeOption>
+          )}
+          <ArrangeOption checked={arrangeChoice === 'all'} onSelect={() => setArrangeChoice('all')} title={`The whole binder`}>
+            Every card is laid out again from the first pocket, {sortInfo.label.replace(' (recommended)', '').toLowerCase()}
+            {planned ? ', each section in its own pages' : ''}. Most cards will change pockets.
+          </ArrangeOption>
+          <p className="text-xs text-muted">
+            {arrangeMoves > 0
+              ? `${arrangeMoves} card${arrangeMoves === 1 ? '' : 's'} will change pockets; move them in the real binder to match.`
+              : arrangeMoves === 0
+                ? 'Already in order: nothing would move.'
+                : 'Normally you never need this: cards keep their pockets and new ones fill the gaps.'}
+          </p>
+        </div>
       </Dialog>
     </div>
   );
