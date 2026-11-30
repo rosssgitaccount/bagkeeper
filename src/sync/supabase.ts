@@ -102,6 +102,16 @@ export async function signUpWithPassword(email: string, password: string): Promi
   return data.session ? 'signed-in' : 'confirm-email';
 }
 
+/** Sets or changes the password of the signed-in account (e.g. one created with an email link). */
+export async function setAccountPassword(password: string): Promise<void> {
+  const client = await getSupabase();
+  const { error } = await client.auth.updateUser({ password });
+  if (error) {
+    if (/different from the old password/i.test(error.message)) throw new Error('That is already your password.');
+    throw new Error(error.message);
+  }
+}
+
 export async function signOutSupabase(): Promise<void> {
   const client = await getSupabase();
   await client.auth.signOut();

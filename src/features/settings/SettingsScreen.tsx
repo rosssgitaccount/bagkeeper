@@ -14,7 +14,7 @@ import { ProgressBar, Spinner } from '../../components/FillBar';
 import { Dialog } from '../../components/Dialog';
 import { useToast } from '../../components/Toast';
 import { loadDemoData } from './demo';
-import { syncConfigured, sendMagicLink, signInWithPassword, signUpWithPassword, verifyEmailCode } from '../../sync/supabase';
+import { setAccountPassword, syncConfigured, sendMagicLink, signInWithPassword, signUpWithPassword, verifyEmailCode } from '../../sync/supabase';
 import { signOut, syncEngine } from '../../sync';
 import { useSyncState } from '../../components/SyncPill';
 import { formatDateTime, timeAgo } from '../../lib/format';
@@ -62,6 +62,7 @@ function SyncSection() {
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
+  const [password2, setPassword2] = useState('');
   const [method, setMethod] = useState<'password' | 'link'>('password');
   const [notice, setNotice] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
@@ -103,6 +104,39 @@ function SyncSection() {
             Sign out
           </button>
         </div>
+        <form
+          className="mt-2 flex flex-col gap-2 border-t border-line pt-3"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (password !== password2) {
+              setError("The two passwords don't match.");
+              return;
+            }
+            setBusy(true);
+            setError(null);
+            setNotice(null);
+            try {
+              await setAccountPassword(password);
+              setPassword('');
+              setPassword2('');
+              setNotice(`Password saved. On your other devices: Settings → Cloud sync → Email + password, sign in as ${s.email}.`);
+            } catch (err) {
+              setError((err as Error).message);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <div className="text-sm font-medium">Set a password</div>
+          <p className="text-xs text-muted">Signed in with an email link? Set a password here, then sign in on your phone with your email and this password (no link needed). You can also change it here.</p>
+          <input className="input" type="password" autoComplete="new-password" minLength={8} required placeholder="New password (8+ characters)" value={password} onChange={(e) => setPassword(e.target.value)} aria-label="New password" />
+          <input className="input" type="password" autoComplete="new-password" minLength={8} required placeholder="Type it again" value={password2} onChange={(e) => setPassword2(e.target.value)} aria-label="Repeat new password" />
+          <button className="btn self-start" disabled={busy || password.length < 8 || password2.length < 8}>
+            {busy ? <Spinner /> : null} Save password
+          </button>
+          {notice && <p className="text-sm text-ok">{notice}</p>}
+          {error && <p className="text-sm text-danger">{error}</p>}
+        </form>
       </Section>
     );
   }
