@@ -14,6 +14,7 @@ import { PrintingPicker } from '../import/CardSearch';
 import { matchPrinting, useVoiceCommands, type VoiceCommand } from './voice';
 import { valueFlag } from '../../storage/binder';
 import { scryfall } from '../../scryfall/client';
+import type { ScryfallCard } from '../../scryfall/types';
 import { cacheScryfallCards } from '../../scryfall/cache';
 
 /** True on wide screens (PC), where the checker uses two columns and always lists the versions. */
@@ -68,6 +69,8 @@ export function BagCheck({
   // Stacks split off during this session ("change this card") stay in the session.
   const [extraIds, setExtraIds] = useState<string[]>([]);
   const touchX = useRef<number | null>(null);
+  // Printings per card name, so codes said on their own don't refetch them every time.
+  const printsCache = useRef(new Map<string, ScryfallCard[]>());
 
   const allSlides: Slide[] = useMemo(() => {
     const out: Slide[] = [];
@@ -174,15 +177,19 @@ export function BagCheck({
   };
 
   // "version M19": find that printing of this card and switch to it.
-  const chooseSpokenVersion = async (spoken: string) => {
+  const chooseSpokenVersion = async (spoken: string, implicit = false) => {
     const current = item.card;
     if (!current) return;
     setBusy(true);
     try {
-      const prints = await scryfall.prints(current.name);
-      const match = matchPrinting(spoken, prints);
+      const cached = printsCache.current.get(current.name);
+      const prints = cached ?? (await scryfall.prints(current.name));
+      if (!cached) printsCache.current.set(current.name, prints);
+      const match = matchPrinting(spoken, prints, { strict: implicit, preferSet: current.set });
+      // A code said without "version" that matches nothing is just ignored (it may be other speech).
+      if (!match && implicit) return;
       if (!match) {
-        setPickerFilter(spoken.replace(/s+/g, ''));
+        setPickerFilter(spoken.replace(/\s+/g, ''));
         setPicking(true);
         toast.show({ message: `No version of ${current.name} matches “${spoken}”. Pick it below.`, tone: 'warn' });
         return;
@@ -237,7 +244,7 @@ export function BagCheck({
         break;
       case 'version':
         if (!online || !item.card) break;
-        if (cmd.spoken) void chooseSpokenVersion(cmd.spoken);
+        if (cmd.spoken) void chooseSpokenVersion(cmd.spoken, !!cmd.implicit);
         else setPicking(true);
         break;
     }
@@ -276,7 +283,7 @@ export function BagCheck({
             <>
               <span className={`mr-1 inline-block h-2 w-2 rounded-full align-middle ${voice.live ? 'animate-pulse bg-danger' : 'bg-muted'}`} aria-hidden="true" />
               {voice.live ? 'Say any button: ' : 'Microphone reconnecting… '}
-              <b>Next</b>, <b>Previous</b>/<b>back</b>, <b>Normal</b>, <b>Foil</b>, <b>Etched</b>, <b>NM</b>, <b>LP</b>, <b>MP</b>, <b>HP</b>, <b>DMG</b>, <b>Change this card</b>, <b>Change all</b>, <b>Change version</b> (or <b>version M19</b>), <b>Remove this card</b>, <b>Done</b>, <b>stop</b>.
+              <b>Next</b>, <b>Previous</b>/<b>back</b>, <b>Normal</b>, <b>Foil</b>, <b>Etched</b>, <b>NM</b>, <b>LP</b>, <b>MP</b>, <b>HP</b>, <b>DMG</b>, <b>Change this card</b>, <b>Change all</b>, <b>Change version</b>, <b>Remove this card</b>, <b>Done</b>, <b>stop</b>. Say a set code or number to switch version: <b>M19</b>, <b>146 of 280</b>.
               {voice.lastAction && Date.now() - voice.lastAction.at < 4000 && (
                 <span key={voice.lastAction.at} className="ml-1 rounded bg-accent px-1.5 py-0.5 font-semibold text-black">✓ {voice.lastAction.text}</span>
               )}

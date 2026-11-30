@@ -22,7 +22,8 @@ describe('voice commands', () => {
 
   it('ignores other words and common mishearings of next', () => {
     expect(types('um necks')).toEqual(['next']);
-    expect(types('this is a lightning bolt')).toEqual([]);
+    // Other words become an implicit version guess, which only acts if it exactly matches a printing.
+    expect(types('this is a lightning bolt')).toEqual(['version']);
   });
 
   it('skips words that were already acted on', () => {
@@ -125,5 +126,43 @@ describe('hidden next words', () => {
     expect(parseCommands(normalizeSpeech('yep')).commands).toEqual([{ type: 'next' }]);
     expect(parseCommands(normalizeSpeech('next yup next yup')).commands.map((c) => c.type)).toEqual(['next', 'next', 'next', 'next']);
     expect(parseCommands(normalizeSpeech('version m19 yup')).commands).toEqual([{ type: 'version', spoken: 'm19' }, { type: 'next' }]);
+  });
+});
+
+describe('codes and numbers said without "version"', () => {
+  const prints = [
+    { id: 'm10', set: 'm10', set_name: 'Magic 2010', collector_number: '146' },
+    { id: 'm19', set: 'm19', set_name: 'Core Set 2019', collector_number: '156' },
+    { id: 'mh2a', set: 'mh2', set_name: 'Modern Horizons 2', collector_number: '127' },
+    { id: 'mh2b', set: 'mh2', set_name: 'Modern Horizons 2', collector_number: '384' },
+    { id: 'sld', set: 'sld', set_name: 'Secret Lair Drop', collector_number: '146' },
+  ];
+
+  it('turns leftover words into an implicit version once the phrase is complete', () => {
+    expect(parseCommands(normalizeSpeech('M19')).commands).toEqual([{ type: 'version', spoken: 'm19', implicit: true }]);
+    expect(parseCommands(normalizeSpeech('M19'), 0, false).commands).toEqual([]);
+    expect(parseCommands(normalizeSpeech('m19 next')).commands).toEqual([{ type: 'version', spoken: 'm19', implicit: true }, { type: 'next' }]);
+    expect(parseCommands(normalizeSpeech('146 of 280'), 0, true).commands).toEqual([{ type: 'version', spoken: '146 of 280', implicit: true }]);
+    expect(parseCommands(normalizeSpeech('um next')).commands).toEqual([{ type: 'next' }]);
+  });
+
+  it('does not treat the count in "change all 4" as a collector number', () => {
+    expect(parseCommands(normalizeSpeech('change all 4')).commands).toEqual([{ type: 'scope', all: true }]);
+  });
+
+  it('matches collector numbers, preferring the current set', () => {
+    expect(matchPrinting('146', prints, { strict: true })?.id).toBe('m10');
+    expect(matchPrinting('146', prints, { strict: true, preferSet: 'sld' })?.id).toBe('sld');
+    expect(matchPrinting('384 of 400', prints, { strict: true })?.id).toBe('mh2b');
+    expect(matchPrinting('384 out of 400', prints, { strict: true })?.id).toBe('mh2b');
+    expect(matchPrinting('m19', prints, { strict: true })?.id).toBe('m19');
+    expect(matchPrinting('mh2 384', prints, { strict: true })?.id).toBe('mh2b');
+  });
+
+  it('ignores near misses and set names when said without "version"', () => {
+    expect(matchPrinting('999', prints, { strict: true })).toBeUndefined();
+    expect(matchPrinting('magic 2010', prints, { strict: true })).toBeUndefined();
+    expect(matchPrinting('lightning', prints, { strict: true })).toBeUndefined();
+    expect(matchPrinting('magic 2010', prints)?.id).toBe('m10');
   });
 });

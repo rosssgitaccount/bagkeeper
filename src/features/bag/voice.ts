@@ -8,7 +8,8 @@ export type VoiceCommand =
   | { type: 'finish'; finish: Finish }
   | { type: 'condition'; condition: Condition }
   | { type: 'scope'; all: boolean }
-  | { type: 'version'; spoken?: string }
+  /** implicit: a set code or number said on its own, without the word "version". */
+  | { type: 'version'; spoken?: string; implicit?: boolean }
   | { type: 'done' }
   | { type: 'remove' }
   | { type: 'stop' };
@@ -59,17 +60,10 @@ const PHRASES: [string, VoiceCommand][] = [
   ['nexts', { type: 'next' }],
   ['necks', { type: 'next' }],
   ['neck', { type: 'next' }],
-  ['good', { type: 'next' }],
-  ['yes', { type: 'next' }],
   // Hidden alternatives to "next" (not shown in the on-screen list): alternating "yup" and "next"
   // keeps each word distinct, so repeated commands are never merged.
   ['yup', { type: 'next' }],
   ['yep', { type: 'next' }],
-  ['yeah', { type: 'next' }],
-  ['yap', { type: 'next' }],
-  ['up', { type: 'next' }],
-  ['okay', { type: 'next' }],
-  ['ok', { type: 'next' }],
   ['skip', { type: 'next' }],
   ['back', { type: 'prev' }],
   ['nonfoil', { type: 'finish', finish: 'nonfoil' }],
@@ -98,10 +92,17 @@ const PHRASES: [string, VoiceCommand][] = [
 ];
 PHRASES.sort((a, b) => b[0].split(' ').length - a[0].split(' ').length);
 
-const MOVE_WORDS = new Set(['yup', 'yep', 'yeah', 'next', 'necks', 'neck', 'text', 'nest', 'back', 'previous', 'previews', 'preview', 'pervious', 'done', 'finished', 'stop', 'remove', 'delete']);
+const MOVE_WORDS = new Set(['yup', 'yep', 'next', 'necks', 'neck', 'text', 'nest', 'back', 'previous', 'previews', 'preview', 'pervious', 'done', 'finished', 'stop', 'remove', 'delete']);
 
-/** Pause after a command before starting a fresh listening session (see useVoiceCommands). */
-const RECYCLE_MS = 700;
+/** Everyday words that are never part of a set code or collector number. */
+const FILLER = new Set(['um', 'uh', 'er', 'hmm', 'the', 'a', 'an', 'and', 'so', 'it', 'its', 'is', 'this', 'that', 'card', 'go', 'to', 'in', 'oh', 'okay', 'ok', 'yeah', 'yes', 'no', 'like', 'just', 'well', 'i', 'um']);
+
+/** After this many commands in one unbroken phrase, start a fresh session at the next pause. */
+const LONG_RUN = 4;
+/** How long a pause must be before that fresh session starts. */
+const RECYCLE_IDLE_MS = 900;
+/** Two next/previous commands closer together than this are one command heard twice. */
+const MIN_MOVE_GAP_MS = 350;
 
 export function normalizeSpeech(text: string): string[] {
   return text
@@ -118,12 +119,21 @@ export function normalizeSpeech(text: string): string[] {
  */
 export function parseCommands(words: string[], from = 0, final = true): { commands: VoiceCommand[]; consumed: number } {
   const commands: VoiceCommand[] = [];
+  // Words that aren't commands: they may be a set code or collector number ("M19", "146 of 280").
+  let loose: string[] = [];
+  const flush = () => {
+    const code = loose.filter((w) => !FILLER.has(w));
+    if (code.length) commands.push({ type: 'version', spoken: code.join(' '), implicit: true });
+    loose = [];
+  };
   let i = from;
   while (i < words.length) {
     let matched = false;
     for (const [phrase, cmd] of PHRASES) {
       const parts = phrase.split(' ');
       if (parts.every((p, k) => words[i + k] === p)) {
+        // A command ends any code said before it ("m19 next").
+        flush();
         if (cmd.type === 'version') {
           // 'version' takes the rest of what was said as the set code; wait for the full phrase.
           if (!final) return { commands, consumed: i };
@@ -138,12 +148,19 @@ export function parseCommands(words: string[], from = 0, final = true): { comman
         }
         commands.push(cmd);
         i += parts.length;
+        // "change all 4": the number is the button's count, not a collector number.
+        if (cmd.type === 'scope' && cmd.all && i < words.length && /^(\d+|one|two|three|four|five|six|seven|eight|nine|ten)$/.test(words[i])) i++;
         matched = true;
         break;
       }
     }
-    if (!matched) i++;
+    if (!matched) {
+      loose.push(words[i]);
+      i++;
+    }
   }
+  // A code at the very end is only complete once the phrase is final.
+  if (final) flush();
   return { commands, consumed: i };
 }
 
@@ -205,6 +222,7 @@ export function useVoiceCommands(onCommand: (cmd: VoiceCommand) => void) {
   const running = useRef(false);
   const timer = useRef<number | undefined>(undefined);
   const recycle = useRef<number | undefined>(undefined);
+  const lastMove = useRef(0);
 
   const stop = () => {
     wanted.current = false;
@@ -245,8 +263,8 @@ export function useVoiceCommands(onCommand: (cmd: VoiceCommand) => void) {
     const fired = new Map<number, number>();
     r.onresult = (e) => {
       if (rec.current !== r) return;
-      let acted = false;
       let waitingForVersion = false;
+      let longRun = false;
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const res = e.results[i];
         const text = res[0].transcript.trim();
@@ -255,28 +273,36 @@ export function useVoiceCommands(onCommand: (cmd: VoiceCommand) => void) {
         const { commands } = parseCommands(normalizeSpeech(text), 0, res.isFinal);
         const { fresh, fired: count } = takeFresh(fired.get(i) ?? 0, commands, res.isFinal);
         fired.set(i, count);
+        if (!res.isFinal && count >= LONG_RUN) longRun = true;
         for (const c of fresh) {
           if (c.type === 'stop') {
             stop();
             return;
           }
-          setLastAction({ text: c.type === 'finish' ? c.finish : c.type === 'condition' ? c.condition : c.type, at: Date.now() });
+          // Nobody says two "next"s within a third of a second: a second one that fast is the
+          // recognizer revising its guess, not you.
+          if (c.type === 'next' || c.type === 'prev') {
+            const now = Date.now();
+            if (now - lastMove.current < MIN_MOVE_GAP_MS) continue;
+            lastMove.current = now;
+          }
+          // A code said on its own may be ignored (no matching printing), so don't flash it as done.
+          if (!(c.type === 'version' && c.implicit)) {
+            setLastAction({ text: c.type === 'finish' ? c.finish : c.type === 'condition' ? c.condition : c.type, at: Date.now() });
+          }
           handler.current(c);
-          acted = true;
         }
       }
-      // Recognizers often don't add a repeated word ("next next next") to their running text, so a
-      // third "next" can go unseen. Once a command was acted on and you've paused, start a fresh
-      // session so the next word arrives in clean text. Wait while a "version ..." is being said.
-      if (waitingForVersion) {
-        window.clearTimeout(recycle.current);
-        recycle.current = undefined;
-      } else if (acted || recycle.current !== undefined) {
-        window.clearTimeout(recycle.current);
+      // A long run of commands in one breath ("next yup next yup ...") can stop being added to the
+      // recognizer's running text. Only then, once you pause, start a fresh session. Restarting
+      // after every command made it miss words said during the restart.
+      window.clearTimeout(recycle.current);
+      recycle.current = undefined;
+      if (longRun && !waitingForVersion) {
         recycle.current = window.setTimeout(() => {
           recycle.current = undefined;
           if (wanted.current && rec.current === r) begin();
-        }, RECYCLE_MS);
+        }, RECYCLE_IDLE_MS);
       }
     };
     r.onerror = (e) => {
@@ -297,7 +323,7 @@ export function useVoiceCommands(onCommand: (cmd: VoiceCommand) => void) {
       // Start a fresh recognizer shortly after; restarting inside onend can fail silently.
       if (wanted.current) {
         window.clearTimeout(timer.current);
-        timer.current = window.setTimeout(begin, 200);
+        timer.current = window.setTimeout(begin, 30);
       }
     };
     rec.current = r;
@@ -378,16 +404,32 @@ export interface PrintingLike {
  * Finds the printing the user named: a set code, optionally followed by a collector number
  * ("m19", "xln 65"), or a set name ("core set 2019"). Only this card's printings are considered.
  */
-export function matchPrinting<T extends PrintingLike>(spoken: string, prints: T[]): T | undefined {
+export function matchPrinting<T extends PrintingLike>(
+  spoken: string,
+  prints: T[],
+  opts: { strict?: boolean; preferSet?: string } = {},
+): T | undefined {
   const code = spokenToCode(spoken);
   if (!code || !prints.length) return undefined;
   const cn = (p: T) => p.collector_number.toLowerCase().replace(/[^a-z0-9]/g, '');
+  // A collector number on its own, or as printed on the card: "146", "146 of 280", "146 out of 280".
+  const tokens = normalizeSpeech(spoken)
+    .filter((w) => !['out', 'of', 'slash', 'over', 'number', 'card'].includes(w))
+    .map((w) => NUMBER_WORDS[w] ?? w);
+  if (tokens.length && /^\d+[a-z]?$/.test(tokens[0]) && tokens.slice(1).every((t) => /^\d+$/.test(t))) {
+    const n = tokens[0].replace(/^0+/, '');
+    const hits = prints.filter((p) => cn(p).replace(/^0+/, '') === n);
+    if (hits.length) return hits.find((p) => p.set === opts.preferSet) ?? hits[0];
+    if (opts.strict) return undefined;
+  }
   // set code + collector number
   const exactNumber = prints.find((p) => code === `${p.set}${cn(p)}`);
   if (exactNumber) return exactNumber;
   // set code alone (first printing in that set), or the longest set code the words start with
   const bySet = prints.filter((p) => p.set === code);
   if (bySet.length) return bySet[0];
+  // Said without "version": only exact codes and numbers count, so stray words never switch printings.
+  if (opts.strict) return undefined;
   const prefixed = prints
     .filter((p) => code.startsWith(p.set))
     .sort((a, b) => b.set.length - a.set.length);
