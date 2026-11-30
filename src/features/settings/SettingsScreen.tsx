@@ -292,6 +292,14 @@ export default function SettingsScreen() {
           step={0.01}
           onSave={(n) => save({ binderThreshold: n })}
         />
+        <NumberSetting
+          label="Highlight prices of at least (USD, 0 = off)"
+          value={settings.sleeveThreshold}
+          min={0}
+          max={10000}
+          step={0.01}
+          onSave={(n) => save({ sleeveThreshold: n })}
+        />
         <p className="text-xs text-muted">
           Uses the TCGplayer market price from Scryfall, for the card's finish. Imports offer to send these cards straight to the{' '}
           <Link className="text-accent underline" to="/binder">

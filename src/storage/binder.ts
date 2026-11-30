@@ -81,3 +81,12 @@ export function describeBinderPull(picks: BinderPick[], threshold: number): stri
     .join(', ');
   return `Pull ${total} card${total === 1 ? '' : 's'} over ${money(threshold)} out of the stack for the binder first: ${list}`;
 }
+
+/** "binder" when over the binder amount, "sleeve" when at least the sleeve amount, otherwise none. */
+export function valueFlag(card: CachedCard | undefined, finish: Finish, settings: { binderThreshold: number; sleeveThreshold: number }): { kind: 'binder' | 'sleeve'; price: number } | null {
+  const price = usdPrice(card, finish);
+  if (price == null) return null;
+  if (settings.binderThreshold > 0 && price > settings.binderThreshold) return { kind: 'binder', price };
+  if (settings.sleeveThreshold > 0 && price >= settings.sleeveThreshold) return { kind: 'sleeve', price };
+  return null;
+}

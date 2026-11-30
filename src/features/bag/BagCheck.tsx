@@ -8,10 +8,11 @@ import { editCopies, markEntriesChecked, removeOneCopy } from '../../db/repo';
 import { undoLast } from '../../db/write';
 import { CONDITIONS, FINISHES, type Entry } from '../../db/types';
 import { KNOWN_LANGS } from '../../import/normalize';
-import { FINISH_LABEL, formatMoney, unitPrice } from '../../lib/format';
+import { FINISH_LABEL, formatMoney, unitPrice, usdPrice } from '../../lib/format';
 import type { SearchItem } from '../../search/matcher';
 import { PrintingPicker } from '../import/CardSearch';
 import { matchPrinting, useVoiceCommands, type VoiceCommand } from './voice';
+import { valueFlag } from '../../storage/binder';
 import { scryfall } from '../../scryfall/client';
 import { cacheScryfallCards } from '../../scryfall/cache';
 
@@ -145,6 +146,8 @@ export function BagCheck({
 
   if (!slide) return null;
   const { item } = slide;
+  const flag = valueFlag(item.card, slide.item.entry.finish, settings);
+  const price = usdPrice(item.card, slide.item.entry.finish);
   const e = item.entry;
   const stack = e.quantity;
 
@@ -302,6 +305,14 @@ export function BagCheck({
             {stack > 1 && (
               <span className="absolute right-2 top-2 rounded bg-warn px-1.5 py-0.5 text-sm font-bold text-black shadow">×{stack} in a row</span>
             )}
+            {price != null && (
+              <span
+                className={`absolute bottom-2 right-2 rounded px-2 py-1 font-bold shadow ${flag?.kind === 'binder' ? 'bg-danger text-base text-white' : flag?.kind === 'sleeve' ? 'bg-sky-500 text-base text-white' : 'bg-black/75 text-sm text-white'}`}
+                title="TCGplayer market price"
+              >
+                ${price.toFixed(2)}
+              </span>
+            )}
           </div>
 
           <div className="text-center">
@@ -310,6 +321,12 @@ export function BagCheck({
               {item.card?.set_name} · {item.card?.set.toUpperCase()} #{item.card?.collector_number} · {formatMoney(unitPrice(item.card, e.finish, settings), settings.currency)}
             </div>
           </div>
+          {flag?.kind === 'binder' && (
+            <div className="rounded-lg border-2 border-danger bg-danger/15 p-3 text-sm" role="note">
+              <div className="font-bold text-danger">💰 Worth ${flag.price.toFixed(2)}: this belongs in the Binder</div>
+              <div className="mt-1">It's over your ${settings.binderThreshold.toFixed(2)} binder amount. Pull it out and add it from the Binder page (To pull).</div>
+            </div>
+          )}
           {stack > 1 && (
             <div className="rounded-lg border-2 border-warn bg-warn/15 p-3 text-sm" role="note">
               {slide.copy === 1 ? (

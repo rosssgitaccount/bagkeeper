@@ -138,3 +138,16 @@ describe('binder location', () => {
     expect(planReturn(out, new Set(), 'inbox')[0]).toMatchObject({ destType: 'inbox' });
   });
 });
+
+describe('value flags', () => {
+  it('flags sleeve-worthy and binder cards', async () => {
+    const { valueFlag } = await import('./binder');
+    const s = { binderThreshold: 5, sleeveThreshold: 2 };
+    expect(valueFlag(card('a', 'A', '1.99'), 'nonfoil', s)).toBeNull();
+    expect(valueFlag(card('a', 'A', '2.00'), 'nonfoil', s)).toEqual({ kind: 'sleeve', price: 2 });
+    expect(valueFlag(card('a', 'A', '5.00'), 'nonfoil', s)).toEqual({ kind: 'sleeve', price: 5 });
+    expect(valueFlag(card('a', 'A', '5.01'), 'nonfoil', s)?.kind).toBe('binder');
+    expect(valueFlag(card('a', 'A', '3.00'), 'nonfoil', { binderThreshold: 5, sleeveThreshold: 0 })).toBeNull();
+    expect(valueFlag(card('a', 'A', null), 'nonfoil', s)).toBeNull();
+  });
+});

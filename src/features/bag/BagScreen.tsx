@@ -13,6 +13,7 @@ import { formatDate, formatMoney, unitPrice } from '../../lib/format';
 import { EntryEditDialog } from './EntryEditDialog';
 import { BagCheck } from './BagCheck';
 import { BagQuickAdd } from './BagQuickAdd';
+import { valueFlag } from '../../storage/binder';
 import { bagOrder, deleteBag, deleteEntries, isEntryChecked, mergeBags, moveBag, removeOneCopy, reverseBagOrder, setBagStatus, updateBag } from '../../db/repo';
 import { MoveDialog } from '../search/MoveDialog';
 import { Dialog } from '../../components/Dialog';
@@ -438,6 +439,14 @@ export default function BagScreen() {
                     <div className="flex min-w-0 items-center gap-1.5">
                       <span className="truncate text-sm font-medium">{i.name}</span>
                       <FoilMark finish={i.entry.finish} />
+                      {(() => {
+                        const vf = valueFlag(i.card, i.entry.finish, settings);
+                        return vf ? (
+                          <span className={`shrink-0 rounded px-1 py-px text-[11px] font-bold leading-tight text-white ${vf.kind === 'binder' ? 'bg-danger' : 'bg-sky-500'}`} title={vf.kind === 'binder' ? 'Over your binder amount' : 'TCGplayer market price'}>
+                            ${vf.price.toFixed(2)}
+                          </span>
+                        ) : null;
+                      })()}
                     </div>
                     <div className="truncate text-xs text-muted">
                       {i.card?.set.toUpperCase()} #{i.card?.collector_number}

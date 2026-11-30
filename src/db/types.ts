@@ -225,6 +225,8 @@ export interface Settings {
   maxBagsPerRow: number;
   /** Cards worth more than this (USD, TCGplayer market via Scryfall) belong in the binder. 0 = off. */
   binderThreshold: number;
+  /** Prices of at least this (USD) are highlighted when checking bags. 0 = off. */
+  sleeveThreshold: number;
   /**
    * How the physical stack relates to the scan list. 'reversed': each scanned card goes face-down on a
    * new pile, so the last card scanned ends up on top. 'scan': the first card scanned is on top.
@@ -292,6 +294,7 @@ export function defaultSettings(): Settings {
     cadMultiplier: 1.38,
     maxBagsPerRow: 0,
     binderThreshold: 5,
+    sleeveThreshold: 2,
     stackOrder: 'reversed',
     savedViews: [],
     columnMappings: {},
