@@ -308,7 +308,14 @@ export function BagCheck({
         <div className="mx-auto grid max-w-md gap-3 px-4 py-3 lg:max-w-7xl lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] lg:gap-8 lg:py-6">
           <div className="flex flex-col gap-3 lg:sticky lg:top-0 lg:self-start">
           <div
-            className="relative mx-auto w-full max-w-[min(100%,40dvh)] lg:max-w-none"
+            className={`relative mx-auto w-full max-w-[min(100%,40dvh)] rounded-[4.75%] lg:max-w-none ${
+              // A highlighted price frames the whole card, so it stands out at a glance.
+              flag?.kind === 'binder'
+                ? 'ring-[6px] ring-danger ring-offset-2 ring-offset-bg shadow-[0_0_28px_6px_rgba(239,68,68,0.55)]'
+                : flag?.kind === 'sleeve'
+                  ? 'ring-[6px] ring-sky-500 ring-offset-2 ring-offset-bg shadow-[0_0_28px_6px_rgba(14,165,233,0.55)]'
+                  : ''
+            }`}
             onTouchStart={(ev) => (touchX.current = ev.touches[0].clientX)}
             onTouchEnd={(ev) => {
               if (touchX.current == null) return;
