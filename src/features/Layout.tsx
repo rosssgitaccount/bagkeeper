@@ -31,6 +31,7 @@ const SIDEBAR: { to: string; label: string; icon: IconName }[] = [
   { to: '/pull', label: 'Pull lists', icon: 'pull' },
   { to: '/decks', label: 'Deck ideas', icon: 'layers' },
   { to: '/prices', label: 'Price changes', icon: 'trend' },
+  { to: '/share', label: 'Share', icon: 'copy' },
   { to: '/consolidate', label: 'Consolidate', icon: 'merge' },
   { to: '/stats', label: 'Stats', icon: 'chart' },
   { to: '/import/history', label: 'Import history', icon: 'history' },
@@ -39,7 +40,7 @@ const SIDEBAR: { to: string; label: string; icon: IconName }[] = [
 
 function isActive(pathname: string, to: string, sidebar = false): boolean {
   if (to === '/') return pathname === '/';
-  if (to === '/more') return ['/more', '/stats', '/pull', '/settings', '/add', '/consolidate', '/history', '/labels', '/decks', '/prices'].some((p) => pathname.startsWith(p));
+  if (to === '/more') return ['/more', '/stats', '/pull', '/settings', '/add', '/consolidate', '/history', '/labels', '/decks', '/prices', '/share'].some((p) => pathname.startsWith(p));
   if (to === '/storage') return pathname.startsWith('/storage') || (pathname.startsWith('/bag') && !pathname.startsWith('/bag/binder')) || (!sidebar && (pathname.startsWith('/binder') || pathname.startsWith('/my-decks') || pathname.startsWith('/tasks')));
   if (to === '/import') return pathname === '/import';
   return pathname.startsWith(to);

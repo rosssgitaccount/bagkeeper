@@ -485,7 +485,8 @@ export async function moveEntries(moves: { entryId: string; quantity?: number }[
 
 // ---------------------------------------------------------------- binder pockets
 
-async function binderItems(binderId: string): Promise<SearchItem[]> {
+/** The cards in a binder, with their card data (for layouts and share links). */
+export async function binderItems(binderId: string): Promise<SearchItem[]> {
   const entries = await db.entries.where('[locationType+locationId]').equals(['binder', binderId]).toArray();
   const cards = await db.cardCache.bulkGet(entries.map((e) => e.scryfallId));
   return entries.map((entry, i) => ({ entry, card: cards[i], name: cards[i]?.name ?? '', nameNorm: '', groupKey: '', locationLabel: '', locSort: 0 }));

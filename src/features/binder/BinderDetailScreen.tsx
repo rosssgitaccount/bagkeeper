@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Icon } from '../../components/Icon';
 import { useCollection } from '../../db/hooks';
 import { EmptyState, PageHeader } from '../../components/EmptyState';
 import { StorageTabs } from '../../components/StorageTabs';
@@ -30,6 +31,9 @@ export default function BinderDetailScreen() {
     <div>
       <PageHeader title={binder.name} back={() => navigate('/binder')}>
         <span className="text-sm tabular-nums text-muted">{formatMoney(value, settings.currency)}</span>
+        <Link className="btn btn-sm" to={`/share?binder=${encodeURIComponent(binder.id)}`}>
+          <Icon name="copy" size={16} /> Share
+        </Link>
       </PageHeader>
       <StorageTabs />
       <BinderPages binder={binder} items={items} onEdit={() => setEditing(true)} />

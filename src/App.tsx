@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { CollectionProvider, useCollection } from './db/hooks';
 import { getMeta } from './db/db';
@@ -31,6 +31,8 @@ const DecksScreen = lazy(() => import('./features/decks/DecksScreen'));
 const DeckScreen = lazy(() => import('./features/decks/DeckScreen'));
 const PricesScreen = lazy(() => import('./features/prices/PricesScreen'));
 const TasksScreen = lazy(() => import('./features/tasks/TasksScreen'));
+const ShareScreen = lazy(() => import('./features/share/ShareScreen'));
+const SharedView = lazy(() => import('./features/share/SharedView'));
 const MyDecksScreen = lazy(() => import('./features/mydecks/MyDecksScreen'));
 const DeckDetailScreen = lazy(() => import('./features/mydecks/DeckDetailScreen'));
 
@@ -44,8 +46,18 @@ function Loading() {
 
 function Shell() {
   const { loaded, boxes } = useCollection();
+  const location = useLocation();
   // undefined while loading
   const onboarded = useLiveQuery(() => getMeta<boolean>('onboarded', false), []);
+  // Share links open on their own, for friends without the app set up.
+  if (location.pathname.startsWith('/s/'))
+    return (
+      <Suspense fallback={<Loading />}>
+        <Routes>
+          <Route path="/s/:token" element={<SharedView />} />
+        </Routes>
+      </Suspense>
+    );
   if (!loaded || onboarded === undefined) return <Loading />;
   if (!onboarded && boxes.length === 0) return <Onboarding />;
   return (
@@ -74,6 +86,7 @@ function Shell() {
           <Route path="/binder/:id" element={<BinderDetailScreen />} />
           <Route path="/prices" element={<PricesScreen />} />
           <Route path="/tasks" element={<TasksScreen />} />
+          <Route path="/share" element={<ShareScreen />} />
           <Route path="/my-decks" element={<MyDecksScreen />} />
           <Route path="/my-decks/:id" element={<DeckDetailScreen />} />
           <Route path="/decks" element={<DecksScreen />} />

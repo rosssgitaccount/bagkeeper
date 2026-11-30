@@ -262,6 +262,18 @@ For a manual deploy anywhere: `npm run build` and upload the `dist/` folder. If 
 
 ---
 
+## Share links
+
+**More → Share** (or **Share** on a binder's page) makes a link a friend can open without signing in or having the app set up.
+
+- Share **your whole collection** or **one binder**, with a title and an optional note. Choose whether to show prices and (for the collection) cards that are in your decks.
+- The friend sees a read-only copy: a binder page by page, pockets and empty pockets as in yours, or the collection as a searchable picture grid with color filters and sorting by name, price or set. Card pictures link to Scryfall.
+- Only card names, printings, quantities, finishes, languages and prices are shared: nothing about bags, boxes, tags, notes or your account.
+- A link shows the cards as they were when you made it. **Update** replaces the copy with your cards as they are now (same link); the delete button stops the link working.
+- Links are long random tokens. Nobody can list or browse shares; a share opens only with its exact link.
+
+**One-time setup:** share links need the `shares` table in your Supabase project. The Share page shows the steps the first time: **Copy the SQL** (it's `supabase/migrations/002_shares.sql`), open your project's SQL editor, paste, Run. You must be signed in to Cloud sync to make links.
+
 ## Set up sync (optional)
 
 Sync keeps your phone and computer showing the same collection. The app stays local-first: everything works offline and signed out, and changes are pushed/pulled when you're online.
