@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useCollection, useSessionState } from '../../db/hooks';
 import { moveEntries } from '../../db/repo';
 import { undoLast } from '../../db/write';
@@ -59,6 +59,12 @@ export default function BinderScreen() {
   const toast = useToast();
   const threshold = settings.binderThreshold;
   const [tab, setTab] = useSessionState<Tab>('binder.tab', 'pull');
+  const [params] = useSearchParams();
+  const wanted = params.get('tab');
+  useEffect(() => {
+    if (wanted === 'pull' || wanted === 'binder') setTab(wanted);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wanted]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
 

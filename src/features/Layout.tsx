@@ -8,6 +8,9 @@ import { ensureCards } from '../scryfall/cache';
 import { onBagsBecameLow } from '../db/repo';
 import { useToast } from '../components/Toast';
 import { FirstSyncDialog } from './settings/FirstSyncDialog';
+import { getMeta } from '../db/db';
+import { DAILY_PRICE_AGE_MS } from '../scryfall/cache';
+import { PRICES_UPDATED_KEY, describeUpdate, runPriceUpdate } from '../prices/update';
 
 const TABS: { to: string; label: string; icon: IconName }[] = [
   { to: '/', label: 'Search', icon: 'search' },
@@ -25,6 +28,7 @@ const SIDEBAR: { to: string; label: string; icon: IconName }[] = [
   { to: '/storage', label: 'Storage', icon: 'box' },
   { to: '/pull', label: 'Pull lists', icon: 'pull' },
   { to: '/decks', label: 'Deck ideas', icon: 'deck' },
+  { to: '/prices', label: 'Price changes', icon: 'trend' },
   { to: '/consolidate', label: 'Consolidate', icon: 'merge' },
   { to: '/stats', label: 'Stats', icon: 'chart' },
   { to: '/import/history', label: 'Import history', icon: 'history' },
@@ -33,7 +37,7 @@ const SIDEBAR: { to: string; label: string; icon: IconName }[] = [
 
 function isActive(pathname: string, to: string): boolean {
   if (to === '/') return pathname === '/';
-  if (to === '/more') return ['/more', '/stats', '/pull', '/settings', '/add', '/consolidate', '/history', '/labels', '/decks'].some((p) => pathname.startsWith(p));
+  if (to === '/more') return ['/more', '/stats', '/pull', '/settings', '/add', '/consolidate', '/history', '/labels', '/decks', '/prices'].some((p) => pathname.startsWith(p));
   if (to === '/storage') return pathname.startsWith('/storage') || pathname.startsWith('/bag');
   if (to === '/import') return pathname === '/import';
   return pathname.startsWith(to);
@@ -62,6 +66,44 @@ function CardFetcher() {
   return (
     <div className="no-print border-b border-line bg-surface px-4 py-2">
       <ProgressBar value={progress.done} max={progress.total} label="Fetching card data from Scryfall" />
+    </div>
+  );
+}
+
+/** Once a day (app open, online): updates the prices of owned cards and says what to move in or out of the Binder. */
+function PriceUpdater() {
+  const { loaded, entries, missingCardIds, settings } = useCollection();
+  const online = useOnline();
+  const toast = useToast();
+  const navigate = useNavigate();
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const ready = loaded && online && settings.autoUpdatePrices && entries.length > 0 && missingCardIds.length === 0;
+  useEffect(() => {
+    if (!ready) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const last = await getMeta<number>(PRICES_UPDATED_KEY, 0);
+      if (cancelled || Date.now() - last < DAILY_PRICE_AGE_MS) return;
+      try {
+        const result = await runPriceUpdate((done, total) => !cancelled && total > 0 && setProgress(done < total ? { done, total } : null));
+        for (const t of describeUpdate(result, settings.binderThreshold).slice(0, 2))
+          toast.show({ message: t.message, tone: t.tone, duration: 12000, action: { label: t.label, onClick: () => navigate(t.to) } });
+      } catch {
+        /* offline or Scryfall busy: try again next time the app opens */
+      } finally {
+        if (!cancelled) setProgress(null);
+      }
+    }, 4000);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
+  if (!progress) return null;
+  return (
+    <div className="no-print border-b border-line bg-surface px-4 py-2">
+      <ProgressBar value={progress.done} max={progress.total} label="Updating prices" />
     </div>
   );
 }
@@ -132,6 +174,7 @@ export function Layout({ children }: { children: ReactNode }) {
         </div>
       )}
       <CardFetcher />
+      <PriceUpdater />
       <LowBagToasts />
       <FirstSyncDialog />
 

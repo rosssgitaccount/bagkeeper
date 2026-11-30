@@ -91,6 +91,12 @@ export interface ImageUris {
   art_crop?: string;
 }
 
+/** Prices as they were at one moment (kept on this device each time prices are updated). */
+export interface PricePoint {
+  at: number;
+  prices: CachedCard['prices'];
+}
+
 export interface CachedCard {
   id: string;
   oracle_id?: string;
@@ -114,6 +120,8 @@ export interface CachedCard {
   finishes?: string[];
   released_at?: string;
   fetchedAt: number;
+  /** Earlier prices, oldest first (the current ones are `prices` at `fetchedAt`). */
+  priceHistory?: PricePoint[];
 }
 
 export type ImportSource = 'manabox' | 'delver' | 'moxfield' | 'text' | 'generic' | 'quickadd' | 'demo';
@@ -229,6 +237,8 @@ export interface Settings {
   binderThreshold: number;
   /** Prices of at least this (USD) are highlighted when checking bags. 0 = off. */
   sleeveThreshold: number;
+  /** Update the prices of cards you own once a day (when the app is open and online). */
+  autoUpdatePrices: boolean;
   /**
    * How the physical stack relates to the scan list. 'reversed': each scanned card goes face-down on a
    * new pile, so the last card scanned ends up on top. 'scan': the first card scanned is on top.
@@ -297,6 +307,7 @@ export function defaultSettings(): Settings {
     maxBagsPerRow: 0,
     binderThreshold: 5,
     sleeveThreshold: 2,
+    autoUpdatePrices: true,
     stackOrder: 'reversed',
     savedViews: [],
     columnMappings: {},

@@ -389,6 +389,13 @@ export default function SettingsScreen() {
           </select>
         </label>
         <NumberSetting label="USD → CAD multiplier (estimate)" value={settings.cadMultiplier} min={0.1} max={10} step={0.01} onSave={(n) => save({ cadMultiplier: n })} />
+        <label className="flex min-h-[44px] items-center gap-3 text-sm">
+          <input type="checkbox" className="h-5 w-5 accent-[rgb(var(--accent))]" checked={settings.autoUpdatePrices} onChange={(e) => save({ autoUpdatePrices: e.target.checked })} />
+          <span>
+            Update prices daily
+            <span className="block text-xs text-muted">Once a day while the app is open: keeps price history (More → Price changes) and tells you when a card should go into or come out of the Binder.</span>
+          </span>
+        </label>
         <div>
           <button
             className="btn"

@@ -6,6 +6,7 @@ A local-first, phone-friendly organizer for Magic: The Gathering collections sto
 - **Find any card instantly**: `Lightning Bolt → B1-R2-07 ×3 · B2-R1-03 ×1 (foil)`, with Scryfall-style query syntax.
 - **Browse** by color, type, rarity, set, finish, tags and price, in a grid or a full-screen **flip-through**.
 - **Pull decks**: paste a decklist, get a pick list grouped by bag in walking order, a missing list, and a one-tap **Return deck**.
+- **Price changes**: prices update once a day and are kept as history, so you can see what went up or down, and you're told when a card should go into or come out of the Binder.
 - **Deck ideas**: popular decks from MTGGoldfish and EDHREC, ranked by how many of their cards you already own, with where each card is and a one-tap pull list.
 - **Binder for valuable cards**: anything over $5 (TCGplayer market price, adjustable) is flagged on import and pulled out of the stack before bagging; the Binder page lists any still in bags, by bag.
 - **Keep physical and digital in sync**: QR bag labels, capacity and fill tracking, low-bag flags, a consolidation planner, and easy moves.
@@ -152,6 +153,15 @@ Sort by relevance, name, price, mana value, color, set, date added or location (
 3. The pick list is grouped **by bag in walking order** (box → row → position), so you walk your boxes once. Check items as you pull them (or **Pull bag** / **Pull all**); they move to `Out: {deck}` and remember their original bag. Every pull can be undone.
 4. **Missing** cards (not owned or not enough copies) are listed separately; **Copy missing list** gives plain `qty name` lines for a proxy tool or store.
 5. When you're done with the deck, **Return deck** → *Return to original bags* (or *to Inbox*).
+
+## Price changes
+
+While the app is open and online, Bagkeeper updates the prices of every card you own **once a day** (TCGplayer market prices via Scryfall, which updates them daily) and keeps the earlier prices on the device as history (up to 120 updates per card). Turn it off with **Settings → Prices → Update prices daily**.
+
+- **More → Price changes** compares today's prices with the **last update**, **7 days**, **30 days** or **all time** (the oldest saved price). It shows how much the collection went up, down and net, and lists every printing that went **Up** or **Down**, with old → new price, % change, how many copies you have and which bags they're in. Sort by change per card, % change, or change × copies; hide small moves with the minimum change.
+- **Binder advice** at the top: cards now worth more than the binder amount that are still in bags (**Put in the Binder**), and Binder cards that have dropped to the binder amount or less (**Take out of the Binder**). Rows are tagged **Binder it** / **Can leave the Binder** too.
+- After each daily update you get a message when a card **crosses** the binder amount (either way), and when cards went up by $1 or more, with a button to the right list.
+- The history starts with the prices saved when your cards were added, so the first update already shows changes. **Update now** fetches prices that are more than 20 hours old.
 
 ## Deck ideas
 

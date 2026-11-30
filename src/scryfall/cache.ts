@@ -1,10 +1,29 @@
 import { db, getMeta, setMeta } from '../db/db';
-import type { CachedCard } from '../db/types';
+import type { CachedCard, PricePoint } from '../db/types';
 import { normalizeName } from '../lib/text';
 import { chunk, scryfall, type ScryfallClient } from './client';
 import type { ScryfallCard, ScryfallSet } from './types';
 
 export const PRICE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+/** Scryfall updates prices once a day; anything older than this is refreshed by the daily update. */
+export const DAILY_PRICE_AGE_MS = 20 * 60 * 60 * 1000;
+/** Prices fetched closer together than this replace each other instead of adding a history point. */
+const HISTORY_GAP_MS = 12 * 60 * 60 * 1000;
+const HISTORY_MAX = 120;
+
+function hasPrice(p: CachedCard['prices'] | undefined): boolean {
+  return Boolean(p && Object.values(p).some((v) => v != null && v !== ''));
+}
+
+/** Keeps the old prices as a history point when fresh ones arrive (at most one point per 12 hours). */
+export function mergePriceHistory(existing: CachedCard | undefined, fresh: CachedCard): CachedCard {
+  if (!existing) return fresh;
+  let history: PricePoint[] = existing.priceHistory ?? [];
+  if (fresh.fetchedAt - existing.fetchedAt >= HISTORY_GAP_MS && hasPrice(existing.prices)) {
+    history = [...history, { at: existing.fetchedAt, prices: existing.prices }].slice(-HISTORY_MAX);
+  }
+  return history.length ? { ...fresh, priceHistory: history } : fresh;
+}
 
 /** Reduces a Scryfall card object to what Bagkeeper stores in its cache. */
 export function toCachedCard(c: ScryfallCard, now = Date.now()): CachedCard {
@@ -57,8 +76,11 @@ function sortColors(c: string[]): string[] {
 
 export async function cacheScryfallCards(cards: ScryfallCard[]): Promise<CachedCard[]> {
   const now = Date.now();
-  const cached = cards.map((c) => toCachedCard(c, now));
-  if (cached.length) await db.cardCache.bulkPut(cached);
+  const fresh = cards.map((c) => toCachedCard(c, now));
+  if (!fresh.length) return fresh;
+  const existing = await db.cardCache.bulkGet(fresh.map((c) => c.id));
+  const cached = fresh.map((c, i) => mergePriceHistory(existing[i], c));
+  await db.cardCache.bulkPut(cached);
   return cached;
 }
 
@@ -91,6 +113,28 @@ export async function refreshStalePrices(
     await cacheScryfallCards(res.data);
     refreshed += batch.length;
     onProgress(refreshed, stale.length);
+  }
+  return stale.length;
+}
+
+/** Re-fetches the given cards when their prices are older than maxAge (default: the daily update). */
+export async function updatePrices(
+  ids: string[],
+  onProgress?: (done: number, total: number) => void,
+  client: ScryfallClient = scryfall,
+  maxAgeMs = DAILY_PRICE_AGE_MS,
+): Promise<number> {
+  const unique = [...new Set(ids)];
+  const cutoff = Date.now() - maxAgeMs;
+  const cards = await db.cardCache.bulkGet(unique);
+  const stale = unique.filter((_, i) => cards[i] && cards[i]!.fetchedAt < cutoff);
+  onProgress?.(0, stale.length);
+  let done = 0;
+  for (const batch of chunk(stale, 75)) {
+    const res = await client.collection(batch.map((id) => ({ id })));
+    await cacheScryfallCards(res.data);
+    done += batch.length;
+    onProgress?.(done, stale.length);
   }
   return stale.length;
 }

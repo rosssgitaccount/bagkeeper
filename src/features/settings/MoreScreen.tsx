@@ -3,6 +3,7 @@ import { Icon, type IconName } from '../../components/Icon';
 import { PageHeader } from '../../components/EmptyState';
 
 const LINKS: { to: string; label: string; icon: IconName; hint: string }[] = [
+  { to: '/prices', label: 'Price changes', icon: 'trend', hint: 'What went up or down, and what to move in or out of the Binder' },
   { to: '/decks', label: 'Deck ideas', icon: 'deck', hint: 'Popular decks (MTGGoldfish, EDHREC) by how much you own' },
   { to: '/pull', label: 'Pull lists', icon: 'pull', hint: 'Paste a decklist, get a pick list by bag' },
   { to: '/binder', label: 'Binder', icon: 'layers', hint: 'Valuable cards kept out of the bags' },
