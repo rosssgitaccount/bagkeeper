@@ -1105,7 +1105,7 @@ export async function removeFromDeck(entryId: string, quantity: number, dest: 'o
   );
 }
 
-export async function updateDeck(id: string, patch: Partial<Pick<PullList, 'name' | 'format' | 'notes' | 'kind' | 'missing'>>): Promise<void> {
+export async function updateDeck(id: string, patch: Partial<Pick<PullList, 'name' | 'format' | 'notes' | 'kind' | 'missing' | 'commander'>>): Promise<void> {
   const deck = await db.pullLists.get(id);
   if (!deck) return;
   await write((w) => w.put('pullLists', { ...deck, ...patch }), { label: patch.kind === 'deck' ? `Keep ${deck.name} as a deck` : `Edit deck ${deck.name}`, kind: 'pull' });

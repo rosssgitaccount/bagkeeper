@@ -191,6 +191,8 @@ export interface PullList {
   name: string;
   /** Decks only: format, e.g. Commander. */
   format?: string;
+  /** Decks only: the commander(s) chosen for EDHREC suggestions (else the decklist's Commander section). */
+  commander?: string[];
   notes?: string;
   createdAt: number;
   updatedAt: number;

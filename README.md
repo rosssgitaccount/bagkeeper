@@ -177,6 +177,7 @@ Tasks are saved on the card itself, so they sync to your other devices. Cards mo
 - The **−** button on a card takes copies out: back to the bag they came from, to the Inbox, or out of the collection (sold or traded).
 - **Take apart** returns every card to its bag (the rest to the Inbox); an empty deck can be deleted. **Copy list** gives the decklist with set and number.
 - A pull list you have pulled can become a deck with **Keep as deck**.
+- **Suggested upgrades** (Commander decks): cards you already own, in your bags, binders or Inbox, that EDHREC recommends for the deck's commander and that aren't in the deck yet. They're ranked by how many of that commander's decks play them plus how specific they are to it (synergy), with where each copy is and its price. **Take now** moves a copy into the deck; **Add as task** saves the move for later (Storage → Tasks). The commander comes from the decklist's `Commander` section; pick another legendary creature from the deck with the Commander menu.
 
 ## Price changes
 

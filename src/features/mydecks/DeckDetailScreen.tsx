@@ -15,7 +15,8 @@ import { useToast } from '../../components/Toast';
 import { undoLast } from '../../db/write';
 import { copyText } from '../../lib/clipboard';
 import { formatMoney, unitPrice } from '../../lib/format';
-import { normalizeName } from '../../lib/text';
+import { frontFace, nameKey, normalizeName } from '../../lib/text';
+import { SuggestedUpgrades } from './SuggestedUpgrades';
 import { resolveDecklist } from '../../decks/resolve';
 import { priceChanges } from '../../prices/changes';
 import type { SearchItem } from '../../search/matcher';
@@ -149,20 +150,26 @@ export default function DeckDetailScreen() {
   const [format, setFormat] = useState('');
 
   const items = useMemo(() => index.items.filter((i) => i.entry.locationType === 'out' && i.entry.locationId === id), [index, id]);
-  const groups = useMemo(() => {
-    const commanders = new Set(
+  // Commander(s): chosen on the deck, else the decklist's Commander section.
+  const commanderNames = useMemo(() => {
+    if (deck?.commander?.length) return deck.commander;
+    const listed = new Set(
       (deck?.decklist ?? '')
         .split(/\n\s*\n/)
         .filter((block) => /^\s*commanders?\s*$/im.test(block.split('\n')[0] ?? ''))
-        .flatMap((block) => block.split('\n').slice(1).map((l) => normalizeName(l.replace(/^\s*\d+x?\s+/, '').replace(/\s*\(.*$/, '')))),
+        .flatMap((block) => block.split('\n').slice(1).map((l) => nameKey(l.replace(/^\s*\d+x?\s+/, '').replace(/\s*\(.*$/, '')))),
     );
+    return [...new Set(items.filter((i) => listed.has(nameKey(i.name))).map((i) => frontFace(i.name)))];
+  }, [deck?.commander, deck?.decklist, items]);
+  const groups = useMemo(() => {
+    const commanders = new Set(commanderNames.map(nameKey));
     const map = new Map<string, SearchItem[]>();
     for (const i of items) {
-      const t = commanders.has(normalizeName(i.name)) ? 'Commander' : mainType(i);
+      const t = commanders.has(nameKey(i.name)) ? 'Commander' : mainType(i);
       map.set(t, [...(map.get(t) ?? []), i]);
     }
     return TYPE_ORDER.filter((t) => map.has(t)).map((t) => ({ type: t, items: map.get(t)!.sort((a, b) => a.name.localeCompare(b.name)) }));
-  }, [items, deck?.decklist]);
+  }, [items, commanderNames]);
 
   if (!deck) {
     return (
@@ -252,6 +259,8 @@ export default function DeckDetailScreen() {
           </div>
         )}
       </div>
+
+      <SuggestedUpgrades deck={deck} deckItems={items} defaultCommanders={commanderNames} />
 
       {deck.missing.length > 0 && (
         <div className="card mb-3 border-warn/50 p-3 text-sm">
