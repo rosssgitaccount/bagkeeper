@@ -36,6 +36,8 @@ export interface Bag {
   /** Per-bag capacity override. Undefined means use the global default. */
   capacity?: number;
   status: BagStatus;
+  /** Marked full by hand: stays full when cards leave it (imports skip it) until marked open. */
+  keepFull?: boolean;
   /** Set when a bag was emptied (e.g. by consolidation) and kept as reusable. */
   reusable?: boolean;
   /** When every card in the bag was last checked one by one (ms epoch). */

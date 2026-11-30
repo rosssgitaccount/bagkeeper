@@ -29,6 +29,7 @@ import {
   planMoves,
   confirmMoves,
   cancelMoves,
+  moveBagOverflow,
 } from './repo';
 import { exportBackup, importBackup, parseBackup, clearLocalDatabase, exportManaBoxCsv, exportMoxfieldCsv } from './backup';
 import type { CachedCard, Entry } from './types';
@@ -555,5 +556,28 @@ describe('binder pockets', () => {
 
     await moveEntries([{ entryId: byCard('d') }], 'binder', 'binder');
     expect(await pockets()).toEqual({ a: [0], c: [2], d: [1] });
+  });
+});
+
+describe('too-full bags', () => {
+  it('moves the back cards into the next bag, keeps the bag full, and a bag marked full by hand stays full', async () => {
+    await db.cardCache.bulkPut([card('a', 'Alpha'), card('b', 'Bravo')]);
+    const box = await createBox({ type: 'monster3200' });
+    const full = await createBag({ boxId: box.id, row: 1 });
+    const next = await createBag({ boxId: box.id, row: 1 });
+    await write(async (w) => {
+      await addToLocation(w, { scryfallId: 'a', finish: 'nonfoil', condition: 'NM', language: 'en' }, 3, 'bag', full.id);
+      await addToLocation(w, { scryfallId: 'b', finish: 'nonfoil', condition: 'NM', language: 'en' }, 4, 'bag', full.id);
+    });
+    const steps = await moveBagOverflow(full.id, 5, 'next', { keepFull: true, setCapacity: true });
+    expect(steps).toEqual([{ destType: 'bag', destId: next.id, fromPos: 6, toPos: 7 }]);
+    expect((await entriesAt('bag', full.id)).reduce((s, e) => s + e.quantity, 0)).toBe(5);
+    expect((await entriesAt('bag', next.id)).map((e) => [e.scryfallId, e.quantity])).toEqual([['b', 2]]);
+    expect(await db.bags.get(full.id)).toMatchObject({ status: 'full', keepFull: true, capacity: 5 });
+
+    // Taking a card out doesn't reopen a bag marked full by hand.
+    const [alpha] = (await entriesAt('bag', full.id)).filter((e) => e.scryfallId === 'a');
+    await moveEntries([{ entryId: alpha.id, quantity: 1 }], 'inbox', 'inbox');
+    expect((await db.bags.get(full.id))!.status).toBe('full');
   });
 });

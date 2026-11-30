@@ -21,7 +21,8 @@ import { uuid } from '../lib/ids';
 import { formatLabel } from '../lib/labels';
 import { nextFreePosition, splitRowsByChunks } from '../import/allocator';
 import type { AllocationPlan } from '../storage/model';
-import { describeChunk, rowLimit } from '../storage/model';
+import { compareSlots, describeChunk, freeSpace, rowLimit } from '../storage/model';
+import { planOverflow, type OverflowStep } from '../storage/overflow';
 import type { ImportRow } from '../import/types';
 import { computeSlotBags } from '../storage/slots';
 import { newlyLowBags } from '../storage/health';
@@ -189,7 +190,56 @@ export async function reverseBagOrder(bagId: string, frontToBack: string[]): Pro
 }
 
 export async function setBagStatus(id: string, status: BagStatus): Promise<void> {
-  await updateBag(id, { status, reusable: false }, `Mark bag ${status}`);
+  // Marking full by hand sticks: the bag doesn't reopen when cards leave it.
+  await updateBag(id, { status, reusable: false, keepFull: status === 'full' ? true : undefined }, `Mark bag ${status}`);
+}
+
+/** The open bags after this one (walking order) with room, for cards that don't fit. */
+export async function followingBags(bagId: string): Promise<{ id: string; free: number }[]> {
+  const slots = await loadSlotBags();
+  const me = slots.find((s) => s.id === bagId);
+  if (!me) return [];
+  return slots
+    .filter((s) => s.id !== bagId && s.status === 'open' && freeSpace(s) > 0 && compareSlots(s, me) > 0)
+    .sort(compareSlots)
+    .map((s) => ({ id: s.id, free: freeSpace(s) }));
+}
+
+/**
+ * The bag is too full: keeps the first `keep` cards (from the front) and moves the rest out of the back,
+ * into the following bags with room (filling each in turn, then the Inbox) or straight to the Inbox.
+ * Optionally marks the bag full (it stays full) and remembers `keep` as its capacity. One undo step.
+ */
+export async function moveBagOverflow(bagId: string, keep: number, mode: 'next' | 'inbox', opts: { keepFull: boolean; setCapacity: boolean }): Promise<OverflowStep[]> {
+  const bag = await db.bags.get(bagId);
+  if (!bag) throw new Error('Bag not found');
+  const stacks = (await db.entries.where('[locationType+locationId]').equals(['bag', bagId]).toArray()).sort(bagOrder);
+  const targets = mode === 'next' ? await followingBags(bagId) : [];
+  const { moves, steps } = planOverflow(stacks.map((e) => ({ entryId: e.id, quantity: e.quantity })), keep, targets, mode);
+  const label = await labelFor(bag);
+  const touched = [bagId, ...new Set(moves.filter((m) => m.destType === 'bag').map((m) => m.destId))];
+  await withHealthCheck(touched, () =>
+    write(async (w) => {
+      for (const m of moves) {
+        const e = await w.get<Entry>('entries', m.entryId);
+        if (e) await moveQuantity(w, e, m.quantity, m.destType, m.destId);
+      }
+      // Bags that got filled up are marked full (they reopen when cards leave, like after an import).
+      for (const t of targets) {
+        const used = moves.filter((m) => m.destId === t.id).reduce((s, m) => s + m.quantity, 0);
+        const b = used >= t.free ? await w.get<Bag>('bags', t.id) : undefined;
+        if (b && b.status === 'open') await w.put('bags', { ...b, status: 'full' as const });
+      }
+      const fresh = await w.get<Bag>('bags', bagId);
+      if (fresh)
+        await w.put('bags', {
+          ...fresh,
+          ...(opts.keepFull ? { status: 'full' as const, keepFull: true, reusable: false } : {}),
+          ...(opts.setCapacity && keep > 0 ? { capacity: keep } : {}),
+        });
+    }, { label: `Move the extra cards out of ${label}`, kind: 'move' }),
+  );
+  return steps;
 }
 
 /** Moves a bag to another box/row/position. Returns the old and new labels so the UI can warn. */
@@ -470,12 +520,12 @@ export async function rearrangeBinder(binderId: string): Promise<number> {
   return savePockets(all, `Re-arrange ${binder.name}`);
 }
 
-/** Bags marked full go back to open when cards leave them. */
+/** Bags that filled up go back to open when cards leave them (not ones marked full by hand). */
 async function reopenBags(w: WriteContext, bagIds: string[]) {
   const settings = await getSettings();
   for (const id of bagIds) {
     const bag = await w.get<Bag>('bags', id);
-    if (!bag || bag.status !== 'full') continue;
+    if (!bag || bag.status !== 'full' || bag.keepFull) continue;
     const entries = await db.entries.where('[locationType+locationId]').equals(['bag', id]).toArray();
     const reserved = await db.entries.where('originLocationId').equals(id).toArray();
     const count = entries.reduce((s, e) => s + e.quantity, 0) + reserved.reduce((s, e) => s + e.quantity, 0);

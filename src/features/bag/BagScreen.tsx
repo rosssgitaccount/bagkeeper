@@ -18,6 +18,7 @@ import { BagQuickAdd } from './BagQuickAdd';
 import { valueFlag } from '../../storage/binder';
 import { bagOrder, deleteBag, deleteEntries, isEntryChecked, mergeBags, moveBag, removeOneCopy, reverseBagOrder, setBagStatus, updateBag } from '../../db/repo';
 import { MoveDialog } from '../search/MoveDialog';
+import { OverflowDialog } from './OverflowDialog';
 import { Dialog } from '../../components/Dialog';
 import { BagPicker, type PickedLocation } from '../../components/BagPicker';
 import { useToast } from '../../components/Toast';
@@ -126,7 +127,7 @@ function BagScreen() {
   const [view, setView] = useSessionState<'list' | 'grid'>('bag.view', 'list');
   const [sort, setSort] = useSessionState<BagSort>('bag.sort', 'order');
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [dialog, setDialog] = useState<null | 'edit' | 'move' | 'merge' | 'delete' | 'moveCards'>(null);
+  const [dialog, setDialog] = useState<null | 'edit' | 'move' | 'merge' | 'delete' | 'moveCards' | 'overflow'>(null);
   const [mergeDest, setMergeDest] = useState<PickedLocation | null>(null);
   const [editing, setEditing] = useState<SearchItem | null>(null);
   const [checking, setChecking] = useState(false);
@@ -338,10 +339,13 @@ function BagScreen() {
               Edit
             </button>
             {bag.status !== 'full' && (
-              <button className="btn btn-sm" onClick={() => setStatus('full')}>
+              <button className="btn btn-sm" onClick={() => setStatus('full')} title="Imports and moves skip it; it stays full until you mark it open">
                 Mark full
               </button>
             )}
+            <button className="btn btn-sm" disabled={count < 2} onClick={() => setDialog('overflow')} title="Keep the first cards and move the rest out of the back">
+              <Icon name="move" size={16} /> Too full…
+            </button>
             {bag.status !== 'open' && (
               <button className="btn btn-sm" onClick={() => setStatus('open')}>
                 Mark open
@@ -648,6 +652,7 @@ function BagScreen() {
         />
       )}
       {dialog === 'edit' && bag && <EditBagDialog bag={bag} onClose={() => setDialog(null)} />}
+      {dialog === 'overflow' && bag && slot && <OverflowDialog bag={bag} items={items} capacity={slot.capacity} onClose={() => setDialog(null)} />}
       {dialog === 'move' && bag && <MoveBagDialog bag={bag} onClose={() => setDialog(null)} />}
       {dialog === 'merge' && bag && (
         <Dialog

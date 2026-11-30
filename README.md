@@ -218,6 +218,9 @@ Cards worth more than an amount you choose (Settings → **Binder & scanning**, 
 
 ## Bag health and consolidation
 
+- **Mark full** (on a bag's page) keeps the bag full: imports and moves skip it, and it doesn't reopen when cards leave it, until you tap **Mark open**. (Bags that fill up during an import still reopen on their own when cards leave.)
+- **Too full…** (on a bag's page), for a bag that's overstuffed, e.g. with sleeved cards: say how many cards fit, counted from the front, and the rest come out of the back, either into **the next bags with room** (filling each in walking order, then the Inbox) or straight to **the Inbox**. It lists exactly what to do ("Take cards #51–#59 to the back of B1-R1-05"), can keep the bag marked full, and can remember the smaller number as the bag's capacity. One Undo puts it all back.
+
 - Fill levels: **Empty** (0), **Low** (below 30%), **Nearly full** (90%+), **Full** (at capacity) — thresholds are editable in Settings.
 - Cards that are out with a deck still **reserve** their space (shown as a lighter segment on fill bars) unless you turn that off.
 - When an action drops a bag below Low you get a toast — "B1-R2-07 is low (12/50). Consolidate?" — that opens the plan.
