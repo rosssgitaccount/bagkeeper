@@ -86,7 +86,7 @@ export function fillPockets(items: SearchItem[], b: BinderDef): Map<string, numb
   }
   const cap = capacityOf(b);
   const free = (s: number) => !placed.has(s) && (!cap || s < cap);
-  for (const { item, section } of sortBinder(items, b.sort)) {
+  for (const { item, section } of sortBinder(items, b.sort, b.sectionOrder)) {
     const own = keep.get(item.entry.id)!;
     const want = pocketsFor(item, b);
     const before = item.entry.binderSlots ?? [];

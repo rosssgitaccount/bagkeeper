@@ -147,3 +147,25 @@ describe('binder pockets', () => {
     expect(view.overflow.map((p) => p.item.name)).toEqual(['Brainstorm']);
   });
 });
+
+describe('section order and color-then-price', () => {
+  const cards = [
+    item('1', 'Sol Ring', 1, 0, '2', [], 'Artifact'),
+    item('2', 'Lightning Helix', 1, 0, '1', ['R', 'W'], 'Instant'),
+    item('3', 'Command Tower', 1, 0, '1', [], 'Land'),
+    item('4', 'Swords to Plowshares', 1, 0, '1', ['W']),
+    item('5', 'Brainstorm', 1, 0, '1', ['U']),
+    item('6', 'Force of Will', 1, 0, '80', ['U']),
+  ];
+
+  it('puts the sections you list first, in your order', () => {
+    const order = ['Multicolor', 'Lands'];
+    expect([...new Set(sortBinder(cards, 'color', order).map((x) => x.section))]).toEqual(['Multicolor', 'Lands', 'White', 'Blue', 'Colorless']);
+    const fixed: BinderLayoutInput = { ...base, type: 'fixed', sort: 'color', sheets: 20, sectionOrder: order };
+    expect(planBinder(cards, fixed).plan!.sections.map((s) => s.label).slice(0, 3)).toEqual(['Multicolor', 'Lands', 'White']);
+  });
+
+  it('sorts by color, then price (most valuable first)', () => {
+    expect(sortBinder(cards, 'color-price').filter((x) => x.section === 'Blue').map((x) => x.item.name)).toEqual(['Force of Will', 'Brainstorm']);
+  });
+});

@@ -24,6 +24,7 @@ export interface BinderPage {
 export const BINDER_SORTS: { value: BinderSort; label: string; hint: string }[] = [
   { value: 'color', label: 'Color, then name (recommended)', hint: 'White, Blue, Black, Red, Green, Multicolor, Colorless, Lands; A–Z in each.' },
   { value: 'color-cmc', label: 'Color, then mana value', hint: 'Same color sections; cheapest spells first, then A–Z.' },
+  { value: 'color-price', label: 'Color, then price', hint: 'Same color sections; most valuable cards first in each.' },
   { value: 'type', label: 'Card type', hint: 'Creatures, Planeswalkers, Instants, Sorceries, Artifacts, Enchantments, Battles, Lands; A–Z in each.' },
   { value: 'land', label: 'Nonland / land', hint: 'Spells first, then lands; A–Z in each.' },
   { value: 'rarity', label: 'Rarity', hint: 'Mythic, Rare, Uncommon, Common, Special; A–Z in each.' },
@@ -72,18 +73,22 @@ export function sectionOf(item: SearchItem, sort: BinderSort): Section {
   const card = item.card;
   switch (sort) {
     case 'color':
-    case 'color-cmc': {
+    case 'color-cmc':
+    case 'color-price': {
       const colors = card?.colors ?? [];
       const cmc = sort === 'color-cmc' ? card?.cmc ?? 0 : 0;
-      if (isLand(card) && !/Creature/.test(frontType(card))) return { rank: 8, label: 'Lands', sub: isBasic(card) ? 1 : 0 };
-      if (!colors.length) return { rank: 7, label: 'Colorless', sub: cmc };
+      // Color, then price: most valuable first inside every section.
+      const price = -(usdPrice(card, item.entry.finish) ?? 0);
+      if (isLand(card) && !/Creature/.test(frontType(card))) return { rank: 8, label: 'Lands', sub: sort === 'color-price' ? price : isBasic(card) ? 1 : 0 };
+      if (!colors.length) return { rank: 7, label: 'Colorless', sub: sort === 'color-price' ? price : cmc };
+      if (sort === 'color-price' && colors.length > 1) return { rank: 6, label: 'Multicolor', sub: price };
       if (colors.length > 1) {
         // Multicolor: two-color pairs first, then three, …; each combination together, in WUBRG order.
         const combo = WUBRG.filter((c) => colors.includes(c)).map((c) => WUBRG.indexOf(c)).join('');
         return { rank: 6, label: 'Multicolor', sub: `${colors.length}${combo}${String(cmc).padStart(3, '0')}` };
       }
       const i = WUBRG.indexOf(colors[0]);
-      return { rank: i + 1, label: COLOR_NAMES[colors[0]] ?? 'Other', sub: cmc };
+      return { rank: i + 1, label: COLOR_NAMES[colors[0]] ?? 'Other', sub: sort === 'color-price' ? price : cmc };
     }
     case 'type': {
       const t = frontType(card);
@@ -113,9 +118,21 @@ function cmpSub(a: number | string, b: number | string): number {
   return typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b));
 }
 
-export function sortBinder(items: SearchItem[], sort: BinderSort): { item: SearchItem; section: string }[] {
+/** Puts section labels in your order: listed ones first (in that order), the rest keep their usual order. */
+export function applySectionOrder(labels: string[], order?: string[]): string[] {
+  if (!order?.length) return labels;
+  const listed = order.filter((l) => labels.includes(l));
+  return [...listed, ...labels.filter((l) => !listed.includes(l))];
+}
+
+export function sortBinder(items: SearchItem[], sort: BinderSort, order?: string[]): { item: SearchItem; section: string }[] {
   const byName = (a: SearchItem, b: SearchItem) => a.name.localeCompare(b.name) || (a.card?.set ?? '').localeCompare(b.card?.set ?? '');
-  const keyed = items.map((item) => ({ item, s: sectionOf(item, sort) }));
+  const keyed = items.map((item) => {
+    const s = sectionOf(item, sort);
+    // A custom section order replaces the usual section ranking.
+    const k = order?.length ? order.indexOf(s.label) : -1;
+    return { item, s: k >= 0 ? { ...s, rank: k - 1000 } : s };
+  });
   keyed.sort((x, y) => {
     const a = x.item;
     const b = y.item;
@@ -145,6 +162,7 @@ export interface BinderLayoutInput {
   type?: 'ring' | 'fixed';
   sheets: number;
   plan?: BinderPlan;
+  sectionOrder?: string[];
 }
 
 export interface SectionInfo {
@@ -169,21 +187,22 @@ export interface BinderLayoutResult {
 const UNSECTIONED: BinderSort[] = ['name', 'price', 'added'];
 
 /** Every section a sort can have, in order (so a color with no cards yet still gets room in a fixed binder). */
-export function sectionsFor(sort: BinderSort, present: string[]): string[] {
+export function sectionsFor(sort: BinderSort, present: string[], order?: string[]): string[] {
   const all: Partial<Record<BinderSort, string[]>> = {
     color: ['White', 'Blue', 'Black', 'Red', 'Green', 'Multicolor', 'Colorless', 'Lands'],
     'color-cmc': ['White', 'Blue', 'Black', 'Red', 'Green', 'Multicolor', 'Colorless', 'Lands'],
+    'color-price': ['White', 'Blue', 'Black', 'Red', 'Green', 'Multicolor', 'Colorless', 'Lands'],
     type: ['Creatures', 'Planeswalkers', 'Instants', 'Sorceries', 'Artifacts', 'Enchantments', 'Battles', 'Lands'],
     land: ['Nonland', 'Lands'],
     rarity: ['Mythic', 'Rare', 'Uncommon', 'Common'],
   };
   const base = UNSECTIONED.includes(sort) ? [''] : all[sort] ?? [];
-  return [...base, ...present.filter((p) => !base.includes(p))];
+  return applySectionOrder([...base, ...present.filter((p) => !base.includes(p))], order);
 }
 
 function toPockets(items: SearchItem[], b: BinderLayoutInput): Pocket[] {
   const out: Pocket[] = [];
-  for (const { item, section } of sortBinder(items, b.sort)) {
+  for (const { item, section } of sortBinder(items, b.sort, b.sectionOrder)) {
     if (b.stackCopies) out.push({ item, quantity: item.entry.quantity, section });
     else for (let k = 0; k < item.entry.quantity; k++) out.push({ item, quantity: 1, section });
   }
@@ -215,7 +234,7 @@ function sectionInfo(pages: BinderPage[], per: number): SectionInfo[] {
 export function planBinder(items: SearchItem[], b: BinderLayoutInput, now = Date.now()): { plan: BinderPlan | null; neededPages: number; totalPages: number } {
   const totalPages = Math.max(0, b.sheets * 2);
   const pockets = toPockets(items, b);
-  const labels = sectionsFor(b.sort, [...new Set(pockets.map((p) => p.section))]);
+  const labels = sectionsFor(b.sort, [...new Set(pockets.map((p) => p.section))], b.sectionOrder);
   const neededPages = labels.length;
   if (!totalPages || neededPages > totalPages) return { plan: null, neededPages, totalPages };
   const each = Math.floor(totalPages / labels.length);

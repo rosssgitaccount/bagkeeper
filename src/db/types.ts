@@ -225,6 +225,8 @@ export interface BinderDef {
   stackCopies: boolean;
   /** Ring binders: start each section on a new page. */
   sectionPages: boolean;
+  /** Your order for the sections (e.g. Multicolor or Lands first). Sections not listed keep their usual place after these. */
+  sectionOrder?: string[];
   /** Fixed binders: the page budget per section. */
   plan?: BinderPlan;
   notes?: string;
@@ -242,7 +244,7 @@ export interface BinderPlan {
   at: number;
 }
 
-export type BinderSort = 'color' | 'color-cmc' | 'type' | 'land' | 'rarity' | 'set' | 'name' | 'price' | 'added';
+export type BinderSort = 'color' | 'color-cmc' | 'color-price' | 'type' | 'land' | 'rarity' | 'set' | 'name' | 'price' | 'added';
 
 export type Currency = 'USD' | 'EUR' | 'CAD';
 

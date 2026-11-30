@@ -1,8 +1,10 @@
 import { useState } from 'react';
+import { useCollection } from '../../db/hooks';
+import { Icon } from '../../components/Icon';
 import { Dialog } from '../../components/Dialog';
 import { useToast } from '../../components/Toast';
 import type { BinderDef, BinderSort } from '../../db/types';
-import { BINDER_SORTS } from '../../storage/binderPages';
+import { BINDER_SORTS, sectionsFor } from '../../storage/binderPages';
 import { deleteBinder, saveBinder } from '../../storage/binders';
 import { rearrangeBinder } from '../../db/repo';
 import { BinderTypeChoice } from './BinderPages';
@@ -30,12 +32,29 @@ export function BinderDialog({ binder, isNew, onClose, onDeleted }: { binder: Bi
   // Pocket positions only mean something for one pocket layout, so changing it lays the binder out again.
   const pocketsChanged = !isNew && (b.cols !== binder.cols || b.rows !== binder.rows || b.stackCopies !== binder.stackCopies);
   const planChanged = !isNew && b.type === 'fixed' && b.plan && (b.sheets !== binder.sheets || b.sort !== binder.sort);
+  const { entries } = useCollection();
+  const hasCards = entries.some((e) => e.locationType === 'binder' && e.locationId === binder.id);
+  // Sections this sort has (the set sort's sections depend on the cards, so it can't be reordered here).
+  const orderable = ['color', 'color-cmc', 'color-price', 'type', 'land', 'rarity'].includes(b.sort);
+  const sections = orderable ? sectionsFor(b.sort, [], b.sectionOrder) : [];
+  const oldSections = orderable ? sectionsFor(b.sort, [], binder.sectionOrder) : [];
+  const orderChanged = !isNew && orderable && b.sort === binder.sort && sections.join('|') !== oldSections.join('|');
+  const [moveNow, setMoveNow] = useState(true);
+  const moveSection = (i: number, delta: number) => {
+    const next = [...sections];
+    const j = i + delta;
+    if (j < 0 || j >= next.length) return;
+    [next[i], next[j]] = [next[j], next[i]];
+    set({ sectionOrder: next });
+  };
 
   const save = async () => {
     if (!b.name.trim()) return setError('Give the binder a name.');
     if (!b.type) return setError('Pick the kind of binder.');
-    await saveBinder({ ...b, name: b.name.trim() });
-    if (pocketsChanged) await rearrangeBinder(b.id);
+    // A fixed binder's page plan follows the new section order (each section keeps its number of pages).
+    const plan = orderChanged && b.plan ? { ...b.plan, sections: [...b.plan.sections].sort((x, y) => sections.indexOf(x.label) - sections.indexOf(y.label)) } : b.plan;
+    await saveBinder({ ...b, name: b.name.trim(), plan });
+    if (pocketsChanged || (orderChanged && hasCards && moveNow)) await rearrangeBinder(b.id);
     toast.show({ message: isNew ? `${b.name.trim()} added` : 'Binder saved', tone: 'success' });
     onClose();
   };
@@ -125,6 +144,40 @@ export function BinderDialog({ binder, isNew, onClose, onDeleted }: { binder: Bi
           </select>
           <span className="text-xs font-normal text-muted">{BINDER_SORTS.find((o) => o.value === b.sort)?.hint}</span>
         </label>
+
+        {orderable && (
+          <div className="flex flex-col gap-2">
+            <span className="text-sm font-medium">Section order</span>
+            <ol className="card divide-y divide-line">
+              {sections.map((label, i) => (
+                <li key={label} className="flex items-center gap-2 px-3 py-1.5 text-sm">
+                  <span className="w-5 text-right text-xs tabular-nums text-muted">{i + 1}</span>
+                  <span className="flex-1">{label}</span>
+                  <button type="button" className="icon-btn h-9 w-9" aria-label={`Move ${label} up`} disabled={i === 0} onClick={() => moveSection(i, -1)}>
+                    <Icon name="back" size={16} className="rotate-90" />
+                  </button>
+                  <button type="button" className="icon-btn h-9 w-9" aria-label={`Move ${label} down`} disabled={i === sections.length - 1} onClick={() => moveSection(i, 1)}>
+                    <Icon name="next" size={16} className="rotate-90" />
+                  </button>
+                </li>
+              ))}
+            </ol>
+            {b.sectionOrder?.length ? (
+              <button type="button" className="btn btn-ghost btn-sm w-fit" onClick={() => set({ sectionOrder: undefined })}>
+                Back to the usual order
+              </button>
+            ) : null}
+            {orderChanged && hasCards && (
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" className="mt-0.5 h-5 w-5 accent-[rgb(var(--accent))]" checked={moveNow} onChange={(e) => setMoveNow(e.target.checked)} />
+                <span>
+                  Move the cards into the new order now
+                  <span className="block text-xs text-muted">Lays the binder out again (cards change pockets). Untick to keep cards where they are; only Re-arrange will use the new order.</span>
+                </span>
+              </label>
+            )}
+          </div>
+        )}
 
         <label className="flex min-h-[44px] items-center gap-2 text-sm">
           <input type="checkbox" className="h-5 w-5 accent-[rgb(var(--accent))]" checked={b.stackCopies} onChange={(e) => set({ stackCopies: e.target.checked })} />
