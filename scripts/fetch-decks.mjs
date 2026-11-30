@@ -4,7 +4,8 @@
 // Runs in the deploy workflow (on push and weekly). Requests are spaced out; if a source fails, the
 // previously published data for that format is kept (PREVIOUS_URL), so a bad fetch never empties the screen.
 //
-// Usage: node scripts/fetch-decks.mjs   (env: PREVIOUS_URL, DECKS_PER_FORMAT, COMMANDERS)
+// Usage: node scripts/fetch-decks.mjs   (env: PREVIOUS_URL, DECKS_PER_FORMAT, COMMANDERS,
+//   REUSE_PREVIOUS=1 to just republish the last lists, as the daily price-only runs do)
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
@@ -164,6 +165,12 @@ async function previous() {
 
 async function main() {
   const prev = await previous();
+  if (process.env.REUSE_PREVIOUS && prev.formats?.length) {
+    await mkdir(dirname(OUT), { recursive: true });
+    await writeFile(OUT, JSON.stringify(prev));
+    console.log(`Republished the previous deck lists (${prev.formats.length} formats)`);
+    return;
+  }
   const prevById = new Map((prev.formats ?? []).map((f) => [f.id, f]));
   const jobs = [...GOLDFISH_FORMATS.map(([id, label]) => [id, () => goldfishFormat(id, label)]), ['commander', edhrec]];
   const formats = [];

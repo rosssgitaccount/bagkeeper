@@ -23,6 +23,7 @@ import { LanguageSelect } from '../../components/LanguagePicker';
 import { normalizeName } from '../../lib/text';
 import { PopularWithCard } from '../decks/PopularWithCard';
 import { PendingMoveNote } from '../../components/PendingMoveNote';
+import { PriceTrend } from '../prices/PriceTrend';
 
 function TagEditor({ entry }: { entry: Entry }) {
   const [text, setText] = useState('');
@@ -179,6 +180,7 @@ export default function CardScreen() {
               Scryfall
             </a>
           </div>
+          <PriceTrend card={card} settings={settings} />
 
           <div className="mb-2 flex items-center gap-2">
             <h3 className="section-title flex-1">

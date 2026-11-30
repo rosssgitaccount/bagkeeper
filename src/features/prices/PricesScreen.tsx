@@ -11,11 +11,22 @@ import { useToast } from '../../components/Toast';
 import { formatDate, formatMoney, timeAgo, usdPrice } from '../../lib/format';
 import { binderBelowThreshold, binderCandidates } from '../../storage/binder';
 import { priceChanges, type PriceChange } from '../../prices/changes';
+import { trendChanges, trendDate, usePriceTrends, type TrendChange } from '../../prices/trends';
+import { Sparkline } from '../../components/Sparkline';
 import { PRICES_UPDATED_KEY, describeUpdate, runPriceUpdate } from '../../prices/update';
 import { locationPath } from '../search/ResultViews';
 import type { Currency } from '../../db/types';
 
 type Period = 'last' | '7' | '30' | 'all';
+type Source = 'tcg' | 'saved';
+type TrendPeriod = '1' | '3' | '7' | '14' | '30';
+const TREND_PERIODS: [TrendPeriod, string][] = [
+  ['1', '1 day'],
+  ['3', '3 days'],
+  ['7', '7 days'],
+  ['14', '14 days'],
+  ['30', '30 days'],
+];
 type Direction = 'up' | 'down';
 type SortBy = 'each' | 'pct' | 'total';
 
@@ -42,7 +53,7 @@ function pctLabel(p: number): string {
   return `${p > 0 ? '+' : ''}${Math.round(p * 100)}%`;
 }
 
-function ChangeRow({ c, currency, threshold }: { c: PriceChange; currency: Currency; threshold: number }) {
+function ChangeRow({ c, currency, threshold }: { c: PriceChange | TrendChange; currency: Currency; threshold: number }) {
   const up = c.change > 0;
   const usd = usdPrice(c.card, c.finish) ?? 0;
   const outside = c.items.filter((i) => i.entry.locationType === 'bag' || i.entry.locationType === 'inbox');
@@ -75,6 +86,7 @@ function ChangeRow({ c, currency, threshold }: { c: PriceChange; currency: Curre
           {c.items.length > 3 && <span className="text-xs text-muted">+{c.items.length - 3}</span>}
         </div>
       </div>
+      {'series' in c && <Sparkline values={c.series} className="hidden shrink-0 min-[380px]:block" label={`${c.name}: ${formatMoney(c.then, currency)} to ${formatMoney(c.now, currency)}`} />}
       <div className="shrink-0 text-right" title={`${formatMoney(c.then, currency)} on ${formatDate(c.thenAt)}`}>
         <div className={`font-semibold tabular-nums ${up ? 'text-ok' : 'text-danger'}`}>
           {signed(c.change, currency)} <span className="text-xs">({pctLabel(c.pct)})</span>
@@ -97,12 +109,18 @@ export default function PricesScreen() {
   const [direction, setDirection] = useSessionState<Direction>('prices.direction', 'up');
   const [sortBy, setSortBy] = useSessionState<SortBy>('prices.sort', 'each');
   const [minChange, setMinChange] = useSessionState('prices.min', 0.25);
+  const [source, setSource] = useSessionState<Source>('prices.source', 'tcg');
+  const [trendPeriod, setTrendPeriod] = useSessionState<TrendPeriod>('prices.trendPeriod', '3');
+  const trends = usePriceTrends();
   const [busy, setBusy] = useState<{ done: number; total: number } | null>(null);
   const currency = settings.currency;
   const threshold = settings.binderThreshold;
 
   const owned = useMemo(() => index.items.filter((i) => i.entry.locationType !== 'out'), [index]);
-  const changes = useMemo(() => priceChanges(owned, settings, cutoffFor(period, Date.now())), [owned, settings, period]);
+  const changes = useMemo<(PriceChange | TrendChange)[]>(
+    () => (source === 'tcg' ? trendChanges(owned, trends.data, settings, Number(trendPeriod)) : priceChanges(owned, settings, cutoffFor(period, Date.now()))),
+    [owned, settings, period, source, trendPeriod, trends.data],
+  );
   const hasHistory = useMemo(() => owned.some((i) => i.card?.priceHistory?.length), [owned]);
 
   const totals = useMemo(() => {
@@ -119,7 +137,7 @@ export default function PricesScreen() {
 
   const shown = useMemo(() => {
     const list = changes.filter((c) => (direction === 'up' ? c.change > 0 : c.change < 0) && Math.abs(c.change) >= minChange);
-    const key = (c: PriceChange) => (sortBy === 'pct' ? (Number.isFinite(c.pct) ? Math.abs(c.pct) : 1e9) : sortBy === 'total' ? Math.abs(c.change * c.quantity) : Math.abs(c.change));
+    const key = (c: PriceChange | TrendChange) => (sortBy === 'pct' ? (Number.isFinite(c.pct) ? Math.abs(c.pct) : 1e9) : sortBy === 'total' ? Math.abs(c.change * c.quantity) : Math.abs(c.change));
     return list.sort((a, b) => key(b) - key(a)).slice(0, 300);
   }, [changes, direction, minChange, sortBy]);
   const upCount = changes.filter((c) => c.change > 0 && c.change >= minChange).length;
@@ -187,15 +205,43 @@ export default function PricesScreen() {
         </section>
       )}
 
-      <div className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1" role="group" aria-label="Compare with">
-        {PERIODS.map(([p, label]) => (
-          <button key={p} className="chip shrink-0" aria-pressed={period === p} onClick={() => setPeriod(p)}>
-            {label}
-          </button>
-        ))}
+      <div className="mb-3 flex gap-1" role="tablist" aria-label="Price data">
+        <button role="tab" aria-selected={source === 'tcg'} className={`btn btn-sm flex-1 ${source === 'tcg' ? 'btn-primary' : ''}`} onClick={() => setSource('tcg')}>
+          <Icon name="trend" size={16} /> TCGplayer trend
+        </button>
+        <button role="tab" aria-selected={source === 'saved'} className={`btn btn-sm flex-1 ${source === 'saved' ? 'btn-primary' : ''}`} onClick={() => setSource('saved')}>
+          <Icon name="history" size={16} /> Saved on this device
+        </button>
       </div>
 
-      {!hasHistory ? (
+      <div className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1" role="group" aria-label="Compare with">
+        {source === 'tcg'
+          ? TREND_PERIODS.map(([p, label]) => (
+              <button key={p} className="chip shrink-0" aria-pressed={trendPeriod === p} onClick={() => setTrendPeriod(p)}>
+                {label}
+              </button>
+            ))
+          : PERIODS.map(([p, label]) => (
+              <button key={p} className="chip shrink-0" aria-pressed={period === p} onClick={() => setPeriod(p)}>
+                {label}
+              </button>
+            ))}
+      </div>
+
+      {source === 'tcg' && !trends.data ? (
+        <div className="card p-4 text-sm text-muted">
+          {trends.loading ? (
+            <span className="flex items-center gap-2">
+              <Spinner /> Loading TCGplayer price trends…
+            </span>
+          ) : (
+            <>
+              <p className="font-medium text-ink">Price trends aren't available right now.</p>
+              <p className="mt-1">{online ? 'They are published with the app once a day; try again later.' : "You're offline and they haven't been downloaded on this device yet."} Meanwhile, “Saved on this device” compares the prices Bagkeeper has saved.</p>
+            </>
+          )}
+        </div>
+      ) : source === 'saved' && !hasHistory ? (
         <div className="card p-4 text-sm text-muted">
           <p className="font-medium text-ink">No price history yet.</p>
           <p className="mt-1">
@@ -218,7 +264,13 @@ export default function PricesScreen() {
               <div className={`font-bold tabular-nums ${totals.net >= 0 ? 'text-ok' : 'text-danger'}`}>{signed(totals.net, currency)}</div>
             </div>
           </div>
-          {Number.isFinite(totals.since) && <p className="-mt-1 mb-3 text-xs text-muted">Compared with prices from {formatDate(totals.since)} or later (the oldest saved for each card in this period).</p>}
+          {source === 'tcg' && trends.data ? (
+            <p className="-mt-1 mb-3 text-xs text-muted">
+              Daily TCGplayer prices (published by MTGJSON), {formatDate(trendDate(trends.data, Math.max(0, trends.data.days - 1 - Number(trendPeriod))).getTime())} → {formatDate(trendDate(trends.data, trends.data.days - 1).getTime())}. Cards whose printing was worth under {formatMoney(trends.data.minUsd, 'USD')} all month aren't tracked.
+            </p>
+          ) : (
+            Number.isFinite(totals.since) && <p className="-mt-1 mb-3 text-xs text-muted">Compared with prices from {formatDate(totals.since)} or later (the oldest saved for each card in this period).</p>
+          )}
 
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <div className="flex gap-1" role="tablist">

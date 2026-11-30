@@ -4,9 +4,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-  # Weekly refresh of the popular deck lists (Mondays, 09:00 UTC).
   schedule:
+    # Weekly refresh of the popular deck lists (Mondays, 09:17 UTC).
     - cron: '17 9 * * 1'
+    # Daily refresh of the TCGplayer price trends (deck lists are reused on these runs).
+    - cron: '41 13 * * *'
 
 permissions:
   contents: read
@@ -36,6 +38,14 @@ jobs:
         run: node scripts/fetch-decks.mjs
         env:
           PREVIOUS_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name || 'bagkeeper' }}/decks/popular.json
+          REUSE_PREVIOUS: ${{ github.event_name == 'schedule' && github.event.schedule != '17 9 * * 1' && '1' || '' }}
+      - name: Fetch price trends (TCGplayer prices via MTGJSON)
+        # Keeps the last published trends if MTGJSON is down; never fails the deploy.
+        continue-on-error: true
+        timeout-minutes: 15
+        run: node scripts/fetch-price-trends.mjs
+        env:
+          PREVIOUS_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name || 'bagkeeper' }}/prices/trends.json
       - name: Build
         run: npm run build
         env:

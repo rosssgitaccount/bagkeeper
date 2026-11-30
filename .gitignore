@@ -13,5 +13,6 @@ PROMPT.md
 START-BUILD.bat
 .claude/
 
-# Built by scripts/fetch-decks.mjs during deploy
+# Built by scripts/fetch-decks.mjs and scripts/fetch-price-trends.mjs during deploy
 public/decks/
+public/prices/
