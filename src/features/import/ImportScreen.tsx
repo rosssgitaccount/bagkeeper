@@ -16,6 +16,8 @@ import { ProgressBar, Spinner } from '../../components/FillBar';
 import { Icon } from '../../components/Icon';
 import { CardImage } from '../../components/CardImage';
 import { FoilMark } from '../../components/FoilMark';
+import { LangMark, LanguageButtons } from '../../components/LanguagePicker';
+import { ALL_LANGUAGES, languageName } from '../../lib/languages';
 import { useToast } from '../../components/Toast';
 import { ColumnMapper } from './ColumnMapper';
 import { ImportSummary } from './ImportSummary';
@@ -42,6 +44,12 @@ function RowFixer({ row, onFix, onClose }: { row: ReviewRow; onFix: (r: ReviewRo
   const online = useOnline();
   return (
     <Dialog open onClose={onClose} title={`Fix line ${row.row.line}: “${row.row.name}”`} wide>
+      {row.card && (
+        <div className="mb-3">
+          <div className="mb-1 text-sm font-medium">Language of this card</div>
+          <LanguageButtons value={row.row.language} onChange={(language) => onFix({ ...row, row: { ...row.row, language } })} />
+        </div>
+      )}
       {!online && <p className="mb-2 text-sm text-warn">You're offline — fixing needs Scryfall.</p>}
       <div className="mb-3">
         <NameAutocomplete initial={row.card?.name ?? row.row.name} onPick={setName} autoFocus />
@@ -104,6 +112,13 @@ export default function ImportScreen() {
   const { plan, error: planError } = usePlan(names, target);
   const chunkLabel = (c: { bagId: string; boxNumber: number; row: number; position: number; kind: string }) =>
     c.kind === 'new' ? formatLabel(settings.labelFormat, c.boxNumber, c.row, c.position) : labelOf(c.bagId);
+
+  // The language every included card shares, or 'mixed'.
+  const stackLanguage = useMemo(() => {
+    const langs = new Set(rows.filter((r) => r.include).map((r) => r.row.language));
+    return langs.size === 1 ? [...langs][0] : langs.size ? 'mixed' : 'en';
+  }, [rows]);
+  const otherLanguageCards = useMemo(() => rows.filter((r) => r.include && r.row.language !== 'en').reduce((n, r) => n + r.row.quantity, 0), [rows]);
 
   const counts = useMemo(() => {
     const c = { exact: 0, fuzzy: 0, unresolved: 0, guessed: 0 };
@@ -398,6 +413,36 @@ export default function ImportScreen() {
             </div>
           )}
 
+          <div className="card flex flex-wrap items-center gap-x-3 gap-y-2 p-3 text-sm">
+            <label htmlFor="stack-language" className="font-semibold">
+              Language
+            </label>
+            <select
+              id="stack-language"
+              className="select min-w-0 flex-1"
+              value={stackLanguage}
+              onChange={(e) => {
+                const language = e.target.value;
+                if (language !== 'mixed') setRows((list) => list.map((r) => (r.include ? { ...r, row: { ...r.row, language } } : r)));
+              }}
+            >
+              {stackLanguage === 'mixed' && <option value="mixed">Mixed (as scanned)</option>}
+              {ALL_LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code}>
+                  {stackLanguage === 'mixed' ? `Set all to ${l.name}` : l.name}
+                </option>
+              ))}
+            </select>
+            <span className="w-full text-xs text-muted">
+              {otherLanguageCards > 0 && stackLanguage !== 'mixed'
+                ? `All ${otherLanguageCards} cards are ${languageName(stackLanguage)}. `
+                : otherLanguageCards > 0
+                  ? `${otherLanguageCards} cards aren't English (marked below). `
+                  : ''}
+              Sets the language of every card in this import. To change just one card, tap Edit on its row.
+            </span>
+          </div>
+
           <TargetPicker target={target} onChange={setTarget} />
 
           {names.length > 0 && planError && <p className="text-sm text-warn">{planError}</p>}
@@ -436,11 +481,11 @@ export default function ImportScreen() {
                     <div className="flex min-w-0 items-center gap-1.5">
                       <span className="truncate font-medium">{r.card?.name ?? r.row.name}</span>
                       <FoilMark finish={r.row.finish} />
+                      <LangMark language={r.row.language} />
                     </div>
                     <div className="truncate text-xs text-muted">
                       {r.card ? `${r.card.set.toUpperCase()} #${r.card.collector_number} · ${r.card.set_name}` : `line ${r.row.line}: not found`}
                       {r.row.condition !== 'NM' && ` · ${r.row.condition}`}
-                      {r.row.language !== 'en' && ` · ${r.row.language}`}
                       {r.printingGuessed && r.status === 'exact' && ' · any printing'}
                       {r.note && ` · ${r.note}`}
                     </div>
@@ -490,7 +535,11 @@ export default function ImportScreen() {
         <RowFixer
           row={fixing}
           onClose={() => setFixing(null)}
-          onFix={(fixed) => setRows((list) => list.map((x) => (x === fixing ? fixed : x)))}
+          onFix={(fixed) => {
+            setRows((list) => list.map((x) => (x === fixing ? fixed : x)));
+            // Keep the dialog pointing at the updated row (changing the language keeps it open).
+            setFixing(fixed);
+          }}
         />
       )}
     </div>

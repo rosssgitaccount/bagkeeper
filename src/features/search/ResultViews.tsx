@@ -4,6 +4,7 @@ import type { SearchItem } from '../../search/matcher';
 import { BagLabel, LocationChip } from '../../components/BagLabel';
 import { CardImage } from '../../components/CardImage';
 import { FoilMark } from '../../components/FoilMark';
+import { LangMark } from '../../components/LanguagePicker';
 import { ManaCost } from '../../components/ManaCost';
 import { FINISH_LABEL, formatMoney, unitPrice } from '../../lib/format';
 import { useCollection } from '../../db/hooks';
@@ -30,9 +31,7 @@ export function LocationList({
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
       {items.map((item) => {
-        const extra = [item.entry.condition !== 'NM' ? item.entry.condition : '', item.entry.language !== 'en' ? item.entry.language : '']
-          .filter(Boolean)
-          .join(', ');
+        const extra = item.entry.condition !== 'NM' ? item.entry.condition : '';
         const chip =
           item.entry.locationType === 'bag' ? <BagLabel label={item.locationLabel} size="sm" /> : <LocationChip label={item.locationLabel} />;
         const body = (
@@ -40,6 +39,7 @@ export function LocationList({
             {chip}
             <span className="font-semibold tabular-nums">×{item.entry.quantity}</span>
             <FoilMark finish={item.entry.finish} />
+            <LangMark language={item.entry.language} />
             {extra && <span className="text-xs text-muted">({extra})</span>}
           </span>
         );

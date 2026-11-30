@@ -529,32 +529,63 @@ export async function removeOneCopy(entryIds: string[]): Promise<void> {
 
 /**
  * Changes some copies of a stack (e.g. one card of 4 was really foil). With `count` below the stack
- * size, those copies are split off into their own stack right behind the original in the bag.
+ * size, copies `fromCopy`..`fromCopy + count - 1` (1 = the front copy) are split off into their own
+ * stack at exactly that spot in the bag; copies behind them become a stack of their own. By default
+ * the last copies change. Returns the ids of the stacks created or merged into, changed copies first.
  */
-export async function editCopies(entryId: string, count: number, patch: Partial<Pick<Entry, 'scryfallId' | 'finish' | 'condition' | 'language'>>): Promise<string | undefined> {
+export async function editCopies(
+  entryId: string,
+  count: number,
+  patch: Partial<Pick<Entry, 'scryfallId' | 'finish' | 'condition' | 'language'>>,
+  fromCopy?: number,
+): Promise<string[]> {
   const e = await db.entries.get(entryId);
-  if (!e) return undefined;
+  if (!e) return [];
   if (count >= e.quantity) {
     await editEntry(entryId, patch);
-    return entryId;
+    return [entryId];
   }
-  let resultId: string | undefined;
+  const created: string[] = [];
   await write(async (w) => {
     const cur = await w.get<Entry>('entries', entryId);
     if (!cur) return;
-    await w.put('entries', { ...cur, quantity: cur.quantity - count });
-    const next: Entry = { ...cur, ...patch, id: uuid(), quantity: count, bagSeq: cur.bagSeq != null ? cur.bagSeq + 0.5 : undefined, updatedAt: w.now };
-    const here = await db.entries.where('[locationType+locationId]').equals([cur.locationType, cur.locationId]).toArray();
-    const dup = here.find((x) => x.id !== cur.id && mergeKey(x) === mergeKey(next));
-    if (dup) {
-      await w.put('entries', { ...dup, quantity: dup.quantity + count });
-      resultId = dup.id;
+    const first = Math.max(1, Math.min(fromCopy ?? cur.quantity - count + 1, cur.quantity - count + 1));
+    const before = first - 1;
+    const after = cur.quantity - before - count;
+    const here = (await db.entries.where('[locationType+locationId]').equals([cur.locationType, cur.locationId]).toArray()).sort(bagOrder);
+    const idx = here.findIndex((x) => x.id === cur.id);
+    const prev = here[idx - 1];
+    const nextStack = here[idx + 1];
+    const ordered = cur.bagSeq != null;
+    const seq = cur.bagSeq ?? 0;
+    const prevSeq = prev?.bagSeq ?? seq - 1;
+    const nextSeq = nextStack?.bagSeq ?? seq + 1;
+    const changed: Entry = { ...cur, ...patch, id: uuid(), quantity: count, updatedAt: w.now };
+    // Where the changed copies go: in front of the stack if they were its front copies, else behind them.
+    const changedSeq = before === 0 ? (prevSeq + seq) / 2 : (seq + nextSeq) / 2;
+    if (ordered) changed.bagSeq = changedSeq;
+    // An identical stack right next to that spot takes the copies instead of a new stack.
+    const neighbour = before === 0 ? prev : after === 0 ? nextStack : undefined;
+    if (neighbour && mergeKey(neighbour) === mergeKey(changed)) {
+      await w.put('entries', { ...neighbour, quantity: neighbour.quantity + count });
+      created.push(neighbour.id);
     } else {
-      await w.put('entries', next);
-      resultId = next.id;
+      await w.put('entries', changed);
+      created.push(changed.id);
+    }
+    if (before === 0) {
+      // The rest of the stack stays where it is, behind the changed copies.
+      await w.put('entries', { ...cur, quantity: after });
+    } else {
+      await w.put('entries', { ...cur, quantity: before });
+      if (after > 0) {
+        const back: Entry = { ...cur, id: uuid(), quantity: after, updatedAt: w.now, bagSeq: ordered ? (changedSeq + nextSeq) / 2 : undefined };
+        await w.put('entries', back);
+        created.push(back.id);
+      }
     }
   }, { label: 'Edit card', kind: 'edit' });
-  return resultId;
+  return created;
 }
 
 export function normalizeTag(tag: string): string {

@@ -14,7 +14,8 @@ import { undoLast } from '../../db/write';
 import { BagLabel } from '../../components/BagLabel';
 import { FINISH_LABEL } from '../../lib/format';
 import { Icon } from '../../components/Icon';
-import { KNOWN_LANGS } from '../../import/normalize';
+import { LanguageSelect } from '../../components/LanguagePicker';
+import { languageName } from '../../lib/languages';
 import type { AllocationPlan } from '../../storage/model';
 import { makeChunk } from '../../storage/model';
 
@@ -144,7 +145,7 @@ export default function QuickAdd() {
             </section>
             <details className="text-sm">
               <summary className="cursor-pointer text-muted">
-                Condition {condition} · Language {language}
+                Condition {condition} · Language {languageName(language)}
               </summary>
               <div className="mt-2 flex gap-2">
                 <select className="select" value={condition} onChange={(e) => setCondition(e.target.value as Condition)} aria-label="Condition">
@@ -152,11 +153,7 @@ export default function QuickAdd() {
                     <option key={c}>{c}</option>
                   ))}
                 </select>
-                <select className="select" value={language} onChange={(e) => setLanguage(e.target.value)} aria-label="Language">
-                  {KNOWN_LANGS.map((l) => (
-                    <option key={l}>{l}</option>
-                  ))}
-                </select>
+                <LanguageSelect value={language} onChange={setLanguage} />
               </div>
             </details>
             <section>

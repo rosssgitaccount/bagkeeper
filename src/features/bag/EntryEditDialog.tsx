@@ -8,7 +8,7 @@ import { useCollection, useOnline } from '../../db/hooks';
 import { editEntry } from '../../db/repo';
 import { undoLast } from '../../db/write';
 import { CONDITIONS, FINISHES, type CachedCard, type Condition, type Finish } from '../../db/types';
-import { KNOWN_LANGS } from '../../import/normalize';
+import { LanguageSelect } from '../../components/LanguagePicker';
 import { FINISH_LABEL, formatMoney, unitPrice } from '../../lib/format';
 import type { SearchItem } from '../../search/matcher';
 import { PrintingPicker } from '../import/CardSearch';
@@ -116,11 +116,7 @@ export function EntryEditDialog({ item, onClose }: { item: SearchItem; onClose: 
           </label>
           <label className="flex flex-1 flex-col gap-1">
             <span className="font-medium">Language</span>
-            <select className="select" value={language} onChange={(e) => setLanguage(e.target.value)}>
-              {KNOWN_LANGS.map((l) => (
-                <option key={l}>{l}</option>
-              ))}
-            </select>
+            <LanguageSelect value={language} onChange={setLanguage} />
           </label>
         </div>
         <div>

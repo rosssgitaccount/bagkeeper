@@ -12,6 +12,16 @@ describe('voice commands', () => {
     expect(types('stop')).toEqual(['stop']);
   });
 
+  it('understands languages', () => {
+    const langs = (text: string) => parseCommands(normalizeSpeech(text)).commands.map((c) => (c.type === 'language' ? c.language : c.type));
+    expect(langs('Japanese')).toEqual(['ja']);
+    expect(langs('japanese next')).toEqual(['ja', 'next']);
+    expect(langs('english')).toEqual(['en']);
+    expect(langs('traditional chinese')).toEqual(['zht']);
+    expect(langs('chinese')).toEqual(['zhs']);
+    expect(langs('german foil')).toEqual(['de', 'finish']);
+  });
+
   it('prefers longer phrases', () => {
     expect(types('non-foil')).toEqual(['nonfoil']);
     expect(types('non foil')).toEqual(['nonfoil']);

@@ -10,6 +10,7 @@ import { FillBar } from '../../components/FillBar';
 import { Icon } from '../../components/Icon';
 import { CardImage } from '../../components/CardImage';
 import { FoilMark } from '../../components/FoilMark';
+import { LangMark } from '../../components/LanguagePicker';
 import { formatDate, formatMoney, unitPrice } from '../../lib/format';
 import { EntryEditDialog } from './EntryEditDialog';
 import { BagCheck } from './BagCheck';
@@ -481,6 +482,7 @@ function BagScreen() {
                     <div className="flex min-w-0 items-center gap-1.5">
                       <span className="truncate text-sm font-medium">{i.name}</span>
                       <FoilMark finish={i.entry.finish} />
+                      <LangMark language={i.entry.language} />
                       {(() => {
                         const vf = valueFlag(i.card, i.entry.finish, settings);
                         return vf ? (
@@ -493,7 +495,6 @@ function BagScreen() {
                     <div className="truncate text-xs text-muted">
                       {i.card?.set.toUpperCase()} #{i.card?.collector_number}
                       {i.entry.condition !== 'NM' && ` · ${i.entry.condition}`}
-                      {i.entry.language !== 'en' && ` · ${i.entry.language}`}
                       {i.entry.tags.length > 0 && ` · ${i.entry.tags.map((t) => `#${t}`).join(' ')}`}
                     </div>
                   </Link>
@@ -524,7 +525,10 @@ function BagScreen() {
                   <CardImage card={i.card} name={i.name} />
                   <span className="absolute right-1 top-1 rounded bg-black/75 px-1 text-xs font-bold text-white">×{i.entry.quantity}</span>
                   {positions.size > 0 && <span className="absolute left-1 top-1 rounded bg-black/75 px-1 font-mono text-xs font-bold text-white">{positions.get(i.entry.id)}</span>}
-                  <FoilMark finish={i.entry.finish} className="absolute bottom-1 left-1" />
+                  <span className="absolute bottom-1 left-1 flex gap-0.5">
+                    <FoilMark finish={i.entry.finish} />
+                    <LangMark language={i.entry.language} />
+                  </span>
                 </button>
               ))}
             </div>

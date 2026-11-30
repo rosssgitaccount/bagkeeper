@@ -7,7 +7,8 @@ import { useCollection, useOnline } from '../../db/hooks';
 import { editCopies, markEntriesChecked, removeOneCopy } from '../../db/repo';
 import { undoLast } from '../../db/write';
 import { CONDITIONS, FINISHES, type Entry } from '../../db/types';
-import { KNOWN_LANGS } from '../../import/normalize';
+import { LangMark, LanguageButtons } from '../../components/LanguagePicker';
+import { languageName } from '../../lib/languages';
 import { FINISH_LABEL, formatMoney, unitPrice, usdPrice } from '../../lib/format';
 import type { SearchItem } from '../../search/matcher';
 import { PrintingPicker } from '../import/CardSearch';
@@ -136,6 +137,11 @@ export function BagCheck({
         e.preventDefault();
         return setAllCopies((v) => !v);
       }
+      if (e.key === 'j') {
+        // J flips between Japanese and English, the most common pair.
+        e.preventDefault();
+        return command.current({ type: 'language', language: slides[Math.min(index, slides.length - 1)]?.item.entry.language === 'ja' ? 'en' : 'ja' });
+      }
       const cmd = KEYS[e.key];
       if (!cmd) return;
       // Don't let Space/Enter also "click" whichever button was clicked last.
@@ -157,8 +163,10 @@ export function BagCheck({
   const apply = async (patch: Partial<Pick<Entry, 'scryfallId' | 'finish' | 'condition' | 'language'>>, what: string) => {
     setBusy(true);
     try {
-      const newId = await editCopies(e.id, allCopies ? stack : 1, patch);
-      if (newId && newId !== e.id) setExtraIds((x) => [...x, newId]);
+      // "This card" changes the copy on screen, which keeps its place in the bag.
+      const ids = await editCopies(e.id, allCopies ? stack : 1, patch, slide.copy);
+      const fresh = ids.filter((id) => id !== e.id);
+      if (fresh.length) setExtraIds((x) => [...x, ...fresh]);
       toast.show({
         message: `${item.name}: ${what}${stack > 1 ? (allCopies ? ` (all ${stack})` : ' (this card)') : ''}`,
         tone: 'success',
@@ -236,6 +244,9 @@ export function BagCheck({
       case 'condition':
         if (e.condition !== cmd.condition) void apply({ condition: cmd.condition }, cmd.condition);
         break;
+      case 'language':
+        if (e.language !== cmd.language) void apply({ language: cmd.language }, languageName(cmd.language));
+        break;
       case 'scope':
         setAllCopies(cmd.all);
         break;
@@ -283,7 +294,7 @@ export function BagCheck({
             <>
               <span className={`mr-1 inline-block h-2 w-2 rounded-full align-middle ${voice.live ? 'animate-pulse bg-danger' : 'bg-muted'}`} aria-hidden="true" />
               {voice.live ? 'Say any button: ' : 'Microphone reconnecting… '}
-              <b>Next</b>, <b>Previous</b>/<b>back</b>, <b>Normal</b>, <b>Foil</b>, <b>Etched</b>, <b>NM</b>, <b>LP</b>, <b>MP</b>, <b>HP</b>, <b>DMG</b>, <b>Change this card</b>, <b>Change all</b>, <b>Change version</b>, <b>Remove this card</b>, <b>Done</b>, <b>stop</b>. Say a set code or number to switch version: <b>M19</b>, <b>146 of 280</b>.
+              <b>Next</b>, <b>Previous</b>/<b>back</b>, <b>Normal</b>, <b>Foil</b>, <b>Etched</b>, <b>NM</b>, <b>LP</b>, <b>MP</b>, <b>HP</b>, <b>DMG</b>, a language (<b>English</b>, <b>Japanese</b>, <b>German</b>…), <b>Change this card</b>, <b>Change all</b>, <b>Change version</b>, <b>Remove this card</b>, <b>Done</b>, <b>stop</b>. Say a set code or number to switch version: <b>M19</b>, <b>146 of 280</b>.
               {voice.lastAction && Date.now() - voice.lastAction.at < 4000 && (
                 <span key={voice.lastAction.at} className="ml-1 rounded bg-accent px-1.5 py-0.5 font-semibold text-black">✓ {voice.lastAction.text}</span>
               )}
@@ -308,7 +319,10 @@ export function BagCheck({
           >
             <CardImage card={item.card} name={item.name} size="normal" eager />
             <span className="absolute left-2 top-2 rounded bg-black/75 px-1.5 py-0.5 font-mono text-sm font-bold text-white">#{slide.pos}</span>
-            <FoilMark finish={e.finish} className="absolute bottom-2 left-2 text-xs" />
+            <span className="absolute bottom-2 left-2 flex items-center gap-1">
+              <FoilMark finish={e.finish} className="text-xs" />
+              <LangMark language={e.language} className="px-1.5 py-0.5 text-sm" />
+            </span>
             {stack > 1 && (
               <span className="absolute right-2 top-2 rounded bg-warn px-1.5 py-0.5 text-sm font-bold text-black shadow">×{stack} in a row</span>
             )}
@@ -404,6 +418,11 @@ export function BagCheck({
             </div>
           </div>
 
+          <div>
+            <div className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted">Language</div>
+            <LanguageButtons value={e.language} disabled={busy} onChange={(l) => void apply({ language: l }, languageName(l))} />
+          </div>
+
           <div className="flex items-end gap-2">
             <div className="flex-1">
               <div className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted">Version</div>
@@ -419,14 +438,6 @@ export function BagCheck({
                 </button>
               )}
             </div>
-            <label className="flex flex-col">
-              <span className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted">Language</span>
-              <select className="select" value={e.language} disabled={busy} onChange={(ev) => void apply({ language: ev.target.value }, ev.target.value)}>
-                {KNOWN_LANGS.map((l) => (
-                  <option key={l}>{l}</option>
-                ))}
-              </select>
-            </label>
           </div>
           {!online && <p className="text-xs text-warn">Changing the version needs a connection.</p>}
           <button
@@ -457,7 +468,7 @@ export function BagCheck({
       </div>
 
       <p className="hidden border-t border-line px-4 pt-2 text-center text-xs text-muted sm:block">
-        Keys: <b>Space</b> or <b>→</b> next · <b>←</b> back · <b>F</b> foil · <b>N</b> normal · <b>E</b> etched · <b>1–5</b> NM/LP/MP/HP/DMG · <b>A</b> all copies · <b>V</b> version · <b>Delete</b> remove this card · <b>M</b> voice
+        Keys: <b>Space</b> or <b>→</b> next · <b>←</b> back · <b>F</b> foil · <b>N</b> normal · <b>E</b> etched · <b>1–5</b> NM/LP/MP/HP/DMG · <b>J</b> Japanese/English · <b>A</b> all copies · <b>V</b> version · <b>Delete</b> remove this card · <b>M</b> voice
       </p>
       <div className="flex gap-2 border-t border-line bg-bg px-4 py-3 sm:border-t-0 lg:mx-auto lg:w-full lg:max-w-3xl" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
         <button className="btn flex-1" disabled={at === 0} onClick={() => go(-1)}>

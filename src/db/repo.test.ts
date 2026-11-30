@@ -15,6 +15,7 @@ import {
   backfillBagOrder,
   editEntry,
   editCopies,
+  bagOrder,
   removeOneCopy,
   isEntryChecked,
   markEntriesChecked,
@@ -390,6 +391,26 @@ describe('editing some copies of a stack', () => {
     expect((await db.entries.get(hawk.entry.id))?.condition).toBe('LP');
     await undoLast();
     expect((await db.entries.get(hawk.entry.id))?.condition).toBe('NM');
+  });
+
+  it('keeps the changed copy at its own spot in the bag', async () => {
+    const box = await createBox({ type: 'monster3200' });
+    const bag = await createBag({ boxId: box.id, row: 1 });
+    const add = (id: string, qty: number) => write((w) => addToLocation(w, { scryfallId: id, finish: 'nonfoil', condition: 'NM', language: 'en' }, qty, 'bag', bag.id));
+    await add('opt', 1);
+    const hawk = await add('hawk', 4);
+    await add('bolt', 1);
+    const order = async () => (await entriesAt('bag', bag.id)).sort(bagOrder).map((e) => `${e.scryfallId}:${e.language}x${e.quantity}`);
+    // The front copy changes: it stays in front of the other three.
+    await editCopies(hawk.entry.id, 1, { language: 'ja' }, 1);
+    expect(await order()).toEqual(['opt:enx1', 'hawk:jax1', 'hawk:enx3', 'bolt:enx1']);
+    await undoLast();
+    // A middle copy (copy 2 of 4) splits the stack around it.
+    const ids = await editCopies(hawk.entry.id, 1, { language: 'ja' }, 2);
+    expect(await order()).toEqual(['opt:enx1', 'hawk:enx1', 'hawk:jax1', 'hawk:enx2', 'bolt:enx1']);
+    expect(ids).toHaveLength(2);
+    await undoLast();
+    expect(await order()).toEqual(['opt:enx1', 'hawk:enx4', 'bolt:enx1']);
   });
 });
 

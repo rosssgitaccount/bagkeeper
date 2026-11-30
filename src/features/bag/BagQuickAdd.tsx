@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Dialog } from '../../components/Dialog';
 import { CardImage } from '../../components/CardImage';
 import { FoilMark } from '../../components/FoilMark';
+import { LangMark, LanguageButtons } from '../../components/LanguagePicker';
+import { languageName } from '../../lib/languages';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import { useCollection, useOnline } from '../../db/hooks';
@@ -25,6 +27,8 @@ export function BagQuickAdd({ bagId, label, onClose }: { bagId: string; label: s
   const [qty, setQty] = useState(1);
   const [finish, setFinish] = useState<Finish>('nonfoil');
   const [condition, setCondition] = useState<Condition>('NM');
+  // Kept between cards: a run of Japanese cards stays Japanese until you change it.
+  const [language, setLanguage] = useState('en');
   const [busy, setBusy] = useState(false);
   const [added, setAdded] = useState(0);
   const [round, setRound] = useState(0);
@@ -37,12 +41,12 @@ export function BagQuickAdd({ bagId, label, onClose }: { bagId: string; label: s
     try {
       const plan = { chunks: [makeChunk(slot, 'existing', slot.physical + slot.reserved, 0, qty, Array<string>(qty).fill(card.name))], newBags: [] };
       await commitImport({
-        rows: [{ row: { line: 1, name: card.name, quantity: qty, finish, condition, language: 'en', setCode: card.set, collectorNumber: card.collector_number }, card }],
+        rows: [{ row: { line: 1, name: card.name, quantity: qty, finish, condition, language, setCode: card.set, collectorNumber: card.collector_number }, card }],
         source: 'quickadd',
         targetMode: 'bag',
         plan,
       });
-      toast.show({ message: `Added ${qty}× ${card.name} to ${label}`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+      toast.show({ message: `Added ${qty}× ${card.name}${language !== 'en' ? ` (${languageName(language)})` : ''} to ${label}`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
       setAdded((n) => n + qty);
       // Ready for the next card.
       setCard(null);
@@ -98,6 +102,7 @@ export function BagQuickAdd({ bagId, label, onClose }: { bagId: string; label: s
               <div className="flex items-center gap-1.5 font-semibold">
                 <span className="truncate">{card.name}</span>
                 <FoilMark finish={finish} />
+                <LangMark language={language} />
               </div>
               <div className="text-xs text-muted">
                 {card.set_name} · {card.set.toUpperCase()} #{card.collector_number} · {formatMoney(unitPrice(card, finish, settings), settings.currency)}
@@ -120,6 +125,10 @@ export function BagQuickAdd({ bagId, label, onClose }: { bagId: string; label: s
                 {c}
               </button>
             ))}
+          </div>
+          <div>
+            <div className="mb-1 text-sm font-medium">Language</div>
+            <LanguageButtons value={language} onChange={setLanguage} />
           </div>
           <div className="flex items-center gap-2 text-sm">
             <span className="font-medium">Quantity</span>

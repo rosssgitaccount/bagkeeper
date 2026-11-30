@@ -19,7 +19,7 @@ import { cacheScryfallCards } from '../../scryfall/cache';
 import { Spinner } from '../../components/FillBar';
 import { locationPath } from '../search/ResultViews';
 import { CONDITIONS, type Entry, type PullList } from '../../db/types';
-import { KNOWN_LANGS } from '../../import/normalize';
+import { LanguageSelect } from '../../components/LanguagePicker';
 import { normalizeName } from '../../lib/text';
 
 function TagEditor({ entry }: { entry: Entry }) {
@@ -223,11 +223,7 @@ export default function CardScreen() {
                         <option key={c}>{c}</option>
                       ))}
                     </select>
-                    <select className="select h-9 min-h-[36px] py-0 text-sm" value={e.language} aria-label="Language" onChange={(ev) => updateEntry(e.id, { language: ev.target.value })}>
-                      {KNOWN_LANGS.map((l) => (
-                        <option key={l}>{l}</option>
-                      ))}
-                    </select>
+                    <LanguageSelect className="select h-9 min-h-[36px] py-0 text-sm" value={e.language} onChange={(l) => updateEntry(e.id, { language: l })} />
                     <span className="text-muted">{formatMoney(unitPrice(item.card, e.finish, settings), settings.currency)} ea</span>
                     <span className="flex-1" />
                     {e.locationType !== 'out' && (

@@ -7,6 +7,7 @@ export type VoiceCommand =
   | { type: 'prev' }
   | { type: 'finish'; finish: Finish }
   | { type: 'condition'; condition: Condition }
+  | { type: 'language'; language: string }
   | { type: 'scope'; all: boolean }
   /** implicit: a set code or number said on its own, without the word "version". */
   | { type: 'version'; spoken?: string; implicit?: boolean }
@@ -89,6 +90,22 @@ const PHRASES: [string, VoiceCommand][] = [
   ['finished', { type: 'done' }],
   ['all', { type: 'scope', all: true }],
   ['stop', { type: 'stop' }],
+  // Language buttons: say the language
+  ['english', { type: 'language', language: 'en' }],
+  ['japanese', { type: 'language', language: 'ja' }],
+  ['japan', { type: 'language', language: 'ja' }],
+  ['german', { type: 'language', language: 'de' }],
+  ['french', { type: 'language', language: 'fr' }],
+  ['italian', { type: 'language', language: 'it' }],
+  ['spanish', { type: 'language', language: 'es' }],
+  ['portuguese', { type: 'language', language: 'pt' }],
+  ['korean', { type: 'language', language: 'ko' }],
+  ['russian', { type: 'language', language: 'ru' }],
+  ['chinese', { type: 'language', language: 'zhs' }],
+  ['simplified chinese', { type: 'language', language: 'zhs' }],
+  ['chinese simplified', { type: 'language', language: 'zhs' }],
+  ['traditional chinese', { type: 'language', language: 'zht' }],
+  ['chinese traditional', { type: 'language', language: 'zht' }],
 ];
 PHRASES.sort((a, b) => b[0].split(' ').length - a[0].split(' ').length);
 
