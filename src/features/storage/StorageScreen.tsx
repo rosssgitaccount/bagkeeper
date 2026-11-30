@@ -14,23 +14,33 @@ import { undoLast } from '../../db/write';
 import { HealthCard } from './HealthCard';
 import { formatLabel } from '../../lib/labels';
 import { isBinderWorthy } from '../../storage/binder';
+import { rowLimit } from '../../storage/model';
 import { CardImage } from '../../components/CardImage';
 import type { Entry } from '../../db/types';
 
 function BoxDialog({ open, onClose, box }: { open: boolean; onClose: () => void; box?: Box }) {
-  const { boxes } = useCollection();
+  const { boxes, bags, settings } = useCollection();
   const nextNumber = boxes.reduce((m, b) => Math.max(m, b.number), 0) + 1;
   const [name, setName] = useState(box?.name ?? '');
   const [type, setType] = useState<BoxType>(box?.type ?? 'monster3200');
   const [rows, setRows] = useState(box?.rows ?? 4);
   const [number, setNumber] = useState(box?.number ?? nextNumber);
   const [notes, setNotes] = useState(box?.notes ?? '');
+  // '' = use the default from Settings.
+  const [perRow, setPerRow] = useState(box?.bagsPerRow !== undefined ? String(box.bagsPerRow) : '');
   const [error, setError] = useState<string | null>(null);
+  const bagsPerRow = perRow.trim() === '' ? undefined : Math.max(0, Math.round(Number(perRow) || 0));
+  const limit = rowLimit({ bagsPerRow }, settings.maxBagsPerRow);
+  const overfull = box && limit
+    ? Array.from({ length: rows }, (_, i) => i + 1)
+        .map((r) => ({ r, n: bags.filter((b) => b.boxId === box.id && b.row === r).length }))
+        .filter((x) => x.n > limit)
+    : [];
   const save = async () => {
     setError(null);
     try {
-      if (box) await updateBox(box.id, { name: name.trim() || `Box ${number}`, type, rows: Math.max(1, rows), number, notes });
-      else await createBox({ name, type, rows, number, notes });
+      if (box) await updateBox(box.id, { name: name.trim() || `Box ${number}`, type, rows: Math.max(1, rows), bagsPerRow, number, notes });
+      else await createBox({ name, type, rows, bagsPerRow, number, notes });
       onClose();
     } catch (e) {
       setError((e as Error).message);
@@ -81,6 +91,28 @@ function BoxDialog({ open, onClose, box }: { open: boolean; onClose: () => void;
             <input className="input" type="number" min={1} max={20} value={rows} onChange={(e) => setRows(Math.max(1, Number(e.target.value) || 1))} />
           </label>
         </div>
+        <label className="flex flex-col gap-1 text-sm font-medium">
+          Bags per row
+          <input
+            className="input"
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={500}
+            placeholder={`Default: ${settings.maxBagsPerRow || 'no limit'}`}
+            value={perRow}
+            onChange={(e) => setPerRow(e.target.value)}
+          />
+          <span className="text-xs font-normal text-muted">
+            How many team bags fit in one row of this box. When a row is full, new bags go to the next row. Leave blank to use the default from Settings
+            ({settings.maxBagsPerRow || 'no limit'}); 0 = no limit.
+          </span>
+          {overfull.length > 0 && (
+            <span className="text-xs font-normal text-warn">
+              {overfull.map((x) => `Row ${x.r} already has ${x.n} bags`).join(', ')}. Nothing is moved; only new bags follow the limit.
+            </span>
+          )}
+        </label>
         <label className="flex flex-col gap-1 text-sm font-medium">
           Name
           <input className="input" placeholder={`Box ${number}`} value={name} onChange={(e) => setName(e.target.value)} />
@@ -199,6 +231,7 @@ export default function StorageScreen() {
                 <h2 className="font-bold">{box.name}</h2>
                 <span className="text-xs text-muted">
                   B{box.number} · {BOX_TYPES.find((t) => t.value === box.type)?.label} · {boxSlots.length} bags · {total} cards
+                  {rowLimit(box, settings.maxBagsPerRow) ? ` · ${rowLimit(box, settings.maxBagsPerRow)} per row` : ''}
                 </span>
                 <span className="flex-1" />
                 <Link className="btn btn-sm" to={`/labels?box=${box.id}`} aria-label={`Print labels for ${box.name}`}>
@@ -214,14 +247,28 @@ export default function StorageScreen() {
               <div className="flex flex-col divide-y divide-line">
                 {Array.from({ length: box.rows }, (_, i) => i + 1).map((row) => {
                   const rowSlots = boxSlots.filter((s) => s.row === row).sort((a, b) => a.position - b.position);
+                  const limit = rowLimit(box, settings.maxBagsPerRow);
+                  const full = limit > 0 && rowSlots.length >= limit;
                   const shown = onlyLow ? rowSlots.filter((s) => ['low', 'empty'].includes(fillStatus(s, thresholds))) : rowSlots;
                   return (
                     <div key={row} className="p-3">
                       <div className="mb-2 flex items-center gap-2">
                         <span className="text-xs font-semibold uppercase tracking-wider text-muted">Row {row}</span>
+                        {limit > 0 && (
+                          <span className={`text-xs tabular-nums ${full ? 'text-muted' : 'text-muted/80'}`}>
+                            {rowSlots.length}/{limit} bags
+                          </span>
+                        )}
+                        {full && (
+                          <span className="rounded bg-raised px-1.5 text-[10px] font-bold uppercase leading-4 text-muted" title="This row has reached its bags-per-row limit">
+                            Row full
+                          </span>
+                        )}
                         <span className="flex-1" />
                         <button
                           className="btn btn-sm btn-ghost"
+                          disabled={full}
+                          title={full ? `Row ${row} is full (${limit} bags). Change the limit in the box settings.` : undefined}
                           onClick={async () => {
                             const bag = await createBag({ boxId: box.id, row });
                             toast.show({ message: `Created ${formatLabel(settings.labelFormat, box.number, row, bag.position)}`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });

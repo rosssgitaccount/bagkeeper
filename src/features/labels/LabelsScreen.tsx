@@ -6,7 +6,8 @@ import { getMeta, setMeta } from '../../db/db';
 import { PageHeader, EmptyState } from '../../components/EmptyState';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
-import { compareSlots } from '../../storage/model';
+import { compareSlots, nextSlotAfter, rowLimit } from '../../storage/model';
+import { toSlotBoxes } from '../../storage/slots';
 import { PREPRINTED_KEY, formatLabel } from '../../lib/labels';
 
 export function bagUrl(label: string): string {
@@ -120,10 +121,28 @@ export default function LabelsScreen() {
   const chosen: LabelItem[] = useMemo(() => {
     if (ahead) {
       if (!box) return [];
-      return Array.from({ length: Math.max(0, Math.min(500, count)) }, (_, i) => {
-        const label = formatLabel(settings.labelFormat, box.number, aheadRow, from + i);
-        return { key: label, label, place: `${box.name} · row ${aheadRow} · position ${from + i}` };
-      });
+      // Walk forward slot by slot; a full row (bags-per-row limit) continues on the next row or box.
+      const sboxes = toSlotBoxes(boxes);
+      const out: LabelItem[] = [];
+      let cur = { boxId: box.id, row: aheadRow, position: from };
+      const limit = rowLimit(box, settings.maxBagsPerRow);
+      // Once the labels leave the chosen row, skip positions that already have a bag.
+      const taken = new Set(slots.map((s) => `${s.boxId}|${s.row}|${s.position}`));
+      const advance = (from: typeof cur) => {
+        let next = nextSlotAfter(sboxes, from, settings.maxBagsPerRow);
+        for (let guard = 0; guard < 5000 && (next.boxId !== box.id || next.row !== aheadRow) && taken.has(`${next.boxId}|${next.row}|${next.position}`); guard++) {
+          next = nextSlotAfter(sboxes, next, settings.maxBagsPerRow);
+        }
+        return next;
+      };
+      if (limit && cur.position > limit) cur = advance({ ...cur, position: limit });
+      for (let i = 0; i < Math.max(0, Math.min(500, count)); i++) {
+        const bx = boxes.find((b) => b.id === cur.boxId) ?? box;
+        const label = formatLabel(settings.labelFormat, bx.number, cur.row, cur.position);
+        out.push({ key: label, label, place: `${bx.name} · row ${cur.row} · position ${cur.position}` });
+        cur = advance(cur);
+      }
+      return out;
     }
     let list = slots;
     if (bagParam) {
@@ -136,7 +155,7 @@ export default function LabelsScreen() {
       const bx = boxes.find((b) => b.id === s.boxId);
       return { key: s.id, label: labelOf(s.id), nickname: bag?.nickname, place: `${bx?.name ?? 'Box'} · row ${s.row} · position ${s.position}` };
     });
-  }, [ahead, box, count, from, aheadRow, settings.labelFormat, slots, bags, boxes, bagParam, boxParam, labelOf]);
+  }, [ahead, box, count, from, aheadRow, settings.labelFormat, settings.maxBagsPerRow, slots, bags, boxes, bagParam, boxParam, labelOf]);
 
   const already = ahead ? chosen.filter((c) => preprinted.includes(c.label)).length : 0;
 
@@ -264,7 +283,7 @@ export default function LabelsScreen() {
                     </label>
                   </div>
                   <p className="text-xs text-muted">
-                    {chosen[0]?.label} to {chosen[chosen.length - 1]?.label}. One full page is {fmt.perPage}, so no paper is wasted. Starts after the last bag in this row (position {nextFree}). Labels
+                    {chosen[0]?.label} to {chosen[chosen.length - 1]?.label}. One full page is {fmt.perPage}, so no paper is wasted. Starts after the last bag in this row (position {nextFree}); a full row continues on the next one. Labels
                     printed here are remembered, so imports that open these bags won't ask you to print them again.
                     {already > 0 && <span className="text-warn"> {already} of these were already printed ahead.</span>}
                   </p>

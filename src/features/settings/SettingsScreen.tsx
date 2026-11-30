@@ -302,7 +302,8 @@ export default function SettingsScreen() {
 
       <Section title="Bags & labels">
         <NumberSetting label="Default bag capacity" value={settings.defaultCapacity} min={1} max={2000} onSave={(n) => save({ defaultCapacity: Math.round(n) })} />
-        <NumberSetting label="Max bags per row (0 = unlimited)" value={settings.maxBagsPerRow} min={0} max={500} onSave={(n) => save({ maxBagsPerRow: Math.round(n) })} />
+        <NumberSetting label="Bags per row (0 = no limit)" value={settings.maxBagsPerRow} min={0} max={500} onSave={(n) => save({ maxBagsPerRow: Math.round(n) })} />
+        <p className="-mt-1 text-xs text-muted">When a row is full, new bags start the next row. Boxes of a different size can have their own number: Storage → the box's ⚙ button → Bags per row.</p>
         <label className="flex flex-col gap-1 text-sm">
           Label format
           <select

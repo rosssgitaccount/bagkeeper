@@ -20,6 +20,8 @@ export interface Box {
   name: string;
   type: BoxType;
   rows: number;
+  /** Bags that fit in one row of this box. Undefined = the default from Settings; 0 = no limit. */
+  bagsPerRow?: number;
   notes?: string;
   createdAt: number;
   updatedAt: number;
@@ -221,7 +223,7 @@ export interface Settings {
   countPulledAsInBag: boolean;
   currency: Currency;
   cadMultiplier: number;
-  /** 0 = unlimited bags per row. */
+  /** Default bags per row for boxes without their own limit. 0 = unlimited. */
   maxBagsPerRow: number;
   /** Cards worth more than this (USD, TCGplayer market via Scryfall) belong in the binder. 0 = off. */
   binderThreshold: number;

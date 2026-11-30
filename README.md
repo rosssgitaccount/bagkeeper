@@ -80,6 +80,7 @@ B1-R2-07
 
 - Boxes: Monster 3200 (4 rows), Shoebox 1600 (2 rows), 800-count (1 row) or Custom.
 - Bags default to a capacity of 50 cards (change the default in Settings or per bag).
+- **Bags per row**: set how many team bags fit in one row (Settings → Bags per row for every box, or per box with the ⚙ button on the Storage map for boxes of a different size; 0 = no limit). Each row on the Storage map shows `12/21 bags`, and a full row says **Row full** and won't take another bag. Imports and printed-ahead labels continue on the next row (then the next box) instead of running past the limit. Changing the limit never moves existing bags.
 - **Bag order**: Bagkeeper remembers the order cards went into each bag. An import puts card 1 (the top of your stack) first; cards added later (top-offs, moves, returned decks) go to the back. A bag's page lists cards in bag order with their positions (`#1`, `#2–3`, …), back to front, or A–Z.
 - **Front card**: every bag on the Storage map and on its own page shows its front card (card 1) with a picture, an easy way to spot the bag.
 - Order is only as good as the list you import: identical cards in one stack share a row (e.g. ManaBox's Quantity column), so they show at the position of the first copy.

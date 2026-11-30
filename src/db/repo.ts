@@ -21,7 +21,7 @@ import { uuid } from '../lib/ids';
 import { formatLabel } from '../lib/labels';
 import { nextFreePosition, splitRowsByChunks } from '../import/allocator';
 import type { AllocationPlan } from '../storage/model';
-import { describeChunk } from '../storage/model';
+import { describeChunk, rowLimit } from '../storage/model';
 import type { ImportRow } from '../import/types';
 import { computeSlotBags } from '../storage/slots';
 import { newlyLowBags } from '../storage/health';
@@ -53,7 +53,7 @@ export const BOX_TYPES: { value: BoxType; label: string; rows: number }[] = [
   { value: 'custom', label: 'Custom', rows: 1 },
 ];
 
-export async function createBox(input: { name?: string; type: BoxType; rows?: number; notes?: string; number?: number }): Promise<Box> {
+export async function createBox(input: { name?: string; type: BoxType; rows?: number; bagsPerRow?: number; notes?: string; number?: number }): Promise<Box> {
   const boxes = await db.boxes.toArray();
   const number = input.number ?? boxes.reduce((m, b) => Math.max(m, b.number), 0) + 1;
   if (boxes.some((b) => b.number === number)) throw new Error(`Box ${number} already exists`);
@@ -64,6 +64,7 @@ export async function createBox(input: { name?: string; type: BoxType; rows?: nu
     name: input.name?.trim() || `Box ${number}`,
     type: input.type,
     rows: Math.max(1, input.rows ?? BOX_TYPES.find((t) => t.value === input.type)?.rows ?? 1),
+    bagsPerRow: input.bagsPerRow,
     notes: input.notes,
     createdAt: now,
     updatedAt: now,
@@ -112,6 +113,10 @@ export async function createBag(input: { boxId: string; row: number; position?: 
   if (input.row < 1 || input.row > box.rows) throw new Error(`${box.name} has rows 1–${box.rows}`);
   const all = await db.bags.where('boxId').equals(input.boxId).toArray();
   const position = input.position ?? nextFreePosition(all, input.boxId, input.row);
+  if (input.position === undefined) {
+    const limit = rowLimit(box, (await getSettings()).maxBagsPerRow);
+    if (limit && position > limit) throw new Error(`Row ${input.row} is full (${limit} bags). Use another row, or raise this box's bags-per-row limit.`);
+  }
   await assertSlotFree(input.boxId, input.row, position);
   const now = Date.now();
   const bag: Bag = {

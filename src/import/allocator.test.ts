@@ -61,6 +61,32 @@ describe('autoFill allocator', () => {
     ]);
   });
 
+  it("uses each box's own bags-per-row limit over the default", () => {
+    const boxes: SlotBox[] = [
+      { id: 'box1', number: 1, rows: 1, bagsPerRow: 2 },
+      { id: 'box2', number: 2, rows: 2 },
+    ];
+    // Box 1 holds 2 per row; box 2 has no limit of its own, so the default (3) applies.
+    const plan = autoFill(names(6 * 75), { boxId: 'box1', row: 1, position: 1 }, [], boxes, { ...opts, maxBagsPerRow: 3 });
+    expect(plan.chunks.map((c) => [c.boxNumber, c.row, c.position])).toEqual([
+      [1, 1, 1],
+      [1, 1, 2],
+      [2, 1, 1],
+      [2, 1, 2],
+      [2, 1, 3],
+      [2, 2, 1],
+    ]);
+    // A box limit of 0 means no limit even when the default has one.
+    const open = autoFill(names(3 * 75), { boxId: 'box1', row: 1, position: 1 }, [], [{ id: 'box1', number: 1, rows: 1, bagsPerRow: 0 }], { ...opts, maxBagsPerRow: 2 });
+    expect(open.chunks.map((c) => c.position)).toEqual([1, 2, 3]);
+  });
+
+  it('refuses a new bag in a full row', () => {
+    const bags = [bag('a', 1, 1, 10), bag('b', 1, 2, 10)];
+    expect(() => newBagPlan(names(5), { id: 'box1', number: 1, rows: 4, bagsPerRow: 2 }, 1, bags, opts)).toThrow(/full/);
+    expect(newBagPlan(names(5), { id: 'box1', number: 1, rows: 4, bagsPerRow: 3 }, 1, bags, opts).newBags[0]).toMatchObject({ position: 3 });
+  });
+
   it('respects per-bag capacity and reserved space', () => {
     const bags = [bag('small', 1, 1, 0, { capacity: 10 }), bag('pulled', 1, 2, 50, { reserved: 20 })];
     const plan = autoFill(names(20), { boxId: 'box1', row: 1, position: 1 }, bags, BOXES, opts);

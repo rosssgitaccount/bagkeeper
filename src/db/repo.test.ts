@@ -44,6 +44,21 @@ async function entriesAt(locationType: string, locationId: string): Promise<Entr
 
 beforeEach(reset);
 
+describe('bags per row', () => {
+  it("won't add a bag to a full row, and a box's own limit overrides the default", async () => {
+    const box = await createBox({ type: 'monster3200', bagsPerRow: 2 });
+    await createBag({ boxId: box.id, row: 1 });
+    await createBag({ boxId: box.id, row: 1 });
+    await expect(createBag({ boxId: box.id, row: 1 })).rejects.toThrow(/full/);
+    // Other rows of the same box still have room.
+    await expect(createBag({ boxId: box.id, row: 2 })).resolves.toMatchObject({ row: 2, position: 1 });
+    // No limit of its own and the default is 0 (no limit): any number fits.
+    const open = await createBox({ type: 'monster3200' });
+    for (let i = 0; i < 3; i++) await createBag({ boxId: open.id, row: 1 });
+    expect(await db.bags.where('boxId').equals(open.id).count()).toBe(3);
+  });
+});
+
 describe('merge rule', () => {
   it('increments quantity for the same card + finish + condition + language in the same location', async () => {
     const box = await createBox({ type: 'monster3200' });

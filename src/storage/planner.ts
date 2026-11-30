@@ -3,6 +3,7 @@ import {
   freeSpace,
   makeChunk,
   nextSlotAfter,
+  rowLimit,
   occupied,
   proximity,
   tempBagId,
@@ -77,7 +78,8 @@ export function recommendPlacement(names: string[], bags: SlotBag[], boxes: Slot
     let maxPos = 0;
     for (const b of bags) if (b.boxId === rowRef.boxId && b.row === rowRef.row) maxPos = Math.max(maxPos, b.position);
     let cursor = { boxId: rowRef.boxId, row: rowRef.row, position: maxPos + 1 };
-    if (opts.maxBagsPerRow && cursor.position > opts.maxBagsPerRow) cursor = nextSlotAfter(boxes, { ...cursor, position: cursor.position - 1 }, opts.maxBagsPerRow);
+    const startLimit = rowLimit(boxById.get(cursor.boxId), opts.maxBagsPerRow);
+    if (startLimit && cursor.position > startLimit) cursor = nextSlotAfter(boxes, { ...cursor, position: cursor.position - 1 }, opts.maxBagsPerRow);
     let guard = 0;
     while (used < total) {
       if (++guard > 100000) throw new Error('No room for new bags.');

@@ -2,6 +2,7 @@ import {
   freeSpace,
   makeChunk,
   nextSlotAfter,
+  rowLimit,
   occupied,
   tempBagId,
   compareSlots,
@@ -100,12 +101,15 @@ export function singleBag(names: string[], bag: SlotBag): AllocationPlan {
 /** Everything into a brand-new bag at the next free position of a box row. */
 export function newBagPlan(names: string[], box: SlotBox, row: number, bags: SlotBag[], opts: PlannerOptions): AllocationPlan {
   if (!names.length) return { chunks: [], newBags: [] };
+  const position = nextFreePosition(bags, box.id, row);
+  const limit = rowLimit(box, opts.maxBagsPerRow);
+  if (limit && position > limit) throw new Error(`Row ${row} of box ${box.number} is full (${limit} bags). Pick another row, or raise the bags-per-row limit for this box.`);
   const spec: NewBagSpec = {
     tempId: tempBagId(),
     boxId: box.id,
     boxNumber: box.number,
     row,
-    position: nextFreePosition(bags, box.id, row),
+    position,
     capacity: opts.defaultCapacity,
   };
   return { chunks: [makeChunk({ id: spec.tempId, ...spec }, 'new', 0, 0, names.length, names)], newBags: [spec] };

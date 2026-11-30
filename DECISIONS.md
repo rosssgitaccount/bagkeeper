@@ -44,7 +44,7 @@ Judgment calls made while building Bagkeeper from `PROMPT.md`, grouped by area.
 
 ## Allocation and bag health
 
-- **Auto-fill** walks positions from the start slot: existing open bags are filled to their free space (capacity − physical − reserved), full/reserved bags are skipped, missing positions become new bags. An optional "max bags per row" setting (default 0 = unlimited) wraps to the next row/box.
+- **Auto-fill** walks positions from the start slot: existing open bags are filled to their free space (capacity − physical − reserved), full/reserved bags are skipped, missing positions become new bags. A bags-per-row limit (Settings default, 0 = unlimited, overridable per box as `Box.bagsPerRow`) wraps to the next row/box; "+ Bag" and "New bag in row" refuse a full row rather than silently moving elsewhere, because the person picked that row on purpose.
 - **Recommended bags**: if one partial bag can hold everything left, the smallest-gap bag wins (ties: same box+row as the last used bag, then same box, then lowest position). If none can, the partial bag with the **most** room is topped off first (fewest splits), then it re-checks. Then empty bags (reusable first), then new bags at the next free position in the last-used bag's row.
 - **Low/empty flags**: a bag with only reserved (out) cards counts as low, not empty, when "count pulled cards" is on. Exactly 30% is not low; exactly 90% is nearly full.
 - The "is low" toast fires only when an action makes a bag *newly* low by removing cards.
