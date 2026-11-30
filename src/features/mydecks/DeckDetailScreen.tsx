@@ -20,6 +20,7 @@ import { resolveDecklist } from '../../decks/resolve';
 import { priceChanges } from '../../prices/changes';
 import type { SearchItem } from '../../search/matcher';
 import { DECK_FORMATS } from './MyDecksScreen';
+import { binderName } from '../../storage/binders';
 
 const TYPE_ORDER = ['Commander', 'Creature', 'Planeswalker', 'Battle', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Land', 'Other'];
 
@@ -31,10 +32,10 @@ function mainType(item: SearchItem): string {
 
 function RemoveDialog({ item, deck, onClose }: { item: SearchItem; deck: PullList; onClose: () => void }) {
   const toast = useToast();
-  const { labelOf, bags } = useCollection();
+  const { labelOf, bags, settings } = useCollection();
   const [qty, setQty] = useState(1);
   const e = item.entry;
-  const originBag = e.originLocationType === 'bag' && bags.some((b) => b.id === e.originLocationId) ? labelOf(e.originLocationId!) : e.originLocationType === 'binder' ? 'the Binder' : '';
+  const originBag = e.originLocationType === 'bag' && bags.some((b) => b.id === e.originLocationId) ? labelOf(e.originLocationId!) : e.originLocationType === 'binder' ? binderName(settings, e.originLocationId ?? 'binder') : '';
   const go = async (dest: 'original' | 'inbox' | 'delete') => {
     await removeFromDeck(e.id, qty, dest);
     onClose();
@@ -272,7 +273,7 @@ export default function DeckDetailScreen() {
           </h2>
           <ul className="card divide-y divide-line">
             {g.items.map((i) => {
-              const origin = i.entry.originLocationType === 'bag' && bags.some((b) => b.id === i.entry.originLocationId) ? labelOf(i.entry.originLocationId!) : i.entry.originLocationType === 'binder' ? 'Binder' : undefined;
+              const origin = i.entry.originLocationType === 'bag' && bags.some((b) => b.id === i.entry.originLocationId) ? labelOf(i.entry.originLocationId!) : i.entry.originLocationType === 'binder' ? binderName(settings, i.entry.originLocationId ?? 'binder') : undefined;
               return (
                 <li key={i.entry.id} className="flex items-center gap-3 px-3 py-2">
                   <span className="w-6 shrink-0 text-right font-semibold tabular-nums">{i.entry.quantity}</span>

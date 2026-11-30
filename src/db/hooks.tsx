@@ -7,6 +7,7 @@ import { buildIndex, type CollectionIndex } from '../search/engine';
 import { computeSlotBags } from '../storage/slots';
 import type { SlotBag } from '../storage/model';
 import { formatLabel } from '../lib/labels';
+import { bindersOf } from '../storage/binders';
 import type { Thresholds } from '../storage/health';
 
 export interface CollectionState {
@@ -49,7 +50,7 @@ export function CollectionProvider({ children }: { children: ReactNode }) {
     const boxes = raw?.boxes ?? [];
     const pullLists = raw?.pullLists ?? [];
     const cards = raw?.cards ?? new Map<string, CachedCard>();
-    const index = raw ? buildIndex({ entries, cards, bags, boxes, pullLists, labelFormat: settings.labelFormat }) : EMPTY_INDEX;
+    const index = raw ? buildIndex({ entries, cards, bags, boxes, pullLists, labelFormat: settings.labelFormat, binderNames: new Map(bindersOf(settings).map((b) => [b.id, b.name])) }) : EMPTY_INDEX;
     const slots = computeSlotBags(bags, boxes, entries, settings.defaultCapacity);
     const boxById = new Map(boxes.map((b) => [b.id, b]));
     const bagById = new Map(bags.map((b) => [b.id, b]));

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useCollection } from '../db/hooks';
+import { bindersOf } from '../storage/binders';
 import { compareSlots, freeSpace } from '../storage/model';
 import { BINDER_ID, INBOX_ID, type LocationType } from '../db/types';
 
@@ -29,7 +30,8 @@ export function BagPicker({
   /** Also offer your built decks (My decks). */
   includeDecks?: boolean;
 }) {
-  const { slots, labelOf, boxes, pullLists } = useCollection();
+  const { slots, labelOf, boxes, pullLists, settings } = useCollection();
+  const binders = includeInbox ? bindersOf(settings) : [];
   const decks = includeDecks ? pullLists.filter((p) => p.kind === 'deck' && !exclude?.includes(p.id)).sort((a, b) => a.name.localeCompare(b.name)) : [];
   const [filter, setFilter] = useState('');
   const options = useMemo(() => {
@@ -62,7 +64,12 @@ export function BagPicker({
       >
         <option value="">Choose…</option>
         {includeInbox && <option value={`inbox:${INBOX_ID}`}>Inbox (unbagged)</option>}
-        {includeInbox && <option value={`binder:${BINDER_ID}`}>Binder (valuable cards)</option>}
+        {binders.map((b) => (
+          <option key={b.id} value={`binder:${b.id}`}>
+            {b.name}
+            {b.id === BINDER_ID ? ' (binder for valuable cards)' : ' (binder)'}
+          </option>
+        ))}
         {decks.map((d) => (
           <option key={d.id} value={`out:${d.id}`}>
             Deck: {d.name}

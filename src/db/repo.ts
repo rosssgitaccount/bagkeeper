@@ -815,7 +815,7 @@ export async function inventoryFor(entries: Entry[], cards: Map<string, CachedCa
     let locationLabel = 'Inbox';
     if (e.locationType === 'binder') {
       locSort = 1e9 - 1;
-      locationLabel = 'Binder';
+      locationLabel = (settings.binders ?? []).find((b) => b.id === e.locationId)?.name ?? 'Binder';
     } else if (e.locationType === 'bag') {
       const bag = bagById.get(e.locationId);
       if (!bag) continue;

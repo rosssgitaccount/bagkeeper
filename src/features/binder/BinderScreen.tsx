@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useCollection, useSessionState } from '../../db/hooks';
 import { moveEntries } from '../../db/repo';
 import { undoLast } from '../../db/write';
-import { BINDER_ID, INBOX_ID } from '../../db/types';
+import { BINDER_ID, INBOX_ID, type BinderDef } from '../../db/types';
 import type { SearchItem } from '../../search/matcher';
 import { binderBelowThreshold, binderCandidates } from '../../storage/binder';
 import { formatMoney, usdPrice } from '../../lib/format';
@@ -14,10 +14,11 @@ import { CardImage } from '../../components/CardImage';
 import { FoilMark } from '../../components/FoilMark';
 import { Icon } from '../../components/Icon';
 import { Spinner } from '../../components/FillBar';
-import { BinderPages } from './BinderPages';
+import { BinderDialog } from './BinderDialog';
+import { bindersOf, newBinder } from '../../storage/binders';
 import { useToast } from '../../components/Toast';
 
-type Tab = 'pull' | 'binder' | 'pages';
+type Tab = 'binders' | 'pull' | 'binder';
 
 function money(n: number | null): string {
   return n == null ? '—' : `$${n.toFixed(2)}`;
@@ -59,14 +60,21 @@ function CardRow({ item, checked, onToggle, note }: { item: SearchItem; checked:
 export default function BinderScreen() {
   const { index, settings } = useCollection();
   const toast = useToast();
+  const navigate = useNavigate();
   const threshold = settings.binderThreshold;
-  const [tab, setTab] = useSessionState<Tab>('binder.tab', 'pull');
+  const binders = useMemo(() => bindersOf(settings), [settings]);
+  const [savedTab, setTab] = useSessionState<Tab>('binder.tab', 'binders');
+  const tab: Tab = (['binders', 'pull', 'binder'] as const).includes(savedTab) ? savedTab : 'binders';
+  const [target, setTarget] = useSessionState('binder.target', BINDER_ID);
+  const [creating, setCreating] = useState<BinderDef | null>(null);
   const [params] = useSearchParams();
   const wanted = params.get('tab');
   useEffect(() => {
-    if (wanted === 'pull' || wanted === 'binder' || wanted === 'pages') setTab(wanted);
+    if (wanted === 'pull' || wanted === 'binder' || wanted === 'binders') setTab(wanted);
+    if (wanted === 'pages') navigate(`/binder/${BINDER_ID}`, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wanted]);
+  const targetBinder = binders.find((b) => b.id === target) ?? binders[0];
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
 
@@ -117,12 +125,12 @@ export default function BinderScreen() {
       await moveEntries(
         items.map((i) => ({ entryId: i.entry.id })),
         dest,
-        dest === 'binder' ? BINDER_ID : INBOX_ID,
-        dest === 'binder' ? `Move ${n} card${n === 1 ? '' : 's'} to the Binder` : `Move ${n} card${n === 1 ? '' : 's'} from the Binder to the Inbox`,
+        dest === 'binder' ? targetBinder.id : INBOX_ID,
+        dest === 'binder' ? `Move ${n} card${n === 1 ? '' : 's'} to ${targetBinder.name}` : `Move ${n} card${n === 1 ? '' : 's'} from a binder to the Inbox`,
       );
       setSelected(new Set());
       toast.show({
-        message: dest === 'binder' ? `${n} card${n === 1 ? '' : 's'} moved to the Binder` : `${n} card${n === 1 ? '' : 's'} moved to the Inbox`,
+        message: dest === 'binder' ? `✓ ${n} card${n === 1 ? '' : 's'} moved to ${targetBinder.name}` : `✓ ${n} card${n === 1 ? '' : 's'} moved to the Inbox`,
         tone: 'success',
         action: { label: 'Undo', onClick: async () => void (await undoLast()) },
       });
@@ -133,7 +141,10 @@ export default function BinderScreen() {
 
   return (
     <div>
-      <PageHeader title="Binder">
+      <PageHeader title="Binders">
+        <button className="btn btn-sm btn-primary" onClick={() => setCreating(newBinder())}>
+          <Icon name="plus" size={16} /> New binder
+        </button>
         <Link className="btn btn-sm" to="/settings#binder">
           <Icon name="settings" size={16} /> Over {threshold > 0 ? `$${threshold.toFixed(2)}` : '(off)'}
         </Link>
@@ -142,7 +153,7 @@ export default function BinderScreen() {
 
       <div className="card mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 p-3 text-sm">
         <span>
-          <span className="font-semibold">{count(inBinder)}</span> in the Binder · {formatMoney(value(inBinder), 'USD')}
+          <span className="font-semibold">{count(inBinder)}</span> in {binders.length === 1 ? 'the binder' : `${binders.length} binders`} · {formatMoney(value(inBinder), 'USD')}
         </span>
         <span className={candidates.length ? 'font-semibold text-accent' : 'text-muted'}>
           {count(candidates)} over ${threshold.toFixed(2)} still in bags
@@ -163,9 +174,9 @@ export default function BinderScreen() {
       <div className="mb-3 flex gap-2" role="tablist">
         {(
           [
+            ['binders', `Binders (${binders.length})`],
             ['pull', `To pull (${count(candidates)})`],
-            ['binder', `In the Binder (${count(inBinder)})`],
-            ['pages', 'Pages'],
+            ['binder', `Cards (${count(inBinder)})`],
           ] as const
         ).map(([t, label]) => (
           <button
@@ -182,6 +193,47 @@ export default function BinderScreen() {
           </button>
         ))}
       </div>
+
+      {tab === 'binders' && (
+        <ul className="flex flex-col gap-2 pb-6">
+          {binders.map((b) => {
+            const mine = inBinder.filter((i) => i.entry.locationId === b.id);
+            const pockets = b.stackCopies ? mine.length : count(mine);
+            const total = b.sheets * 2 * b.cols * b.rows;
+            return (
+              <li key={b.id}>
+                <Link to={`/binder/${b.id}`} className="card flex items-center gap-3 p-3 hover:bg-raised">
+                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-raised">
+                    <span className="grid gap-0.5" style={{ gridTemplateColumns: `repeat(${Math.min(b.cols, 5)}, 6px)` }} aria-hidden>
+                      {Array.from({ length: Math.min(b.cols, 5) * Math.min(b.rows, 5) }, (_, k) => (
+                        <span key={k} className="h-2 w-1.5 rounded-[1px] bg-muted/60" />
+                      ))}
+                    </span>
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-semibold">
+                      {b.name}
+                      {b.id === BINDER_ID && <span className="ml-2 text-xs font-normal text-muted">main · valuable cards go here</span>}
+                    </div>
+                    <div className="truncate text-xs text-muted">
+                      {b.cols} × {b.rows} · {b.type === 'fixed' ? 'fixed pages' : b.type === 'ring' ? 'ring binder' : 'kind not set'}
+                      {b.sheets > 0 && ` · ${b.sheets} sheets`} · {count(mine)} cards · {formatMoney(value(mine), 'USD')}
+                    </div>
+                    {total > 0 && (
+                      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-raised" aria-hidden>
+                        <div className={`h-full rounded-full ${pockets > total ? 'bg-danger' : 'bg-accent'}`} style={{ width: `${Math.min(100, (pockets / total) * 100)}%` }} />
+                      </div>
+                    )}
+                  </div>
+                  <span className="shrink-0 text-right text-xs text-muted tabular-nums">{total > 0 ? `${Math.max(0, total - pockets)} free` : ''}</span>
+                  <Icon name="next" className="shrink-0 text-muted" />
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {creating && <BinderDialog binder={creating} isNew onClose={() => setCreating(null)} />}
 
       {tab === 'pull' &&
         (groups.length === 0 ? (
@@ -239,23 +291,30 @@ export default function BinderScreen() {
                   item={i}
                   checked={selected.has(i.entry.id)}
                   onToggle={() => toggle(i.entry.id)}
-                  note={below.has(i.entry.id) ? `under $${threshold.toFixed(2)}` : undefined}
+                  note={[binders.length > 1 ? binders.find((b) => b.id === i.entry.locationId)?.name ?? 'Binder' : '', below.has(i.entry.id) ? `under $${threshold.toFixed(2)}` : ''].filter(Boolean).join(' · ') || undefined}
                 />
               ))}
             </ul>
           </div>
         ))}
 
-      {tab === 'pages' && <BinderPages items={inBinder} />}
-
-      {tab !== 'pages' && visible.length > 0 && (
-        <div className="sticky bottom-[64px] z-10 -mx-4 flex gap-2 border-t border-line bg-bg/95 px-4 py-3 backdrop-blur min-[900px]:bottom-0">
+      {tab !== 'binders' && visible.length > 0 && (
+        <div className="sticky bottom-[64px] z-10 -mx-4 flex flex-wrap gap-2 border-t border-line bg-bg/95 px-4 py-3 backdrop-blur min-[900px]:bottom-0">
           <button className="btn" onClick={() => setAll(visible, chosen.length !== visible.length)}>
             {chosen.length === visible.length ? 'Clear' : 'Select all'}
           </button>
+          {tab === 'pull' && binders.length > 1 && (
+            <select className="select" aria-label="Binder to move them to" value={targetBinder.id} onChange={(e) => setTarget(e.target.value)}>
+              {binders.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          )}
           {tab === 'pull' ? (
             <button className="btn btn-primary flex-1" disabled={busy || !chosen.length} onClick={() => void move(chosen, 'binder')}>
-              {busy ? <Spinner /> : <Icon name="move" size={18} />} Move {count(chosen)} to Binder
+              {busy ? <Spinner /> : <Icon name="move" size={18} />} Move {count(chosen)} to {targetBinder.name}
             </button>
           ) : (
             <button className="btn btn-primary flex-1" disabled={busy || !chosen.length} onClick={() => void move(chosen, 'inbox')}>

@@ -181,7 +181,7 @@ export function planReturn(
   mode: 'original' | 'inbox',
 ): ReturnMove[] {
   return outEntries.map((e) => {
-    if (mode === 'original' && e.originLocationType === 'binder') return { entryId: e.id, quantity: e.quantity, destType: 'binder' as const, destId: 'binder' };
+    if (mode === 'original' && e.originLocationType === 'binder') return { entryId: e.id, quantity: e.quantity, destType: 'binder' as const, destId: e.originLocationId || 'binder' };
     const canGoBack = mode === 'original' && e.originLocationType === 'bag' && e.originLocationId && existingBagIds.has(e.originLocationId);
     return canGoBack
       ? { entryId: e.id, quantity: e.quantity, destType: 'bag' as const, destId: e.originLocationId! }

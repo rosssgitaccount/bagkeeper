@@ -3,7 +3,7 @@
 // The default is the layout most collectors use: sections by color in WUBRG order, then multicolor,
 // colorless and lands, A–Z inside each section, and every section starting on a new page. You can find
 // any card from its color and name, and adding a card only shifts pockets inside its own section.
-import type { BinderSort, CachedCard } from '../db/types';
+import type { BinderPlan, BinderSort, CachedCard } from '../db/types';
 import { usdPrice } from '../lib/format';
 import type { SearchItem } from '../search/matcher';
 
@@ -19,15 +19,6 @@ export interface BinderPage {
   pockets: Pocket[];
   /** Sections on this page, in order. */
   sections: string[];
-}
-
-export interface BinderLayoutSettings {
-  binderCols: number;
-  binderRows: number;
-  binderSort: BinderSort;
-  binderStackCopies: boolean;
-  /** Start each section (color, type, …) on a new page. */
-  binderSectionPages: boolean;
 }
 
 export const BINDER_SORTS: { value: BinderSort; label: string; hint: string }[] = [
@@ -144,23 +135,148 @@ export function sortBinder(items: SearchItem[], sort: BinderSort): { item: Searc
   return keyed.map((k) => ({ item: k.item, section: k.s.label }));
 }
 
-/** Pages of pockets (a page may be partly empty at the end of a section or of the binder). */
-export function layoutBinder(items: SearchItem[], s: BinderLayoutSettings): BinderPage[] {
-  const per = Math.max(1, s.binderCols * s.binderRows);
+export interface BinderLayoutInput {
+  cols: number;
+  rows: number;
+  sort: BinderSort;
+  stackCopies: boolean;
+  /** Ring binders: start each section on a new page. */
+  sectionPages: boolean;
+  type?: 'ring' | 'fixed';
+  sheets: number;
+  plan?: BinderPlan;
+}
+
+export interface SectionInfo {
+  label: string;
+  /** 1-based first page. */
+  firstPage: number;
+  pages: number;
+  used: number;
+  /** Pockets in the section's own pages. */
+  capacity: number;
+}
+
+export interface BinderLayoutResult {
+  pages: BinderPage[];
+  sections: SectionInfo[];
+  /** Fixed binders: cards that don't fit in their section's pages (or whose section isn't in the plan). */
+  overflow: Pocket[];
+  /** Fixed binder without a usable page plan (none yet, or made for another layout, size or sort). */
+  needsPlan: boolean;
+}
+
+const UNSECTIONED: BinderSort[] = ['name', 'price', 'added'];
+
+/** Every section a sort can have, in order (so a color with no cards yet still gets room in a fixed binder). */
+export function sectionsFor(sort: BinderSort, present: string[]): string[] {
+  const all: Partial<Record<BinderSort, string[]>> = {
+    color: ['White', 'Blue', 'Black', 'Red', 'Green', 'Multicolor', 'Colorless', 'Lands'],
+    'color-cmc': ['White', 'Blue', 'Black', 'Red', 'Green', 'Multicolor', 'Colorless', 'Lands'],
+    type: ['Creatures', 'Planeswalkers', 'Instants', 'Sorceries', 'Artifacts', 'Enchantments', 'Battles', 'Lands'],
+    land: ['Nonland', 'Lands'],
+    rarity: ['Mythic', 'Rare', 'Uncommon', 'Common'],
+  };
+  const base = UNSECTIONED.includes(sort) ? [''] : all[sort] ?? [];
+  return [...base, ...present.filter((p) => !base.includes(p))];
+}
+
+function toPockets(items: SearchItem[], b: BinderLayoutInput): Pocket[] {
+  const out: Pocket[] = [];
+  for (const { item, section } of sortBinder(items, b.sort)) {
+    if (b.stackCopies) out.push({ item, quantity: item.entry.quantity, section });
+    else for (let k = 0; k < item.entry.quantity; k++) out.push({ item, quantity: 1, section });
+  }
+  return out;
+}
+
+function sectionInfo(pages: BinderPage[], per: number): SectionInfo[] {
+  const out: SectionInfo[] = [];
+  pages.forEach((p, i) => {
+    for (const sec of p.sections) if (!out.some((o) => o.label === sec)) out.push({ label: sec, firstPage: i + 1, pages: 0, used: 0, capacity: 0 });
+    for (const sec of p.sections) {
+      const info = out.find((o) => o.label === sec)!;
+      info.pages += 1;
+      if (p.sections.length === 1) info.capacity += per;
+    }
+    for (const k of p.pockets) {
+      const info = out.find((o) => o.label === k.section);
+      if (info) info.used += 1;
+    }
+  });
+  return out;
+}
+
+/**
+ * Plans a fixed binder: each section gets the pages its cards need (at least one), and the spare pages
+ * are shared out in proportion to each section's size (plus a little for small or empty ones), so every
+ * section has room to grow without moving the others. `plan` is null when the cards don't fit.
+ */
+export function planBinder(items: SearchItem[], b: BinderLayoutInput, now = Date.now()): { plan: BinderPlan | null; neededPages: number; totalPages: number } {
+  const per = Math.max(1, b.cols * b.rows);
+  const totalPages = Math.max(0, b.sheets * 2);
+  const pockets = toPockets(items, b);
+  const labels = sectionsFor(b.sort, [...new Set(pockets.map((p) => p.section))]);
+  const counts = labels.map((label) => pockets.filter((p) => p.section === label).length);
+  const need = counts.map((n) => Math.max(1, Math.ceil(n / per)));
+  const neededPages = need.reduce((s, n) => s + n, 0);
+  if (!totalPages || neededPages > totalPages) return { plan: null, neededPages, totalPages };
+  const spare = totalPages - neededPages;
+  const weights = counts.map((n) => n + per / 2);
+  const wsum = weights.reduce((s, w) => s + w, 0);
+  const exact = weights.map((w) => (spare * w) / wsum);
+  const extra = exact.map(Math.floor);
+  let left = spare - extra.reduce((s, n) => s + n, 0);
+  const byRemainder = exact.map((x, i) => [x - Math.floor(x), i] as const).sort((p, q) => q[0] - p[0]);
+  for (const [, i] of byRemainder) {
+    if (left <= 0) break;
+    extra[i] += 1;
+    left -= 1;
+  }
+  return {
+    plan: { sort: b.sort, cols: b.cols, rows: b.rows, sheets: b.sheets, stackCopies: b.stackCopies, sections: labels.map((label, i) => ({ label, pages: need[i] + extra[i] })), at: now },
+    neededPages,
+    totalPages,
+  };
+}
+
+/** The plan still fits the binder as it's set up now. */
+export function planMatches(plan: BinderPlan | undefined, b: BinderLayoutInput): plan is BinderPlan {
+  return Boolean(plan && plan.sort === b.sort && plan.cols === b.cols && plan.rows === b.rows && plan.sheets === b.sheets && plan.stackCopies === b.stackCopies);
+}
+
+/** Lays the cards out in pages: packed with sections (ring binders) or in each section's planned pages (fixed binders). */
+export function layoutBinder(items: SearchItem[], b: BinderLayoutInput): BinderLayoutResult {
+  const per = Math.max(1, b.cols * b.rows);
+  const pockets = toPockets(items, b);
+  if (b.type === 'fixed' && planMatches(b.plan, b)) {
+    const pages: BinderPage[] = [];
+    const overflow: Pocket[] = [];
+    const sections: SectionInfo[] = [];
+    for (const sec of b.plan.sections) {
+      const mine = pockets.filter((p) => p.section === sec.label);
+      const firstPage = pages.length + 1;
+      for (let k = 0; k < sec.pages; k++) pages.push({ pockets: mine.slice(k * per, (k + 1) * per), sections: [sec.label] });
+      overflow.push(...mine.slice(sec.pages * per));
+      sections.push({ label: sec.label, firstPage, pages: sec.pages, used: Math.min(mine.length, sec.pages * per), capacity: sec.pages * per });
+    }
+    const planned = new Set(b.plan.sections.map((x) => x.label));
+    overflow.push(...pockets.filter((p) => !planned.has(p.section)));
+    // Pages the plan didn't use stay empty at the back.
+    while (pages.length < b.sheets * 2) pages.push({ pockets: [], sections: [] });
+    return { pages, sections, overflow, needsPlan: false };
+  }
   const pages: BinderPage[] = [];
   let page: BinderPage | null = null;
-  const sectioned = s.binderSectionPages && !['name', 'price', 'added'].includes(s.binderSort);
-  for (const { item, section } of sortBinder(items, s.binderSort)) {
-    const copies = s.binderStackCopies ? [item.entry.quantity] : Array.from({ length: item.entry.quantity }, () => 1);
-    for (const quantity of copies) {
-      const newSection = page && page.sections[page.sections.length - 1] !== section;
-      if (!page || page.pockets.length >= per || (sectioned && newSection)) {
-        page = { pockets: [], sections: [] };
-        pages.push(page);
-      }
-      if (page.sections[page.sections.length - 1] !== section) page.sections.push(section);
-      page.pockets.push({ item, quantity, section });
+  const sectioned = (b.type === 'fixed' || b.sectionPages) && !UNSECTIONED.includes(b.sort);
+  for (const pocket of pockets) {
+    const newSection = page && page.sections[page.sections.length - 1] !== pocket.section;
+    if (!page || page.pockets.length >= per || (sectioned && newSection)) {
+      page = { pockets: [], sections: [] };
+      pages.push(page);
     }
+    if (page.sections[page.sections.length - 1] !== pocket.section) page.sections.push(pocket.section);
+    page.pockets.push(pocket);
   }
-  return pages;
+  return { pages, sections: sectionInfo(pages, per), overflow: [], needsPlan: b.type === 'fixed' };
 }

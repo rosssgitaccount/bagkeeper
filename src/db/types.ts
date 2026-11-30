@@ -204,6 +204,38 @@ export interface PullList {
   returnedAt?: number;
 }
 
+/** A physical binder: its pocket layout, kind, size and how cards are sorted in it. */
+export interface BinderDef {
+  id: string;
+  name: string;
+  /** Pockets across and down each page (2 × 1, 3 × 3, …). */
+  cols: number;
+  rows: number;
+  /** 'ring': pages can be added or moved. 'fixed': zip / bound binder whose pages can't move. Unset = not asked yet. */
+  type?: 'ring' | 'fixed';
+  /** Sheets (each has a front and a back page). 0 = not set. */
+  sheets: number;
+  sort: BinderSort;
+  stackCopies: boolean;
+  /** Ring binders: start each section on a new page. */
+  sectionPages: boolean;
+  /** Fixed binders: the page budget per section. */
+  plan?: BinderPlan;
+  notes?: string;
+  createdAt: number;
+}
+
+/** Pages for each section of a fixed-page binder, planned once so cards don't shift between sections. */
+export interface BinderPlan {
+  sort: BinderSort;
+  cols: number;
+  rows: number;
+  sheets: number;
+  stackCopies: boolean;
+  sections: { label: string; pages: number }[];
+  at: number;
+}
+
 export type BinderSort = 'color' | 'color-cmc' | 'type' | 'land' | 'rarity' | 'set' | 'name' | 'price' | 'added';
 
 export type Currency = 'USD' | 'EUR' | 'CAD';
@@ -262,6 +294,8 @@ export interface Settings {
   binderSort: BinderSort;
   /** Start each section (color, type, …) on a new page. */
   binderSectionPages: boolean;
+  /** Your physical binders (the first, id 'binder', is the main one valuable cards go to). Older data: built from the binder* fields above. */
+  binders?: BinderDef[];
   /** Put every copy of a card in one pocket instead of one pocket per copy. */
   binderStackCopies: boolean;
   /** Update the prices of cards you own once a day (when the app is open and online). */

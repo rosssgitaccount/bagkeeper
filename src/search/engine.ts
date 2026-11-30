@@ -13,6 +13,8 @@ export interface CollectionData {
   boxes: Box[];
   pullLists: PullList[];
   labelFormat: string;
+  /** Binder names by id (several physical binders). */
+  binderNames?: Map<string, string>;
 }
 
 export interface CollectionIndex {
@@ -57,7 +59,7 @@ export function buildIndex(data: CollectionData): CollectionIndex {
       locationLabel = list?.kind === 'deck' ? `Deck: ${list.name}` : `Out: ${list?.name ?? 'deck'}`;
       locSort = LOC_OUT;
     } else if (entry.locationType === 'binder') {
-      locationLabel = 'Binder';
+      locationLabel = data.binderNames?.get(entry.locationId) ?? 'Binder';
       locSort = LOC_INBOX - 0.5;
     } else if (entry.locationId !== INBOX_ID) {
       locationLabel = 'Inbox';

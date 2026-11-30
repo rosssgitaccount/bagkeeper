@@ -12,7 +12,7 @@ import { useCollection } from '../../db/hooks';
 export function locationPath(item: SearchItem): string | undefined {
   if (item.entry.locationType === 'bag') return `/bag/${encodeURIComponent(item.locationLabel)}`;
   if (item.entry.locationType === 'inbox') return '/bag/inbox';
-  if (item.entry.locationType === 'binder') return '/binder';
+  if (item.entry.locationType === 'binder') return `/binder/${item.entry.locationId}`;
   return item.locationLabel.startsWith('Deck: ') ? `/my-decks/${item.entry.locationId}` : `/pull/${item.entry.locationId}`;
 }
 
