@@ -22,11 +22,23 @@ export interface SlotBox {
   rows: number;
   /** Undefined = use the default limit; 0 = no limit. */
   bagsPerRow?: number;
+  /** Per-row limits (row number → bags), overriding bagsPerRow. */
+  rowBags?: Record<string, number>;
 }
 
-/** Bags per row for a box: its own limit, else the default. 0 = no limit. */
-export function rowLimit(box: { bagsPerRow?: number } | undefined, fallback: number): number {
+/**
+ * Bags that fit in a row: the row's own limit, else the box's, else the default. 0 = no limit.
+ * Without a row, the box's general limit.
+ */
+export function rowLimit(box: { bagsPerRow?: number; rowBags?: Record<string, number> } | undefined, fallback: number, row?: number): number {
+  const own = row !== undefined ? box?.rowBags?.[String(row)] : undefined;
+  if (typeof own === 'number' && own >= 0) return own;
   return box && typeof box.bagsPerRow === 'number' && box.bagsPerRow >= 0 ? box.bagsPerRow : fallback;
+}
+
+/** Whether any row of the box has its own limit. */
+export function hasRowLimits(box: { rowBags?: Record<string, number> } | undefined): boolean {
+  return Boolean(box?.rowBags && Object.values(box.rowBags).some((n) => typeof n === 'number'));
 }
 
 export interface NewBagSpec {
@@ -121,7 +133,7 @@ export function nextSlotAfter(
   const sorted = [...boxes].sort((a, b) => a.number - b.number);
   const boxIdx = sorted.findIndex((b) => b.id === slot.boxId);
   const box = sorted[boxIdx];
-  const limit = rowLimit(box, maxBagsPerRow);
+  const limit = rowLimit(box, maxBagsPerRow, slot.row);
   if (!limit || position <= limit) return { ...slot, position };
   if (box && slot.row < box.rows) return { boxId: slot.boxId, row: slot.row + 1, position: 1 };
   const nextBox = sorted[boxIdx + 1];

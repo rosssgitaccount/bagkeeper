@@ -57,7 +57,7 @@ export const BOX_TYPES: { value: BoxType; label: string; rows: number }[] = [
   { value: 'custom', label: 'Custom', rows: 1 },
 ];
 
-export async function createBox(input: { name?: string; type: BoxType; rows?: number; bagsPerRow?: number; notes?: string; number?: number }): Promise<Box> {
+export async function createBox(input: { name?: string; type: BoxType; rows?: number; bagsPerRow?: number; rowBags?: Record<string, number>; notes?: string; number?: number }): Promise<Box> {
   const boxes = await db.boxes.toArray();
   const number = input.number ?? boxes.reduce((m, b) => Math.max(m, b.number), 0) + 1;
   if (boxes.some((b) => b.number === number)) throw new Error(`Box ${number} already exists`);
@@ -69,6 +69,7 @@ export async function createBox(input: { name?: string; type: BoxType; rows?: nu
     type: input.type,
     rows: Math.max(1, input.rows ?? BOX_TYPES.find((t) => t.value === input.type)?.rows ?? 1),
     bagsPerRow: input.bagsPerRow,
+    rowBags: input.rowBags,
     notes: input.notes,
     createdAt: now,
     updatedAt: now,
@@ -118,8 +119,8 @@ export async function createBag(input: { boxId: string; row: number; position?: 
   const all = await db.bags.where('boxId').equals(input.boxId).toArray();
   const position = input.position ?? nextFreePosition(all, input.boxId, input.row);
   if (input.position === undefined) {
-    const limit = rowLimit(box, (await getSettings()).maxBagsPerRow);
-    if (limit && position > limit) throw new Error(`Row ${input.row} is full (${limit} bags). Use another row, or raise this box's bags-per-row limit.`);
+    const limit = rowLimit(box, (await getSettings()).maxBagsPerRow, input.row);
+    if (limit && position > limit) throw new Error(`Row ${input.row} is full (${limit} bags). Use another row, or raise this row's limit.`);
   }
   await assertSlotFree(input.boxId, input.row, position);
   const now = Date.now();

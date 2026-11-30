@@ -36,5 +36,5 @@ export function computeSlotBags(bags: Bag[], boxes: Box[], entries: Entry[], def
 }
 
 export function toSlotBoxes(boxes: Box[]): SlotBox[] {
-  return boxes.map((b) => ({ id: b.id, number: b.number, rows: b.rows, bagsPerRow: b.bagsPerRow }));
+  return boxes.map((b) => ({ id: b.id, number: b.number, rows: b.rows, bagsPerRow: b.bagsPerRow, rowBags: b.rowBags }));
 }

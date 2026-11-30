@@ -102,8 +102,8 @@ export function singleBag(names: string[], bag: SlotBag): AllocationPlan {
 export function newBagPlan(names: string[], box: SlotBox, row: number, bags: SlotBag[], opts: PlannerOptions): AllocationPlan {
   if (!names.length) return { chunks: [], newBags: [] };
   const position = nextFreePosition(bags, box.id, row);
-  const limit = rowLimit(box, opts.maxBagsPerRow);
-  if (limit && position > limit) throw new Error(`Row ${row} of box ${box.number} is full (${limit} bags). Pick another row, or raise the bags-per-row limit for this box.`);
+  const limit = rowLimit(box, opts.maxBagsPerRow, row);
+  if (limit && position > limit) throw new Error(`Row ${row} of box ${box.number} is full (${limit} bags). Pick another row, or raise that row's limit in Storage.`);
   const spec: NewBagSpec = {
     tempId: tempBagId(),
     boxId: box.id,

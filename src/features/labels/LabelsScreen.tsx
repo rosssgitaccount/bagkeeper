@@ -125,7 +125,7 @@ export default function LabelsScreen() {
       const sboxes = toSlotBoxes(boxes);
       const out: LabelItem[] = [];
       let cur = { boxId: box.id, row: aheadRow, position: from };
-      const limit = rowLimit(box, settings.maxBagsPerRow);
+      const limit = rowLimit(box, settings.maxBagsPerRow, aheadRow);
       // Once the labels leave the chosen row, skip positions that already have a bag.
       const taken = new Set(slots.map((s) => `${s.boxId}|${s.row}|${s.position}`));
       const advance = (from: typeof cur) => {

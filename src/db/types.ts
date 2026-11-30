@@ -22,6 +22,8 @@ export interface Box {
   rows: number;
   /** Bags that fit in one row of this box. Undefined = the default from Settings; 0 = no limit. */
   bagsPerRow?: number;
+  /** Rows that hold a different number of bags (e.g. thick bags): row number → bags; 0 = no limit. Overrides bagsPerRow for that row. */
+  rowBags?: Record<string, number>;
   notes?: string;
   createdAt: number;
   updatedAt: number;

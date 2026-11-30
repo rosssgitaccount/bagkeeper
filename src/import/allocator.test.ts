@@ -81,6 +81,25 @@ describe('autoFill allocator', () => {
     expect(open.chunks.map((c) => c.position)).toEqual([1, 2, 3]);
   });
 
+  it('lets a single row hold a different number of bags (thick bags)', () => {
+    // Box limit 3, but row 1 only fits 2 and row 2 fits 4.
+    const boxes: SlotBox[] = [{ id: 'box1', number: 1, rows: 3, bagsPerRow: 3, rowBags: { '1': 2, '2': 4 } }];
+    const plan = autoFill(names(9 * 75), { boxId: 'box1', row: 1, position: 1 }, [], boxes, opts);
+    expect(plan.chunks.map((c) => [c.row, c.position])).toEqual([
+      [1, 1],
+      [1, 2],
+      [2, 1],
+      [2, 2],
+      [2, 3],
+      [2, 4],
+      [3, 1],
+      [3, 2],
+      [3, 3],
+    ]);
+    // A full row refuses a new bag even though the box limit would allow it.
+    expect(() => newBagPlan(names(5), boxes[0], 1, [bag('a', 1, 1, 10), bag('b', 1, 2, 10)], opts)).toThrow(/Row 1 .*full \(2 bags\)/);
+  });
+
   it('refuses a new bag in a full row', () => {
     const bags = [bag('a', 1, 1, 10), bag('b', 1, 2, 10)];
     expect(() => newBagPlan(names(5), { id: 'box1', number: 1, rows: 4, bagsPerRow: 2 }, 1, bags, opts)).toThrow(/full/);
