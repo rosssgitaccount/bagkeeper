@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useCollection, useSessionState } from '../../db/hooks';
 import { DEFAULT_LABEL_FORMAT, INBOX_ID, type Bag, type BagStatus } from '../../db/types';
 import { formatLabel, normalizeLabel } from '../../lib/labels';
+import { compareSlots } from '../../storage/model';
 import { EmptyState, PageHeader } from '../../components/EmptyState';
 import { BagLabel } from '../../components/BagLabel';
 import { FillBar } from '../../components/FillBar';
@@ -110,11 +111,17 @@ function MoveBagDialog({ bag, onClose }: { bag: Bag; onClose: () => void }) {
 
 type BagSort = 'order' | 'reverse' | 'name';
 
-export default function BagScreen() {
+/** Re-mounts the bag page per bag, so selections and dialogs don't carry over to the next bag. */
+export default function BagRoute() {
+  const { ref = '' } = useParams();
+  return <BagScreen key={ref} />;
+}
+
+function BagScreen() {
   const { ref = '' } = useParams();
   const navigate = useNavigate();
   const toast = useToast();
-  const { bags, boxes, index, labelOf, slotById, thresholds, settings } = useCollection();
+  const { bags, boxes, index, labelOf, slots, slotById, thresholds, settings } = useCollection();
   const [view, setView] = useSessionState<'list' | 'grid'>('bag.view', 'list');
   const [sort, setSort] = useSessionState<BagSort>('bag.sort', 'order');
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -139,6 +146,14 @@ export default function BagScreen() {
       bags.find((b) => normalizeLabel(formatLabel(DEFAULT_LABEL_FORMAT, boxNum.get(b.boxId) ?? 0, b.row, b.position)) === want)
     );
   }, [bags, boxes, ref, labelOf, isInbox]);
+
+  // Neighbouring bags in storage order (box, row, position) for the previous/next buttons.
+  const [prevBag, nextBag] = useMemo(() => {
+    if (!bag) return [undefined, undefined];
+    const sorted = [...slots].sort(compareSlots);
+    const i = sorted.findIndex((x) => x.id === bag.id);
+    return i < 0 ? [undefined, undefined] : [sorted[i - 1], sorted[i + 1]];
+  }, [slots, bag]);
 
   const items: SearchItem[] = useMemo(() => {
     const list = isInbox
@@ -235,6 +250,33 @@ export default function BagScreen() {
   return (
     <div>
       <PageHeader title={isInbox ? 'Inbox (unbagged)' : <BagLabel label={label} size="lg" />} back={() => navigate(-1)}>
+        {bag && (
+          <div className="flex items-center gap-1" aria-label="Other bags">
+            {[
+              { slot: prevBag, icon: 'back' as const, word: 'Previous' },
+              { slot: nextBag, icon: 'next' as const, word: 'Next' },
+            ].map(({ slot: sl, icon, word }) =>
+              sl ? (
+                <Link
+                  key={word}
+                  className="btn btn-sm min-w-[44px] gap-1 px-2"
+                  to={`/bag/${encodeURIComponent(labelOf(sl.id))}`}
+                  replace
+                  aria-label={`${word} bag: ${labelOf(sl.id)}`}
+                  title={`${word} bag: ${labelOf(sl.id)}`}
+                >
+                  {icon === 'back' && <Icon name="back" size={16} />}
+                  <span className="hidden font-mono text-xs min-[480px]:inline">{labelOf(sl.id)}</span>
+                  {icon === 'next' && <Icon name="next" size={16} />}
+                </Link>
+              ) : (
+                <span key={word} className="btn btn-sm pointer-events-none px-2 opacity-40" aria-hidden="true">
+                  <Icon name={icon} size={16} />
+                </span>
+              ),
+            )}
+          </div>
+        )}
         {bag && (
           <Link className="btn btn-sm" to={`/labels?bags=${bag.id}`}>
             <Icon name="print" size={16} /> Label
