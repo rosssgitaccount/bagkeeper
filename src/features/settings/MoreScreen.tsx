@@ -4,7 +4,8 @@ import { PageHeader } from '../../components/EmptyState';
 
 const LINKS: { to: string; label: string; icon: IconName; hint: string }[] = [
   { to: '/prices', label: 'Price changes', icon: 'trend', hint: 'What went up or down, and what to move in or out of the Binder' },
-  { to: '/decks', label: 'Deck ideas', icon: 'deck', hint: 'Popular decks (MTGGoldfish, EDHREC) by how much you own' },
+  { to: '/decks', label: 'Deck ideas', icon: 'layers', hint: 'Popular decks (MTGGoldfish, EDHREC) by how much you own' },
+  { to: '/my-decks', label: 'My decks', icon: 'deck', hint: "Decks you have built: what's in them and what they're worth" },
   { to: '/pull', label: 'Pull lists', icon: 'pull', hint: 'Paste a decklist, get a pick list by bag' },
   { to: '/binder', label: 'Binder', icon: 'layers', hint: 'Valuable cards kept out of the bags' },
   { to: '/add', label: 'Quick add', icon: 'plus', hint: 'Add a single new pickup' },

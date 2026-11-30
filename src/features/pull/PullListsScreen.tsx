@@ -15,8 +15,8 @@ export default function PullListsScreen() {
   const [exact, setExact] = useState(false);
   const [ignoreBasics, setIgnoreBasics] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [showForm, setShowForm] = useState(pullLists.length === 0);
-  const sorted = [...pullLists].sort((a, b) => Number(a.status === 'returned') - Number(b.status === 'returned') || b.createdAt - a.createdAt);
+  const [showForm, setShowForm] = useState(!pullLists.some((p) => p.kind !== 'deck'));
+  const sorted = pullLists.filter((p) => p.kind !== 'deck').sort((a, b) => Number(a.status === 'returned') - Number(b.status === 'returned') || b.createdAt - a.createdAt);
   const outCount = (id: string) => entries.filter((e) => e.locationType === 'out' && e.locationId === id).reduce((s, e) => s + e.quantity, 0);
 
   const create = async () => {

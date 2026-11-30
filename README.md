@@ -6,6 +6,8 @@ A local-first, phone-friendly organizer for Magic: The Gathering collections sto
 - **Find any card instantly**: `Lightning Bolt → B1-R2-07 ×3 · B2-R1-03 ×1 (foil)`, with Scryfall-style query syntax.
 - **Browse** by color, type, rarity, set, finish, tags and price, in a grid or a full-screen **flip-through**.
 - **Pull decks**: paste a decklist, get a pick list grouped by bag in walking order, a missing list, and a one-tap **Return deck**.
+- **My decks**: record the decks you already have built (paste the list), see what's in each and what it's worth, move cards in from your bags and take decks apart.
+- **Binder pages**: pick your binder's pocket layout (3×3, 4×4, …) and flip through a digital copy of it; find which page and pocket any card is in.
 - **Price changes**: prices update once a day and are kept as history, so you can see what went up or down, and you're told when a card should go into or come out of the Binder.
 - **Deck ideas**: popular decks from MTGGoldfish and EDHREC, ranked by how many of their cards you already own, with where each card is and a one-tap pull list.
 - **Binder for valuable cards**: anything over $5 (TCGplayer market price, adjustable) is flagged on import and pulled out of the stack before bagging; the Binder page lists any still in bags, by bag.
@@ -154,6 +156,17 @@ Sort by relevance, name, price, mana value, color, set, date added or location (
 4. **Missing** cards (not owned or not enough copies) are listed separately; **Copy missing list** gives plain `qty name` lines for a proxy tool or store.
 5. When you're done with the deck, **Return deck** → *Return to original bags* (or *to Inbox*).
 
+## My decks
+
+**More → My decks** keeps track of decks you have built.
+
+- **Add a deck you already have**: name, format, and paste its list (Moxfield, Archidekt, MTGO, Arena or plain text; set codes and `*F*` foils are kept). The cards are added to your collection as being in that deck, so search shows `Deck: {name}` for them. Lines that aren't recognised are listed on the deck so you can fix them.
+- A deck lists its cards by type (with the commander from a `Commander` section first), its value, and how much that changed this week.
+- **New cards** adds new pickups to the deck; **From my bags** moves copies you already own into it (they remember their bag).
+- The **−** button on a card takes copies out: back to the bag they came from, to the Inbox, or out of the collection (sold or traded).
+- **Take apart** returns every card to its bag (the rest to the Inbox); an empty deck can be deleted. **Copy list** gives the decklist with set and number.
+- A pull list you have pulled can become a deck with **Keep as deck**.
+
 ## Price changes
 
 While the app is open and online, Bagkeeper updates the prices of every card you own **once a day** (TCGplayer market prices via Scryfall, which updates them daily) and keeps the earlier prices on the device as history (up to 120 updates per card). Turn it off with **Settings → Prices → Update prices daily**.
@@ -179,6 +192,7 @@ The lists are fetched by `scripts/fetch-decks.mjs` when the app is published and
 
 Cards worth more than an amount you choose (Settings → **Binder & scanning**, default **$5**, `0` turns it off) don't belong in a chaos-sorted bag. The price is the TCGplayer market price that Scryfall publishes, for the card's finish (foil price for foils).
 
+- **Pages** (Binder → Pages) shows a digital copy of your binder. Under **Binder setup** pick the pocket layout (4-pocket 2×2, 9-pocket 3×3, 12-pocket 4×3, 16-pocket 4×4, 20-pocket 5×4, or custom), how many sheets it has (front and back, to see how many pockets are free), and the order: **in the order added** (each new card takes the next empty pocket, like filling a real binder), by name, set, color or price. Copies take a pocket each unless you tick **Put all copies of a card in one pocket**. On a wide screen the binder opens like a book: page 1 on the right, then 2–3, 4–5, … (arrow keys turn pages). **Find a card** lists the page, pocket, row and column of every match and highlights it. Cards now worth the binder amount or less have an orange outline.
 - **On import**, flagged cards go straight to the Binder and you are told which ones to pull from the stack first, by position.
 - **More → Binder → To pull** lists flagged cards that are still in bags or the Inbox, grouped by bag in walking order (prices change, and older imports may predate the setting). Tick them, put them in the binder, tap **Move to Binder**. Bags that drop low are flagged as usual.
 - **In the Binder** lists what is there and its value, and marks cards whose price has fallen to the threshold or below, so you can move them back to the Inbox for bagging.

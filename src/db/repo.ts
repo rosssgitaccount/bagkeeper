@@ -285,9 +285,9 @@ export function bagOrder(a: Pick<Entry, 'bagSeq' | 'addedAt'>, b: Pick<Entry, 'b
   return (a.bagSeq ?? 0) - (b.bagSeq ?? 0) || a.addedAt - b.addedAt;
 }
 
-/** Sequence number for a stack going in at the back of a bag. */
-async function nextBagSeq(bagId: string): Promise<number> {
-  const here = await db.entries.where('[locationType+locationId]').equals(['bag', bagId]).toArray();
+/** Sequence number for a stack going in at the back of a bag (or the last pocket of the Binder). */
+async function nextBagSeq(bagId: string, type: LocationType = 'bag'): Promise<number> {
+  const here = await db.entries.where('[locationType+locationId]').equals([type, bagId]).toArray();
   return here.reduce((max, e) => Math.max(max, e.bagSeq ?? 0), 0) + 1;
 }
 
@@ -329,7 +329,7 @@ export async function addToLocation(
     notes: fields.notes,
     originLocationType: locationType === 'out' ? fields.originLocationType : undefined,
     originLocationId: locationType === 'out' ? fields.originLocationId : undefined,
-    bagSeq: locationType === 'bag' ? await nextBagSeq(locationId) : undefined,
+    bagSeq: locationType === 'bag' || locationType === 'binder' ? await nextBagSeq(locationId, locationType) : undefined,
   };
   await w.put('entries', entry);
   return { entry, created: true };
@@ -374,7 +374,7 @@ export async function moveQuantity(
       locationId: destId,
       originLocationType: destType === 'out' ? origin?.type : undefined,
       originLocationId: destType === 'out' ? origin?.id : undefined,
-      bagSeq: destType === 'bag' ? await nextBagSeq(destId) : undefined,
+      bagSeq: destType === 'bag' || destType === 'binder' ? await nextBagSeq(destId, destType) : undefined,
     });
   }
   await w.put('entries', { ...entry, quantity: entry.quantity - qty });
@@ -976,6 +976,94 @@ export async function deletePullList(listId: string): Promise<void> {
   const outs = await db.entries.where('[locationType+locationId]').equals(['out', listId]).count();
   if (outs) throw new Error('Return the deck before deleting this pull list');
   await write((w) => w.remove('pullLists', listId), { label: `Delete pull list ${list.name}`, kind: 'delete' });
+}
+
+// ---------------------------------------------------------------- my decks
+
+export interface DeckCardInput {
+  fields: NewEntryFields;
+  quantity: number;
+}
+
+/** Records a deck you already have built: its cards are added to the collection, out in this deck. */
+export async function createDeck(input: { name: string; format?: string; decklist: string; cards: DeckCardInput[]; missing?: { quantity: number; name: string }[] }): Promise<PullList> {
+  const now = Date.now();
+  const deck: PullList = {
+    id: uuid(),
+    kind: 'deck',
+    name: input.name.trim() || 'Untitled deck',
+    format: input.format?.trim() || undefined,
+    createdAt: now,
+    updatedAt: now,
+    decklist: input.decklist,
+    exactPrinting: false,
+    ignoreBasics: false,
+    lines: [],
+    picks: [],
+    missing: input.missing ?? [],
+    status: 'active',
+  };
+  await write(async (w) => {
+    await w.put('pullLists', deck);
+    for (const c of input.cards) if (c.quantity > 0) await addToLocation(w, c.fields, c.quantity, 'out', deck.id);
+  }, { label: `Add deck ${deck.name}`, kind: 'import' });
+  return deck;
+}
+
+/** Adds new copies (not from the bags) to a deck. */
+export async function addCardsToDeck(deckId: string, cards: DeckCardInput[]): Promise<number> {
+  const deck = await db.pullLists.get(deckId);
+  if (!deck) throw new Error('Deck not found');
+  let n = 0;
+  await write(async (w) => {
+    for (const c of cards) {
+      if (c.quantity <= 0) continue;
+      await addToLocation(w, c.fields, c.quantity, 'out', deckId);
+      n += c.quantity;
+    }
+    await w.put('pullLists', { ...deck, status: 'active' as const });
+  }, { label: `Add ${cards.length === 1 ? '1 card' : `${cards.length} cards`} to ${deck.name}`, kind: 'import' });
+  return n;
+}
+
+/** Moves copies from the bags / Binder / Inbox into a deck (remembering where they came from). */
+export async function pullIntoDeck(deckId: string, entryId: string, quantity: number): Promise<void> {
+  const deck = await db.pullLists.get(deckId);
+  const e = await db.entries.get(entryId);
+  if (!deck || !e || e.locationType === 'out') return;
+  const touched = await bagsOfEntries([entryId]);
+  await withHealthCheck(touched, () =>
+    write(async (w) => {
+      const cur = await w.get<Entry>('entries', entryId);
+      if (cur) await moveQuantity(w, cur, quantity, 'out', deckId, { type: cur.locationType, id: cur.locationId });
+      if (deck.status !== 'active') await w.put('pullLists', { ...deck, status: 'active' as const });
+    }, { label: `Move a card into ${deck.name}`, kind: 'move' }),
+  );
+}
+
+/** Takes copies out of a deck: back where they came from, to the Inbox, or out of the collection. */
+export async function removeFromDeck(entryId: string, quantity: number, dest: 'original' | 'inbox' | 'delete'): Promise<void> {
+  const e = await db.entries.get(entryId);
+  if (!e || e.locationType !== 'out') return;
+  if (dest === 'delete') {
+    await setEntryQuantity(entryId, e.quantity - Math.min(quantity, e.quantity));
+    return;
+  }
+  const bagIds = new Set((await db.bags.toArray()).map((b) => b.id));
+  const [move] = planReturn([{ ...e, quantity: Math.min(quantity, e.quantity) }], bagIds, dest);
+  const touched = move.destType === 'bag' ? [move.destId] : [];
+  await withHealthCheck(touched, () =>
+    write(async (w) => {
+      const cur = await w.get<Entry>('entries', entryId);
+      if (cur) await moveQuantity(w, cur, move.quantity, move.destType, move.destId);
+    }, { label: `Take a card out of a deck`, kind: 'move' }),
+  );
+}
+
+export async function updateDeck(id: string, patch: Partial<Pick<PullList, 'name' | 'format' | 'notes' | 'kind' | 'missing'>>): Promise<void> {
+  const deck = await db.pullLists.get(id);
+  if (!deck) return;
+  await write((w) => w.put('pullLists', { ...deck, ...patch }), { label: patch.kind === 'deck' ? `Keep ${deck.name} as a deck` : `Edit deck ${deck.name}`, kind: 'pull' });
 }
 
 // ---------------------------------------------------------------- consolidation

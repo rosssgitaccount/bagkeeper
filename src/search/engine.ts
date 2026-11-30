@@ -53,7 +53,8 @@ export function buildIndex(data: CollectionData): CollectionIndex {
       locationLabel = bag ? bagLabel.get(bag.id)! : 'Unknown bag';
       locSort = bag ? bagSortKey(box, bag) : LOC_INBOX - 1;
     } else if (entry.locationType === 'out') {
-      locationLabel = `Out: ${pullById.get(entry.locationId)?.name ?? 'deck'}`;
+      const list = pullById.get(entry.locationId);
+      locationLabel = list?.kind === 'deck' ? `Deck: ${list.name}` : `Out: ${list?.name ?? 'deck'}`;
       locSort = LOC_OUT;
     } else if (entry.locationType === 'binder') {
       locationLabel = 'Binder';

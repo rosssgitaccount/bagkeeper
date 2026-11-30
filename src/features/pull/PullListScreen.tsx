@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useCollection } from '../../db/hooks';
-import { deletePullList, rematchPullList, returnDeck, setPickPulled } from '../../db/repo';
+import { deletePullList, rematchPullList, returnDeck, setPickPulled, updateDeck } from '../../db/repo';
 import { formatMissing, groupPicks } from '../../pull/match';
 import { EmptyState, PageHeader } from '../../components/EmptyState';
 import { BagLabel, LocationChip } from '../../components/BagLabel';
@@ -92,6 +92,17 @@ export default function PullListScreen() {
           </button>
           <button className="btn btn-sm" disabled={!list.picks.some((p) => !p.pulled)} onClick={() => toggle(list.picks.filter((p) => !p.pulled), true)}>
             <Icon name="check" size={16} /> Pull all
+          </button>
+          <button
+            className="btn btn-sm"
+            disabled={!outCount}
+            title="Track the pulled cards as a deck you keep built (My decks)"
+            onClick={async () => {
+              await updateDeck(list.id, { kind: 'deck' });
+              navigate(`/my-decks/${list.id}`);
+            }}
+          >
+            <Icon name="deck" size={16} /> Keep as deck
           </button>
           <button className="btn btn-sm btn-primary" disabled={!outCount} onClick={() => setReturnOpen(true)}>
             <Icon name="undo" size={16} /> Return deck

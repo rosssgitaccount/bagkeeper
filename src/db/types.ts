@@ -65,7 +65,7 @@ export interface Entry {
   originLocationType?: LocationType;
   originLocationId?: string;
   /**
-   * Physical order inside a bag: higher = further back. Set when a stack enters a bag (imports place
+   * Physical order inside a bag (or the Binder: pocket order): higher = further back. Set when a stack enters a bag (imports place
    * cards in stack order; anything added later goes to the back). Undefined outside bags / older data.
    */
   bagSeq?: number;
@@ -177,7 +177,12 @@ export interface PullLineState {
 
 export interface PullList {
   id: string;
+  /** 'deck': a deck you keep built (My decks); its cards are out in it. Undefined = a pull list. */
+  kind?: 'pull' | 'deck';
   name: string;
+  /** Decks only: format, e.g. Commander. */
+  format?: string;
+  notes?: string;
   createdAt: number;
   updatedAt: number;
   decklist: string;
@@ -189,6 +194,8 @@ export interface PullList {
   status: 'active' | 'returned';
   returnedAt?: number;
 }
+
+export type BinderOrder = 'added' | 'name' | 'set' | 'color' | 'price';
 
 export type Currency = 'USD' | 'EUR' | 'CAD';
 
@@ -237,6 +244,15 @@ export interface Settings {
   binderThreshold: number;
   /** Prices of at least this (USD) are highlighted when checking bags. 0 = off. */
   sleeveThreshold: number;
+  /** Binder pages: pockets across and down (3 × 3 = 9-pocket pages). */
+  binderCols: number;
+  binderRows: number;
+  /** Sheets in the binder (each has a front and a back page). 0 = not set. */
+  binderSheets: number;
+  /** How cards fill the binder pockets. */
+  binderOrder: BinderOrder;
+  /** Put every copy of a card in one pocket instead of one pocket per copy. */
+  binderStackCopies: boolean;
   /** Update the prices of cards you own once a day (when the app is open and online). */
   autoUpdatePrices: boolean;
   /**
@@ -308,6 +324,11 @@ export function defaultSettings(): Settings {
     binderThreshold: 5,
     sleeveThreshold: 2,
     autoUpdatePrices: true,
+    binderCols: 3,
+    binderRows: 3,
+    binderSheets: 0,
+    binderOrder: 'added',
+    binderStackCopies: false,
     stackOrder: 'reversed',
     savedViews: [],
     columnMappings: {},

@@ -13,9 +13,10 @@ import { CardImage } from '../../components/CardImage';
 import { FoilMark } from '../../components/FoilMark';
 import { Icon } from '../../components/Icon';
 import { Spinner } from '../../components/FillBar';
+import { BinderPages } from './BinderPages';
 import { useToast } from '../../components/Toast';
 
-type Tab = 'pull' | 'binder';
+type Tab = 'pull' | 'binder' | 'pages';
 
 function money(n: number | null): string {
   return n == null ? '—' : `$${n.toFixed(2)}`;
@@ -62,7 +63,7 @@ export default function BinderScreen() {
   const [params] = useSearchParams();
   const wanted = params.get('tab');
   useEffect(() => {
-    if (wanted === 'pull' || wanted === 'binder') setTab(wanted);
+    if (wanted === 'pull' || wanted === 'binder' || wanted === 'pages') setTab(wanted);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wanted]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -162,6 +163,7 @@ export default function BinderScreen() {
           [
             ['pull', `To pull (${count(candidates)})`],
             ['binder', `In the Binder (${count(inBinder)})`],
+            ['pages', 'Pages'],
           ] as const
         ).map(([t, label]) => (
           <button
@@ -242,7 +244,9 @@ export default function BinderScreen() {
           </div>
         ))}
 
-      {visible.length > 0 && (
+      {tab === 'pages' && <BinderPages items={inBinder} />}
+
+      {tab !== 'pages' && visible.length > 0 && (
         <div className="sticky bottom-[64px] z-10 -mx-4 flex gap-2 border-t border-line bg-bg/95 px-4 py-3 backdrop-blur min-[900px]:bottom-0">
           <button className="btn" onClick={() => setAll(visible, chosen.length !== visible.length)}>
             {chosen.length === visible.length ? 'Clear' : 'Select all'}

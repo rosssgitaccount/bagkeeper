@@ -23,6 +23,9 @@ import {
   setPickPulled,
   undoImport,
   applyConsolidationStep,
+  createDeck,
+  pullIntoDeck,
+  removeFromDeck,
 } from './repo';
 import { exportBackup, importBackup, parseBackup, clearLocalDatabase, exportManaBoxCsv, exportMoxfieldCsv } from './backup';
 import type { CachedCard, Entry } from './types';
@@ -447,5 +450,48 @@ describe('checked cards', () => {
     expect(isEntryChecked({ addedAt: 300 }, 200)).toBe(false);
     expect(isEntryChecked({ addedAt: 100, checkedAt: 0 }, 200)).toBe(false);
     expect(isEntryChecked({ addedAt: 100 })).toBe(false);
+  });
+});
+
+describe('my decks', () => {
+  it('records an existing deck, takes cards from a bag into it, and puts them back where they came from', async () => {
+    await db.cardCache.bulkPut([card('a', 'Sol Ring'), card('b', 'Swords to Plowshares')]);
+    const box = await createBox({ type: 'monster3200' });
+    const bag = await createBag({ boxId: box.id, row: 1 });
+    await write((w) => addToLocation(w, { scryfallId: 'b', finish: 'nonfoil', condition: 'NM', language: 'en' }, 3, 'bag', bag.id));
+
+    const deck = await createDeck({ name: 'Edgar', format: 'Commander', decklist: '1 Sol Ring', cards: [{ quantity: 1, fields: { scryfallId: 'a', finish: 'nonfoil', condition: 'NM', language: 'en' } }], missing: [{ quantity: 1, name: 'Nonsense' }] });
+    expect(deck).toMatchObject({ kind: 'deck', format: 'Commander', missing: [{ name: 'Nonsense' }] });
+    expect((await entriesAt('out', deck.id)).map((e) => [e.scryfallId, e.quantity, e.originLocationId])).toEqual([['a', 1, undefined]]);
+
+    const [stack] = await entriesAt('bag', bag.id);
+    await pullIntoDeck(deck.id, stack.id, 1);
+    expect((await entriesAt('bag', bag.id))[0].quantity).toBe(2);
+    const fromBag = (await entriesAt('out', deck.id)).find((e) => e.scryfallId === 'b')!;
+    expect(fromBag.originLocationId).toBe(bag.id);
+
+    await removeFromDeck(fromBag.id, 1, 'original');
+    expect((await entriesAt('bag', bag.id))[0].quantity).toBe(3);
+    const sol = (await entriesAt('out', deck.id))[0];
+    await removeFromDeck(sol.id, 1, 'original');
+    expect((await entriesAt('inbox', 'inbox')).map((e) => e.scryfallId)).toEqual(['a']);
+  });
+
+  it('removing as sold takes the copies out of the collection', async () => {
+    await db.cardCache.put(card('a', 'Sol Ring'));
+    const deck = await createDeck({ name: 'X', decklist: '', cards: [{ quantity: 2, fields: { scryfallId: 'a', finish: 'nonfoil', condition: 'NM', language: 'en' } }] });
+    const [e] = await entriesAt('out', deck.id);
+    await removeFromDeck(e.id, 1, 'delete');
+    expect((await entriesAt('out', deck.id))[0].quantity).toBe(1);
+  });
+
+  it('binder cards get pocket order as they go in', async () => {
+    await db.cardCache.bulkPut([card('a', 'A'), card('b', 'B')]);
+    await write(async (w) => {
+      await addToLocation(w, { scryfallId: 'b', finish: 'nonfoil', condition: 'NM', language: 'en' }, 1, 'binder', 'binder');
+      await addToLocation(w, { scryfallId: 'a', finish: 'nonfoil', condition: 'NM', language: 'en' }, 1, 'binder', 'binder');
+    });
+    const seqs = (await entriesAt('binder', 'binder')).sort(bagOrder).map((e) => e.scryfallId);
+    expect(seqs).toEqual(['b', 'a']);
   });
 });
