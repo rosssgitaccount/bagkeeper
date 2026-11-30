@@ -6,6 +6,8 @@ A local-first, phone-friendly organizer for Magic: The Gathering collections sto
 - **Find any card instantly**: `Lightning Bolt → B1-R2-07 ×3 · B2-R1-03 ×1 (foil)`, with Scryfall-style query syntax.
 - **Browse** by color, type, rarity, set, finish, tags and price, in a grid or a full-screen **flip-through**.
 - **Pull decks**: paste a decklist, get a pick list grouped by bag in walking order, a missing list, and a one-tap **Return deck**.
+- **Storage switch**: the Storage tab has **Bags · Binder · Decks · Tasks** at the top.
+- **Move now or later**: every move asks whether you already moved the card (it changes place straight away, with a ✓ Moved confirmation) or want it as a **task** that only applies when you tap **Card has been moved**.
 - **My decks**: record the decks you already have built (paste the list), see what's in each and what it's worth, move cards in from your bags and take decks apart.
 - **Binder pages**: pick your binder's pocket layout (3×3, 4×4, …) and flip through a digital copy of it; find which page and pocket any card is in.
 - **Price changes**: prices update once a day and are kept as history, so you can see what went up or down, and you're told when a card should go into or come out of the Binder.
@@ -155,6 +157,15 @@ Sort by relevance, name, price, mana value, color, set, date added or location (
 3. The pick list is grouped **by bag in walking order** (box → row → position), so you walk your boxes once. Check items as you pull them (or **Pull bag** / **Pull all**); they move to `Out: {deck}` and remember their original bag. Every pull can be undone.
 4. **Missing** cards (not owned or not enough copies) are listed separately; **Copy missing list** gives plain `qty name` lines for a proxy tool or store.
 5. When you're done with the deck, **Return deck** → *Return to original bags* (or *to Inbox*).
+
+## Moving cards: now or as a task
+
+The **Move** dialog (on a card's page, from search results, or from a bag) lets you pick any bag, the Inbox, the Binder or one of **your decks**, then **When**:
+
+- **I moved it now**: the card changes place in the app straight away, and you get a confirmation like `✓ Moved: Sacred Foundry B1-R2-04 → Deck: Vampires` (with Undo).
+- **Add to tasks (move it later)**: nothing changes yet. The move waits in **Storage → Tasks** (the tab shows how many), grouped by the bag the cards are in now, in walking order. Once you have physically moved the card, tap **Card has been moved** (or **All moved** for a bag or everything) and it changes place, with a `✓ Confirmed` message. **Cancel** drops the task. The card's page and its bag's page also show the pending move.
+
+Tasks are saved on the card itself, so they sync to your other devices. Cards moved into a deck remember their bag, so taking the deck apart puts them back.
 
 ## My decks
 

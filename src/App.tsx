@@ -29,6 +29,7 @@ const BinderScreen = lazy(() => import('./features/binder/BinderScreen'));
 const DecksScreen = lazy(() => import('./features/decks/DecksScreen'));
 const DeckScreen = lazy(() => import('./features/decks/DeckScreen'));
 const PricesScreen = lazy(() => import('./features/prices/PricesScreen'));
+const TasksScreen = lazy(() => import('./features/tasks/TasksScreen'));
 const MyDecksScreen = lazy(() => import('./features/mydecks/MyDecksScreen'));
 const DeckDetailScreen = lazy(() => import('./features/mydecks/DeckDetailScreen'));
 
@@ -70,6 +71,7 @@ function Shell() {
           <Route path="/more" element={<MoreScreen />} />
           <Route path="/binder" element={<BinderScreen />} />
           <Route path="/prices" element={<PricesScreen />} />
+          <Route path="/tasks" element={<TasksScreen />} />
           <Route path="/my-decks" element={<MyDecksScreen />} />
           <Route path="/my-decks/:id" element={<DeckDetailScreen />} />
           <Route path="/decks" element={<DecksScreen />} />

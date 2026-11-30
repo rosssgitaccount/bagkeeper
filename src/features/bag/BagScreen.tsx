@@ -285,6 +285,17 @@ function BagScreen() {
         )}
       </PageHeader>
 
+      {items.some((i) => i.entry.pendingMove) && (
+        <Link to="/tasks" className="card mb-3 flex items-center gap-2 border-warn/50 bg-warn/10 p-3 text-sm hover:bg-warn/15">
+          <Icon name="move" size={18} className="text-warn" />
+          <span className="flex-1">
+            {items.filter((i) => i.entry.pendingMove).map((i) => i.name).slice(0, 3).join(', ')}
+            {items.filter((i) => i.entry.pendingMove).length > 3 ? '…' : ''} {items.filter((i) => i.entry.pendingMove).length === 1 ? 'is' : 'are'} waiting to be moved out of here.
+          </span>
+          <span className="font-semibold text-accent">Tasks</span>
+        </Link>
+      )}
+
       <div className="card mb-3 p-3">
         {bag && slot && (
           <>

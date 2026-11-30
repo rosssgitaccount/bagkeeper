@@ -40,7 +40,7 @@ const SIDEBAR: { to: string; label: string; icon: IconName }[] = [
 function isActive(pathname: string, to: string, sidebar = false): boolean {
   if (to === '/') return pathname === '/';
   if (to === '/more') return ['/more', '/stats', '/pull', '/settings', '/add', '/consolidate', '/history', '/labels', '/decks', '/prices'].some((p) => pathname.startsWith(p));
-  if (to === '/storage') return pathname.startsWith('/storage') || (pathname.startsWith('/bag') && !pathname.startsWith('/bag/binder')) || (!sidebar && (pathname.startsWith('/binder') || pathname.startsWith('/my-decks')));
+  if (to === '/storage') return pathname.startsWith('/storage') || (pathname.startsWith('/bag') && !pathname.startsWith('/bag/binder')) || (!sidebar && (pathname.startsWith('/binder') || pathname.startsWith('/my-decks') || pathname.startsWith('/tasks')));
   if (to === '/import') return pathname === '/import';
   return pathname.startsWith(to);
 }

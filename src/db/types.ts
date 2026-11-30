@@ -74,6 +74,15 @@ export interface Entry {
    * copy was added to it). Undefined on older data: then the bag's lastCheckedAt decides.
    */
   checkedAt?: number;
+  /** A move you still have to do by hand (a task); applied when you confirm the card has been moved. */
+  pendingMove?: PendingMove;
+}
+
+export interface PendingMove {
+  destType: LocationType;
+  destId: string;
+  quantity: number;
+  at: number;
 }
 
 export interface CardFace {

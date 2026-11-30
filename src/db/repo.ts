@@ -396,7 +396,7 @@ async function bagsOfEntries(ids: string[]): Promise<string[]> {
 
 export async function moveEntries(moves: { entryId: string; quantity?: number }[], destType: LocationType, destId: string, label?: string): Promise<void> {
   const touched = await bagsOfEntries(moves.map((m) => m.entryId));
-  let destLabel = destType === 'binder' ? 'Binder' : 'Inbox';
+  let destLabel = destType === 'binder' ? 'Binder' : destType === 'out' ? (await db.pullLists.get(destId))?.name ?? 'deck' : 'Inbox';
   if (destType === 'bag') {
     const bag = await db.bags.get(destId);
     if (!bag) throw new Error('Bag not found');
@@ -417,7 +417,10 @@ export async function moveEntries(moves: { entryId: string; quantity?: number }[
         const e = await w.get<Entry>('entries', m.entryId);
         if (!e) continue;
         if (e.locationType === 'bag') fullBags.add(e.locationId);
-        await moveQuantity(w, e, m.quantity ?? e.quantity, destType, destId);
+        // Into a deck: remember where the cards came from (cards already in a deck keep their origin).
+        const origin = destType === 'out' ? (e.locationType === 'out' ? (e.originLocationType ? { type: e.originLocationType, id: e.originLocationId ?? '' } : undefined) : { type: e.locationType, id: e.locationId }) : undefined;
+        const cleared = e.pendingMove ? await w.put('entries', { ...e, pendingMove: undefined }) : e;
+        await moveQuantity(w, cleared, m.quantity ?? e.quantity, destType, destId, origin);
       }
       await reopenBags(w, [...fullBags]);
     }, { label: label ?? `Move ${total === 1 ? '1 stack' : `${total} stacks`} to ${destLabel}`, kind: 'move' }),
@@ -976,6 +979,48 @@ export async function deletePullList(listId: string): Promise<void> {
   const outs = await db.entries.where('[locationType+locationId]').equals(['out', listId]).count();
   if (outs) throw new Error('Return the deck before deleting this pull list');
   await write((w) => w.remove('pullLists', listId), { label: `Delete pull list ${list.name}`, kind: 'delete' });
+}
+
+// ---------------------------------------------------------------- move tasks
+
+/** Saves moves as tasks: nothing moves until you confirm the card has been moved. */
+export async function planMoves(moves: { entryId: string; quantity?: number }[], destType: LocationType, destId: string): Promise<void> {
+  await write(async (w) => {
+    for (const m of moves) {
+      const e = await w.get<Entry>('entries', m.entryId);
+      if (!e) continue;
+      await w.put('entries', { ...e, pendingMove: { destType, destId, quantity: Math.min(m.quantity ?? e.quantity, e.quantity), at: w.now } });
+    }
+  }, { label: `Add ${moves.length === 1 ? 'a move' : `${moves.length} moves`} to tasks`, kind: 'move' });
+}
+
+/** The cards have been moved by hand: apply each entry's pending move. */
+export async function confirmMoves(entryIds: string[]): Promise<number> {
+  const entries = (await db.entries.bulkGet(entryIds)).filter((e): e is Entry => !!e?.pendingMove);
+  let n = 0;
+  // Group by destination so each group is one move (one undo step per destination).
+  const groups = new Map<string, Entry[]>();
+  for (const e of entries) {
+    const k = `${e.pendingMove!.destType}|${e.pendingMove!.destId}`;
+    groups.set(k, [...(groups.get(k) ?? []), e]);
+  }
+  for (const list of groups.values()) {
+    const { destType, destId } = list[0].pendingMove!;
+    if (destType === 'bag' && !(await db.bags.get(destId))) throw new Error('The bag for this task no longer exists. Cancel the task and move the card again.');
+    if (destType === 'out' && !(await db.pullLists.get(destId))) throw new Error('The deck for this task no longer exists. Cancel the task and move the card again.');
+    await moveEntries(list.map((e) => ({ entryId: e.id, quantity: Math.min(e.pendingMove!.quantity, e.quantity) })), destType, destId);
+    n += list.reduce((s, e) => s + Math.min(e.pendingMove!.quantity, e.quantity), 0);
+  }
+  return n;
+}
+
+export async function cancelMoves(entryIds: string[]): Promise<void> {
+  await write(async (w) => {
+    for (const id of entryIds) {
+      const e = await w.get<Entry>('entries', id);
+      if (e?.pendingMove) await w.put('entries', { ...e, pendingMove: undefined });
+    }
+  }, { label: 'Cancel move tasks', kind: 'move' });
 }
 
 // ---------------------------------------------------------------- my decks

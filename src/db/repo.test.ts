@@ -26,6 +26,9 @@ import {
   createDeck,
   pullIntoDeck,
   removeFromDeck,
+  planMoves,
+  confirmMoves,
+  cancelMoves,
 } from './repo';
 import { exportBackup, importBackup, parseBackup, clearLocalDatabase, exportManaBoxCsv, exportMoxfieldCsv } from './backup';
 import type { CachedCard, Entry } from './types';
@@ -493,5 +496,40 @@ describe('my decks', () => {
     });
     const seqs = (await entriesAt('binder', 'binder')).sort(bagOrder).map((e) => e.scryfallId);
     expect(seqs).toEqual(['b', 'a']);
+  });
+});
+
+describe('move tasks', () => {
+  it('keeps a planned move as a task until it is confirmed, then moves the cards', async () => {
+    await db.cardCache.put(card('a', 'Sol Ring'));
+    const box = await createBox({ type: 'monster3200' });
+    const from = await createBag({ boxId: box.id, row: 1 });
+    const to = await createBag({ boxId: box.id, row: 1 });
+    await write((w) => addToLocation(w, { scryfallId: 'a', finish: 'nonfoil', condition: 'NM', language: 'en' }, 3, 'bag', from.id));
+    const [stack] = await entriesAt('bag', from.id);
+
+    await planMoves([{ entryId: stack.id, quantity: 2 }], 'bag', to.id);
+    expect((await entriesAt('bag', from.id))[0]).toMatchObject({ quantity: 3, pendingMove: { destType: 'bag', destId: to.id, quantity: 2 } });
+    expect(await entriesAt('bag', to.id)).toHaveLength(0);
+
+    expect(await confirmMoves([stack.id])).toBe(2);
+    expect((await entriesAt('bag', from.id))[0]).toMatchObject({ quantity: 1, pendingMove: undefined });
+    const moved = (await entriesAt('bag', to.id))[0];
+    expect(moved.quantity).toBe(2);
+    expect(moved.pendingMove).toBeUndefined();
+  });
+
+  it('cancelling a task leaves the card where it is; moving into a deck remembers the bag', async () => {
+    await db.cardCache.put(card('a', 'Sol Ring'));
+    const box = await createBox({ type: 'monster3200' });
+    const bag = await createBag({ boxId: box.id, row: 1 });
+    await write((w) => addToLocation(w, { scryfallId: 'a', finish: 'nonfoil', condition: 'NM', language: 'en' }, 1, 'bag', bag.id));
+    const [stack] = await entriesAt('bag', bag.id);
+    const deck = await createDeck({ name: 'D', decklist: '', cards: [] });
+    await planMoves([{ entryId: stack.id }], 'out', deck.id);
+    await cancelMoves([stack.id]);
+    expect((await entriesAt('bag', bag.id))[0].pendingMove).toBeUndefined();
+    await moveEntries([{ entryId: stack.id }], 'out', deck.id);
+    expect((await entriesAt('out', deck.id))[0]).toMatchObject({ originLocationType: 'bag', originLocationId: bag.id });
   });
 });

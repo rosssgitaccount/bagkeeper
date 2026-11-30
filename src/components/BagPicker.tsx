@@ -18,6 +18,7 @@ export function BagPicker({
   exclude,
   label = 'Bag',
   showSpace = true,
+  includeDecks = false,
 }: {
   value: PickedLocation | null;
   onChange: (v: PickedLocation | null) => void;
@@ -25,8 +26,11 @@ export function BagPicker({
   exclude?: string[];
   label?: string;
   showSpace?: boolean;
+  /** Also offer your built decks (My decks). */
+  includeDecks?: boolean;
 }) {
-  const { slots, labelOf, boxes } = useCollection();
+  const { slots, labelOf, boxes, pullLists } = useCollection();
+  const decks = includeDecks ? pullLists.filter((p) => p.kind === 'deck' && !exclude?.includes(p.id)).sort((a, b) => a.name.localeCompare(b.name)) : [];
   const [filter, setFilter] = useState('');
   const options = useMemo(() => {
     const f = filter.trim().toUpperCase();
@@ -59,6 +63,11 @@ export function BagPicker({
         <option value="">Choose…</option>
         {includeInbox && <option value={`inbox:${INBOX_ID}`}>Inbox (unbagged)</option>}
         {includeInbox && <option value={`binder:${BINDER_ID}`}>Binder (valuable cards)</option>}
+        {decks.map((d) => (
+          <option key={d.id} value={`out:${d.id}`}>
+            Deck: {d.name}
+          </option>
+        ))}
         {boxes.length === 0 && <option disabled>No boxes yet</option>}
         {options.map(({ slot, label: l }) => (
           <option key={slot.id} value={`bag:${slot.id}`}>

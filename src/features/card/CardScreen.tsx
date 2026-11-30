@@ -22,6 +22,7 @@ import { CONDITIONS, type Entry, type PullList } from '../../db/types';
 import { LanguageSelect } from '../../components/LanguagePicker';
 import { normalizeName } from '../../lib/text';
 import { PopularWithCard } from '../decks/PopularWithCard';
+import { PendingMoveNote } from '../../components/PendingMoveNote';
 
 function TagEditor({ entry }: { entry: Entry }) {
   const [text, setText] = useState('');
@@ -103,7 +104,8 @@ function AddToPullDialog({ open, onClose, name }: { open: boolean; onClose: () =
 export default function CardScreen() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
-  const { index, settings } = useCollection();
+  const { index, settings, pullLists } = useCollection();
+  const deckIds = useMemo(() => new Set(pullLists.filter((p) => p.kind === 'deck').map((p) => p.id)), [pullLists]);
   const cached = useLiveQuery(() => db.cardCache.get(id), [id]);
   const [face, setFace] = useState(0);
   const [moveEntry, setMoveEntry] = useState<Entry | null>(null);
@@ -227,7 +229,7 @@ export default function CardScreen() {
                     <LanguageSelect className="select h-9 min-h-[36px] py-0 text-sm" value={e.language} onChange={(l) => updateEntry(e.id, { language: l })} />
                     <span className="text-muted">{formatMoney(unitPrice(item.card, e.finish, settings), settings.currency)} ea</span>
                     <span className="flex-1" />
-                    {e.locationType !== 'out' && (
+                    {(e.locationType !== 'out' || deckIds.has(e.locationId)) && (
                       <button className="btn btn-sm" onClick={() => setMoveEntry(e)}>
                         <Icon name="move" size={16} /> Move
                       </button>
@@ -245,6 +247,7 @@ export default function CardScreen() {
                   </div>
                   <div className="mt-2">
                     <TagEditor entry={e} />
+                    <PendingMoveNote entry={e} name={item.name} />
                   </div>
                 </li>
               );
@@ -258,7 +261,7 @@ export default function CardScreen() {
           open
           onClose={() => setMoveEntry(null)}
           moves={[{ entryId: moveEntry.id, max: moveEntry.quantity }]}
-          excludeBagId={moveEntry.locationType === 'bag' ? moveEntry.locationId : undefined}
+          excludeBagId={moveEntry.locationType === 'bag' || moveEntry.locationType === 'out' ? moveEntry.locationId : undefined}
         />
       )}
       <AddToPullDialog open={pullOpen} onClose={() => setPullOpen(false)} name={card.name} />
