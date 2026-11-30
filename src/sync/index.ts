@@ -5,10 +5,21 @@ export const syncEngine = new SyncEngine(syncConfigured);
 
 let booted = false;
 
+/** Set when the app was opened from a password reset link, so Settings offers "Choose a new password". */
+export const PASSWORD_RECOVERY_KEY = 'bk-password-recovery';
+
 /** Wires auth state to the sync engine. Safe to call when sync isn't configured (no-op). */
 export async function bootSync(): Promise<void> {
   if (!syncConfigured || booted) return;
   booted = true;
+  if (new URLSearchParams(window.location.search).get('recovery') === '1') {
+    try {
+      sessionStorage.setItem(PASSWORD_RECOVERY_KEY, '1');
+    } catch {
+      /* ignore */
+    }
+    window.location.hash = '#/settings';
+  }
   try {
     const client = await getSupabase();
     let currentUser: string | null = null;
@@ -28,7 +39,7 @@ export async function bootSync(): Promise<void> {
       setTimeout(() => void startFor(session?.user.id ?? null, session?.user.email).catch((e) => console.warn('sync start failed', e)), 0);
     });
     // Clean the ?code= left by the magic-link redirect.
-    if (window.location.search.includes('code=')) {
+    if (window.location.search.includes('code=') || window.location.search.includes('recovery=')) {
       window.history.replaceState(null, '', `${window.location.pathname}${window.location.hash}`);
     }
     window.addEventListener('online', () => syncEngine.schedule(0));

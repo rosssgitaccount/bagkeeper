@@ -97,19 +97,44 @@ export async function signInWithPassword(email: string, password: string): Promi
 /** Creates an account. Returns 'signed-in', or 'confirm-email' when the email must be confirmed first. */
 export async function signUpWithPassword(email: string, password: string): Promise<'signed-in' | 'confirm-email'> {
   const client = await getSupabase();
-  const { data, error } = await client.auth.signUp({ email, password, options: { emailRedirectTo: authRedirectUrl() } });
+  const { data, error } = await client.auth.signUp({ email, password, options: { emailRedirectTo: authRedirectUrl(), data: { has_password: true } } });
   if (error) throw new Error(error.message);
   return data.session ? 'signed-in' : 'confirm-email';
 }
 
-/** Sets or changes the password of the signed-in account (e.g. one created with an email link). */
+/**
+ * Sets the password of the signed-in account (e.g. one created with an email link, or after a
+ * reset link). Records in the account that a password exists, so later changes ask for it.
+ */
 export async function setAccountPassword(password: string): Promise<void> {
   const client = await getSupabase();
-  const { error } = await client.auth.updateUser({ password });
+  const { error } = await client.auth.updateUser({ password, data: { has_password: true } });
   if (error) {
     if (/different from the old password/i.test(error.message)) throw new Error('That is already your password.');
     throw new Error(error.message);
   }
+}
+
+/** Changes the password, after checking the current one. */
+export async function changePassword(email: string, current: string, next: string): Promise<void> {
+  const client = await getSupabase();
+  const check = await client.auth.signInWithPassword({ email, password: current });
+  if (check.error) throw new Error(/invalid login credentials/i.test(check.error.message) ? 'Your current password is wrong.' : check.error.message);
+  await setAccountPassword(next);
+}
+
+/** Whether this account has a password (set through Bagkeeper). */
+export async function getHasPassword(): Promise<boolean> {
+  const client = await getSupabase();
+  const { data } = await client.auth.getUser();
+  return data.user?.user_metadata?.has_password === true;
+}
+
+/** Emails a link that opens Bagkeeper ready to choose a new password. */
+export async function sendPasswordReset(email: string): Promise<void> {
+  const client = await getSupabase();
+  const { error } = await client.auth.resetPasswordForEmail(email, { redirectTo: `${authRedirectUrl()}?recovery=1` });
+  if (error) throw new Error(error.message);
 }
 
 export async function signOutSupabase(): Promise<void> {

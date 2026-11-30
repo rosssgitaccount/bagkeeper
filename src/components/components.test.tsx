@@ -82,3 +82,16 @@ describe('Onboarding', () => {
     await waitFor(async () => expect((await db.meta.get('onboarded'))?.value).toBe(true));
   });
 });
+
+describe('PasswordInput', () => {
+  it('shows and hides the password with the eye button', async () => {
+    const { PasswordInput } = await import('./PasswordInput');
+    render(<PasswordInput aria-label="Password" defaultValue="secret123" />);
+    const input = screen.getByLabelText('Password');
+    expect(input).toHaveAttribute('type', 'password');
+    fireEvent.click(screen.getByRole('button', { name: 'Show password' }));
+    expect(input).toHaveAttribute('type', 'text');
+    fireEvent.click(screen.getByRole('button', { name: 'Hide password' }));
+    expect(input).toHaveAttribute('type', 'password');
+  });
+});
