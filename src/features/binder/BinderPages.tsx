@@ -8,6 +8,7 @@ import { CardImage } from '../../components/CardImage';
 import { FoilMark } from '../../components/FoilMark';
 import { Icon } from '../../components/Icon';
 import { Dialog } from '../../components/Dialog';
+import { Carousel } from '../../components/Carousel';
 import { useToast } from '../../components/Toast';
 import { formatMoney, unitPrice, usdPrice } from '../../lib/format';
 import { normalizeName } from '../../lib/text';
@@ -29,14 +30,16 @@ function useWide(): boolean {
   return wide;
 }
 
-function PocketView({ pocket, cols, matched, dim, flagged }: { pocket?: Pocket; cols: number; matched: boolean; dim: boolean; flagged: boolean }) {
+function PocketView({ pocket, cols, matched, dim, flagged, onOpen }: { pocket?: Pocket; cols: number; matched: boolean; dim: boolean; flagged: boolean; onOpen: () => void }) {
   if (!pocket) return <div className={`aspect-[488/680] rounded-[4.75%] border border-dashed border-line/80 bg-surface/40 ${dim ? 'opacity-30' : ''}`} aria-label="Empty pocket" />;
   const i = pocket.item;
   const ring = matched ? 'ring-4 ring-accent' : flagged ? 'ring-2 ring-warn' : '';
   return (
-    <Link
-      to={i.card ? `/card/${i.card.id}` : '#'}
-      className={`relative block rounded-[4.75%] transition-opacity ${ring} ${dim ? 'opacity-30' : ''}`}
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label={`Show ${i.name}`}
+      className={`relative block w-full rounded-[4.75%] text-left transition-opacity ${ring} ${dim ? 'opacity-30' : ''}`}
       title={`${i.name}${pocket.quantity > 1 ? ` ×${pocket.quantity}` : ''} · ${i.card?.set.toUpperCase()} #${i.card?.collector_number}${flagged ? ' · could leave the binder' : ''}`}
     >
       <CardImage card={i.card} name={i.name} size={cols <= 3 ? 'normal' : 'small'} />
@@ -44,11 +47,57 @@ function PocketView({ pocket, cols, matched, dim, flagged }: { pocket?: Pocket; 
         <FoilMark finish={i.entry.finish} />
       </span>
       {pocket.quantity > 1 && <span className="absolute bottom-1 right-1 rounded bg-black/75 px-1.5 text-xs font-bold text-white">×{pocket.quantity}</span>}
-    </Link>
+    </button>
   );
 }
 
-function Page({ number, pockets, sections, binder, settings, query, flaggedIds }: { number: number; pockets: (Pocket | undefined)[]; sections: string[]; binder: BinderDef; settings: Settings; query: string; flaggedIds: Set<string> }) {
+interface Viewed {
+  pocket: Pocket;
+  page: number;
+  /** 0-based pocket on the page. */
+  index: number;
+}
+
+/** One card in the binder viewer: where it sits, the picture, and the essentials. */
+function ViewerSlide({ v, binder, settings }: { v: Viewed; binder: BinderDef; settings: Settings }) {
+  const i = v.pocket.item;
+  const price = unitPrice(i.card, i.entry.finish, settings);
+  return (
+    <div className="mx-auto flex w-full max-w-md flex-col items-center gap-3 px-4 py-4">
+      <div className="text-center">
+        <div className="font-mono text-xl font-bold">
+          Page {v.page} · Pocket {v.index + 1}
+        </div>
+        <div className="text-xs text-muted">
+          row {Math.floor(v.index / binder.cols) + 1}, column {(v.index % binder.cols) + 1}
+          {v.pocket.section ? ` · ${v.pocket.section}` : ''}
+        </div>
+      </div>
+      <div className="w-full max-w-[min(100%,52dvh)]">
+        <CardImage card={i.card} name={i.name} size="normal" eager />
+      </div>
+      <div className="w-full text-center">
+        <div className="text-lg font-semibold">{i.name}</div>
+        <div className="mt-1 flex flex-wrap justify-center gap-2 text-sm">
+          {v.pocket.quantity > 1 && <span className="rounded-md bg-raised px-2 py-1 font-semibold">×{v.pocket.quantity}</span>}
+          <FoilMark finish={i.entry.finish} />
+          <span className="rounded-md bg-raised px-2 py-1">{formatMoney(price, settings.currency)}</span>
+          <span className="rounded-md bg-raised px-2 py-1 uppercase">
+            {i.card?.set} #{i.card?.collector_number}
+          </span>
+          {i.entry.condition !== 'NM' && <span className="rounded-md bg-raised px-2 py-1">{i.entry.condition}</span>}
+        </div>
+        {i.card && (
+          <Link className="btn btn-sm mt-3" to={`/card/${i.card.id}`}>
+            Card details
+          </Link>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Page({ number, pockets, sections, binder, settings, query, flaggedIds, onOpen }: { number: number; pockets: (Pocket | undefined)[]; sections: string[]; binder: BinderDef; settings: Settings; query: string; flaggedIds: Set<string>; onOpen: (page: number, index: number) => void }) {
   const value = pockets.reduce((s, p) => s + (p ? (unitPrice(p.item.card, p.item.entry.finish, settings) ?? 0) * p.quantity : 0), 0);
   return (
     <div className="min-w-0 flex-1">
@@ -62,7 +111,7 @@ function Page({ number, pockets, sections, binder, settings, query, flaggedIds }
       <div className="mx-auto grid gap-1.5 rounded-xl border border-line bg-raised/60 p-2" style={{ gridTemplateColumns: `repeat(${binder.cols}, minmax(0, 1fr))`, maxWidth: `${Math.max(binder.cols, 2) * 16}rem` }}>
         {pockets.map((p, k) => {
           const matched = Boolean(query && p && normalizeName(p.item.name).includes(query));
-          return <PocketView key={k} pocket={p} cols={binder.cols} matched={matched} dim={Boolean(query) && !matched} flagged={Boolean(p && flaggedIds.has(p.item.entry.id))} />;
+          return <PocketView key={k} pocket={p} cols={binder.cols} matched={matched} dim={Boolean(query) && !matched} flagged={Boolean(p && flaggedIds.has(p.item.entry.id))} onOpen={() => onOpen(number, k)} />;
         })}
       </div>
     </div>
@@ -184,6 +233,13 @@ export function BinderPages({ binder, items, onEdit }: { binder: BinderDef; item
   const { pages } = layout;
   const pageCount = Math.max(1, pages.length);
   const filled = pages.reduce((s, p) => s + p.pockets.filter(Boolean).length, 0);
+  // Every filled pocket in binder order, for the card viewer's Previous / Next.
+  const viewList = useMemo<Viewed[]>(() => pages.flatMap((p, pi) => p.pockets.map((pocket, index) => (pocket ? { pocket, page: pi + 1, index } : null)).filter((x): x is Viewed => x !== null)), [pages]);
+  const [viewAt, setViewAt] = useState<number | null>(null);
+  const openPocket = (page: number, index: number) => {
+    const at = viewList.findIndex((v) => v.page === page && v.index === index);
+    if (at >= 0) setViewAt(at);
+  };
   const query = normalizeName(find);
   const threshold = settings.binderThreshold;
   const flaggedIds = useMemo(() => {
@@ -364,7 +420,7 @@ export function BinderPages({ binder, items, onEdit }: { binder: BinderDef; item
         <div className="flex gap-4">
           {wide && shownPages.length === 1 && shownPages[0] === 1 && <div className="hidden flex-1 lg:block" aria-hidden />}
           {shownPages.map((n) => (
-            <Page key={n} number={n} pockets={Array.from({ length: per }, (_, k) => pages[n - 1]?.pockets[k])} sections={pages[n - 1]?.sections ?? []} binder={binder} settings={settings} query={query} flaggedIds={flaggedIds} />
+            <Page key={n} number={n} pockets={Array.from({ length: per }, (_, k) => pages[n - 1]?.pockets[k])} sections={pages[n - 1]?.sections ?? []} binder={binder} settings={settings} query={query} flaggedIds={flaggedIds} onOpen={openPocket} />
           ))}
           {wide && shownPages.length === 1 && shownPages[0] !== 1 && <div className="hidden flex-1 lg:block" aria-hidden />}
         </div>
@@ -373,6 +429,17 @@ export function BinderPages({ binder, items, onEdit }: { binder: BinderDef; item
         <p className="mt-3 text-xs text-muted">
           <span className="inline-block h-2.5 w-2.5 rounded-sm ring-2 ring-warn" /> Orange outline: now worth ${threshold.toFixed(2)} or less, so it could leave the binder.
         </p>
+      )}
+
+      {viewAt !== null && (
+        <Carousel
+          items={viewList}
+          startIndex={viewAt}
+          title={binder.name}
+          getKey={(v) => `${v.page}-${v.index}`}
+          onClose={() => setViewAt(null)}
+          renderSlide={(v) => <ViewerSlide v={v} binder={binder} settings={settings} />}
+        />
       )}
 
       <Dialog
