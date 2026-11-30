@@ -204,7 +204,7 @@ export interface PullList {
   returnedAt?: number;
 }
 
-export type BinderOrder = 'added' | 'name' | 'set' | 'color' | 'price';
+export type BinderSort = 'color' | 'color-cmc' | 'type' | 'land' | 'rarity' | 'set' | 'name' | 'price' | 'added';
 
 export type Currency = 'USD' | 'EUR' | 'CAD';
 
@@ -258,8 +258,10 @@ export interface Settings {
   binderRows: number;
   /** Sheets in the binder (each has a front and a back page). 0 = not set. */
   binderSheets: number;
-  /** How cards fill the binder pockets. */
-  binderOrder: BinderOrder;
+  /** How cards are sorted into the binder pockets (default: color sections, A–Z). */
+  binderSort: BinderSort;
+  /** Start each section (color, type, …) on a new page. */
+  binderSectionPages: boolean;
   /** Put every copy of a card in one pocket instead of one pocket per copy. */
   binderStackCopies: boolean;
   /** Update the prices of cards you own once a day (when the app is open and online). */
@@ -336,7 +338,8 @@ export function defaultSettings(): Settings {
     binderCols: 3,
     binderRows: 3,
     binderSheets: 0,
-    binderOrder: 'added',
+    binderSort: 'color',
+    binderSectionPages: true,
     binderStackCopies: false,
     stackOrder: 'reversed',
     savedViews: [],

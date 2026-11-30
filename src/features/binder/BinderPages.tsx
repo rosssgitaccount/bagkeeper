@@ -2,14 +2,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useCollection, useSessionState } from '../../db/hooks';
 import { updateSettings } from '../../db/repo';
-import type { BinderOrder, Settings } from '../../db/types';
+import type { BinderSort, Settings } from '../../db/types';
 import { CardImage } from '../../components/CardImage';
 import { FoilMark } from '../../components/FoilMark';
 import { Icon } from '../../components/Icon';
 import { formatMoney, unitPrice, usdPrice } from '../../lib/format';
 import { normalizeName } from '../../lib/text';
 import type { SearchItem } from '../../search/matcher';
-import { layoutBinder, type Pocket } from '../../storage/binderPages';
+import { BINDER_SORTS, layoutBinder, type Pocket } from '../../storage/binderPages';
 
 const PRESETS: [number, number, string][] = [
   [2, 2, '4-pocket (2 × 2)'],
@@ -17,14 +17,6 @@ const PRESETS: [number, number, string][] = [
   [4, 3, '12-pocket (4 × 3)'],
   [4, 4, '16-pocket (4 × 4)'],
   [5, 4, '20-pocket (5 × 4)'],
-];
-
-const ORDERS: [BinderOrder, string][] = [
-  ['added', 'In the order added'],
-  ['name', 'By name'],
-  ['set', 'By set'],
-  ['color', 'By color'],
-  ['price', 'By price (highest first)'],
 ];
 
 function useWide(): boolean {
@@ -59,12 +51,15 @@ function PocketView({ pocket, cols, matched, dim, flagged }: { pocket?: Pocket; 
   );
 }
 
-function Page({ number, pockets, settings, query, flaggedIds }: { number: number; pockets: (Pocket | undefined)[]; settings: Settings; query: string; flaggedIds: Set<string> }) {
+function Page({ number, pockets, sections, settings, query, flaggedIds }: { number: number; pockets: (Pocket | undefined)[]; sections: string[]; settings: Settings; query: string; flaggedIds: Set<string> }) {
   const value = pockets.reduce((s, p) => s + (p ? (unitPrice(p.item.card, p.item.entry.finish, settings) ?? 0) * p.quantity : 0), 0);
   return (
     <div className="min-w-0 flex-1">
       <div className="mb-1.5 flex items-baseline justify-between text-xs text-muted">
-        <span className="font-semibold text-ink">Page {number}</span>
+        <span className="min-w-0 truncate">
+          <span className="font-semibold text-ink">Page {number}</span>
+          {sections.filter(Boolean).length > 0 && <span> · {sections.filter(Boolean).join(', ')}</span>}
+        </span>
         <span className="tabular-nums">{formatMoney(value, settings.currency)}</span>
       </div>
       <div className="grid gap-1.5 rounded-xl border border-line bg-raised/60 p-2" style={{ gridTemplateColumns: `repeat(${settings.binderCols}, minmax(0, 1fr))` }}>
@@ -87,7 +82,14 @@ export function BinderPages({ items }: { items: SearchItem[] }) {
   const pages = useMemo(() => layoutBinder(items, settings), [items, settings]);
   const pageCount = Math.max(1, pages.length);
   const capacityPages = settings.binderSheets > 0 ? settings.binderSheets * 2 : 0;
-  const pocketsUsed = pages.reduce((s, p) => s + p.filter(Boolean).length, 0);
+  const pocketsUsed = pages.reduce((s, p) => s + p.pockets.length, 0);
+  // First page of each section, for jumping straight to a color / type.
+  const sectionStarts = useMemo(() => {
+    const out: { label: string; page: number }[] = [];
+    pages.forEach((p, i) => p.sections.forEach((sec) => sec && !out.some((o) => o.label === sec) && out.push({ label: sec, page: i + 1 })));
+    return out;
+  }, [pages]);
+  const sortInfo = BINDER_SORTS.find((x) => x.value === settings.binderSort) ?? BINDER_SORTS[0];
   const query = normalizeName(find);
   const threshold = settings.binderThreshold;
   const flaggedIds = useMemo(() => {
@@ -125,7 +127,7 @@ export function BinderPages({ items }: { items: SearchItem[] }) {
     if (!query) return [];
     const out: { name: string; page: number; pocket: number; row: number; col: number }[] = [];
     pages.forEach((pk, pi) =>
-      pk.forEach((p, k) => {
+      pk.pockets.forEach((p, k) => {
         if (p && normalizeName(p.item.name).includes(query)) out.push({ name: p.item.name, page: pi + 1, pocket: k + 1, row: Math.floor(k / settings.binderCols) + 1, col: (k % settings.binderCols) + 1 });
       }),
     );
@@ -194,21 +196,28 @@ export function BinderPages({ items }: { items: SearchItem[] }) {
               <input type="number" className="input" min={0} max={500} placeholder="Not set" value={settings.binderSheets || ''} onChange={(e) => save({ binderSheets: Math.max(0, Math.min(500, Number(e.target.value) || 0)) })} />
             </label>
             <label className="flex flex-col gap-1 text-sm font-medium">
-              Order
-              <select className="select" value={settings.binderOrder} onChange={(e) => save({ binderOrder: e.target.value as BinderOrder })}>
-                {ORDERS.map(([o, label]) => (
-                  <option key={o} value={o}>
-                    {label}
+              Sort
+              <select className="select" value={settings.binderSort} onChange={(e) => save({ binderSort: e.target.value as BinderSort })}>
+                {BINDER_SORTS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
                   </option>
                 ))}
               </select>
+              <span className="text-xs font-normal text-muted">{sortInfo.hint}</span>
             </label>
+            {!['name', 'price', 'added'].includes(settings.binderSort) && (
+              <label className="flex min-h-[44px] items-center gap-2 text-sm sm:col-span-2">
+                <input type="checkbox" className="h-5 w-5 accent-[rgb(var(--accent))]" checked={settings.binderSectionPages} onChange={(e) => save({ binderSectionPages: e.target.checked })} />
+                Start each section on a new page (leaves room to add cards without shifting the whole binder)
+              </label>
+            )}
             <label className="flex min-h-[44px] items-center gap-2 text-sm sm:col-span-2">
               <input type="checkbox" className="h-5 w-5 accent-[rgb(var(--accent))]" checked={settings.binderStackCopies} onChange={(e) => save({ binderStackCopies: e.target.checked })} />
               Put all copies of a card in one pocket
             </label>
             <p className="text-xs text-muted sm:col-span-2">
-              “In the order added” fills the next empty pocket, so new cards go after the last one. Pick the order you keep your real binder in, and the pages here match it.
+              Pick the order you keep your real binder in and the pages here match it. The recommended color sort is what most collectors use: you can find any card from its color and name. With sections on new pages, a new card only shifts the pockets after it in its own color. “Order added” never shifts anything: each new card takes the next empty pocket.
             </p>
           </div>
         )}
@@ -232,6 +241,16 @@ export function BinderPages({ items }: { items: SearchItem[] }) {
           </button>
         </div>
       </div>
+
+      {sectionStarts.length > 1 && (
+        <div className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1" role="group" aria-label="Go to section">
+          {sectionStarts.map((sct) => (
+            <button key={sct.label} className="chip shrink-0" aria-pressed={shownPages.some((n) => pages[n - 1]?.sections.includes(sct.label))} onClick={() => setPage(sct.page)}>
+              {sct.label} <span className="text-xs text-muted">p.{sct.page}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {query && (
         <div className="card mb-3 p-3 text-sm">
@@ -258,7 +277,7 @@ export function BinderPages({ items }: { items: SearchItem[] }) {
         <div className="flex gap-4">
           {wide && shownPages.length === 1 && shownPages[0] === 1 && <div className="hidden flex-1 lg:block" aria-hidden />}
           {shownPages.map((n) => (
-            <Page key={n} number={n} pockets={Array.from({ length: per }, (_, k) => pages[n - 1]?.[k])} settings={settings} query={query} flaggedIds={flaggedIds} />
+            <Page key={n} number={n} pockets={Array.from({ length: per }, (_, k) => pages[n - 1]?.pockets[k])} sections={pages[n - 1]?.sections ?? []} settings={settings} query={query} flaggedIds={flaggedIds} />
           ))}
           {wide && shownPages.length === 1 && shownPages[0] !== 1 && <div className="hidden flex-1 lg:block" aria-hidden />}
         </div>
