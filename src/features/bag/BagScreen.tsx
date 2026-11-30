@@ -126,7 +126,7 @@ function BagScreen() {
   const toast = useToast();
   const { bags, boxes, index, labelOf, slots, slotById, thresholds, settings } = useCollection();
   const [view, setView] = useSessionState<'list' | 'grid'>('bag.view', 'list');
-  const [sort, setSort] = useSessionState<BagSort>('bag.sort', 'order');
+  const [savedSort, setSort] = useSessionState<BagSort>('bag.sort', 'order');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [dialog, setDialog] = useState<null | 'edit' | 'move' | 'merge' | 'delete' | 'moveCards' | 'overflow' | 'bagInbox'>(null);
   const [mergeDest, setMergeDest] = useState<PickedLocation | null>(null);
@@ -139,6 +139,8 @@ function BagScreen() {
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const isInbox = ref.toLowerCase() === 'inbox';
+  // The Inbox always lists cards in the order they went in (card 1 first), never A–Z.
+  const sort: BagSort = isInbox ? 'order' : savedSort;
   const bag = useMemo(() => {
     if (isInbox) return undefined;
     const want = normalizeLabel(decodeURIComponent(ref));
@@ -165,7 +167,7 @@ function BagScreen() {
         ? index.items.filter((i) => i.entry.locationType === 'bag' && i.entry.locationId === bag.id)
         : [];
     const sorted = [...list];
-    if (isInbox || sort === 'name') sorted.sort((a, b) => a.name.localeCompare(b.name));
+    if (sort === 'name') sorted.sort((a, b) => a.name.localeCompare(b.name));
     else {
       sorted.sort((a, b) => bagOrder(a.entry, b.entry) || a.name.localeCompare(b.name));
       if (sort === 'reverse') sorted.reverse();
@@ -175,7 +177,7 @@ function BagScreen() {
   // Card positions in the bag (card 1 = first card in), shown in bag order.
   const positions = useMemo(() => {
     const out = new Map<string, string>();
-    if (isInbox || sort === 'name') return out;
+    if (sort === 'name') return out;
     const front = sort === 'order' ? items : [...items].reverse();
     let n = 0;
     for (const i of front) {
@@ -184,7 +186,7 @@ function BagScreen() {
       out.set(i.entry.id, from === n ? `#${from}` : `#${from}–${n}`);
     }
     return out;
-  }, [items, isInbox, sort]);
+  }, [items, sort]);
   const front = useMemo(() => (bag ? items.reduce<SearchItem | undefined>((f, i) => (!f || bagOrder(i.entry, f.entry) < 0 ? i : f), undefined) : undefined), [items, bag]);
   // Bag order with each stack's positions and whether it has been checked card by card.
   const checkInfo = useMemo(() => {

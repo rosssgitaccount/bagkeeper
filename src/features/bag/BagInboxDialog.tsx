@@ -68,7 +68,7 @@ export function BagInboxDialog({ items, onClose, onDone }: { items: SearchItem[]
     >
       <div className="flex flex-col gap-4">
         <p className="text-sm text-muted">
-          Stack the cards in the order the Inbox lists them (A–Z{items.length < 2 ? '' : `, ${items[0].name} first`}), then follow the steps. Bags are filled up to their capacity; new bags are opened where needed.
+          Keep the cards in the order the Inbox lists them (card 1{items.length ? `, ${items[0].name},` : ''} first), then follow the steps. Bags are filled up to their capacity; new bags are opened where needed.
         </p>
         <TargetPicker target={target} onChange={setTarget} hideInbox title="Where do they go?" />
         {error && <p className="text-sm text-warn">{error}</p>}

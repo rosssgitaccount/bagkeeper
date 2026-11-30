@@ -612,3 +612,13 @@ describe('bagging the Inbox', () => {
     expect(await db.bags.count()).toBe(1);
   });
 });
+
+describe('Inbox order', () => {
+  it('keeps cards in the order they went in, not A–Z', async () => {
+    await db.cardCache.bulkPut([card('z', 'Zebra'), card('a', 'Aardvark'), card('m', 'Mole')]);
+    await write(async (w) => {
+      for (const id of ['z', 'a', 'm']) await addToLocation(w, { scryfallId: id, finish: 'nonfoil', condition: 'NM', language: 'en' }, 1, 'inbox', 'inbox');
+    });
+    expect((await entriesAt('inbox', 'inbox')).sort(bagOrder).map((e) => e.scryfallId)).toEqual(['z', 'a', 'm']);
+  });
+});

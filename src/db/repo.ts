@@ -382,7 +382,7 @@ export async function addToLocation(
     notes: fields.notes,
     originLocationType: locationType === 'out' ? fields.originLocationType : undefined,
     originLocationId: locationType === 'out' ? fields.originLocationId : undefined,
-    bagSeq: locationType === 'bag' || locationType === 'binder' ? await nextBagSeq(locationId, locationType) : undefined,
+    bagSeq: locationType === 'bag' || locationType === 'binder' || locationType === 'inbox' ? await nextBagSeq(locationId, locationType) : undefined,
   };
   await w.put('entries', entry);
   return { entry, created: true };
@@ -427,7 +427,7 @@ export async function moveQuantity(
       locationId: destId,
       originLocationType: destType === 'out' ? origin?.type : undefined,
       originLocationId: destType === 'out' ? origin?.id : undefined,
-      bagSeq: destType === 'bag' || destType === 'binder' ? await nextBagSeq(destId, destType) : undefined,
+      bagSeq: destType === 'bag' || destType === 'binder' || destType === 'inbox' ? await nextBagSeq(destId, destType) : undefined,
       binderSlots: undefined,
     });
   }
