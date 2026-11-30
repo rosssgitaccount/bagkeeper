@@ -38,6 +38,9 @@ function GridTile({ group }: { group: ResultGroup }) {
       <div className="relative">
         <CardImage card={group.card} name={group.name} />
         <span className="absolute right-1 top-1 rounded-md bg-black/75 px-1.5 py-0.5 text-xs font-bold text-white">×{group.total}</span>
+        {new Set(group.items.map((i) => i.entry.scryfallId)).size > 1 && (
+          <span className="absolute bottom-1 left-1 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white">{new Set(group.items.map((i) => i.entry.scryfallId)).size} printings</span>
+        )}
       </div>
       <div className="mt-1 flex items-center gap-1 overflow-hidden">
         {first.entry.locationType === 'bag' ? <BagLabel label={first.locationLabel} size="sm" /> : <LocationChip label={first.locationLabel} />}

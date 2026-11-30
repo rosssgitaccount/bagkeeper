@@ -79,6 +79,7 @@ export function ResultRow({
   const card = group.card;
   const price = unitPrice(card, group.items[0]?.entry.finish ?? 'nonfoil', settings);
   const allOn = selectable && group.items.every((i) => selected?.has(i.entry.id));
+  const printings = printingsOf(group, settings);
   return (
     <div className="flex gap-3 border-b border-line py-3">
       {selectable ? (
@@ -98,15 +99,72 @@ export function ResultRow({
         </div>
         <div className="mt-0.5 flex flex-wrap gap-x-2 text-xs text-muted">
           <span className="truncate">{card?.type_line}</span>
-          {price != null && <span>{formatMoney(price, settings.currency)}</span>}
+          {printings.length === 1 && price != null && <span>{formatMoney(price, settings.currency)}</span>}
           <span className="font-semibold text-ink">{group.total} owned</span>
+          {printings.length > 1 && <span>{printings.length} printings</span>}
         </div>
-        <div className="mt-2">
-          <LocationList items={group.items} selectable={selectable} selected={selected} onToggle={onToggle} />
-        </div>
+        {printings.length === 1 ? (
+          <div className="mt-2">
+            {card && (
+              <div className="mb-1 text-xs text-muted">
+                {card.set_name} · <span className="uppercase">{card.set}</span> #{card.collector_number}
+              </div>
+            )}
+            <LocationList items={group.items} selectable={selectable} selected={selected} onToggle={onToggle} />
+          </div>
+        ) : (
+          <ul className="mt-2 flex flex-col gap-2">
+            {printings.map((p) => (
+              <li key={p.id} className="flex gap-2">
+                <Link to={p.card ? `/card/${p.card.id}` : '#'} className="w-9 shrink-0" aria-label={`Open ${group.name} (${p.card?.set_name ?? 'printing'})`}>
+                  <CardImage card={p.card} name={group.name} />
+                </Link>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-xs text-muted">
+                    <span className="font-medium text-ink">{p.card?.set_name ?? 'Unknown printing'}</span>
+                    {p.card && (
+                      <>
+                        {' '}
+                        · <span className="uppercase">{p.card.set}</span> #{p.card.collector_number}
+                      </>
+                    )}
+                    {p.price != null && <> · {formatMoney(p.price, settings.currency)}</>} · ×{p.total}
+                  </div>
+                  <div className="mt-1">
+                    <LocationList items={p.items} selectable={selectable} selected={selected} onToggle={onToggle} />
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </div>
   );
+}
+
+export interface Printing {
+  id: string;
+  card?: SearchItem['card'];
+  items: SearchItem[];
+  total: number;
+  price: number | null;
+}
+
+/** The copies in a result split by printing (set + collector number), in the order they were found. */
+export function printingsOf(group: ResultGroup, settings: Parameters<typeof unitPrice>[2]): Printing[] {
+  const out = new Map<string, Printing>();
+  for (const item of group.items) {
+    const id = item.entry.scryfallId;
+    let p = out.get(id);
+    if (!p) {
+      p = { id, card: item.card, items: [], total: 0, price: unitPrice(item.card, item.entry.finish, settings) };
+      out.set(id, p);
+    }
+    p.items.push(item);
+    p.total += item.entry.quantity;
+  }
+  return [...out.values()];
 }
 
 /** One slide of the flip-through mode: big image, big bag id, quantity, price, finish. */
