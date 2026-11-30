@@ -60,11 +60,11 @@ export function defaultAutofillStart(slots: ReturnType<typeof useCollection>['sl
   return box ? { boxId: box.id, row: 1, position: nextFreePosition(slots, box.id, 1) } : null;
 }
 
-export function TargetPicker({ target, onChange }: { target: ImportTarget; onChange: (t: ImportTarget) => void }) {
+export function TargetPicker({ target, onChange, hideInbox, title = 'Where do these cards go?' }: { target: ImportTarget; onChange: (t: ImportTarget) => void; hideInbox?: boolean; title?: string }) {
   const { boxes, slots, settings } = useCollection();
   const sortedBoxes = [...boxes].sort((a, b) => a.number - b.number);
   const firstBox = sortedBoxes[0];
-  const modes: ImportTarget['mode'][] = ['recommended', 'autofill', 'bag', 'newbag', 'inbox'];
+  const modes: ImportTarget['mode'][] = hideInbox ? ['recommended', 'autofill', 'bag', 'newbag'] : ['recommended', 'autofill', 'bag', 'newbag', 'inbox'];
   const pick = (mode: ImportTarget['mode']) => {
     if (mode === target.mode) return;
     if (mode === 'autofill') {
@@ -84,7 +84,7 @@ export function TargetPicker({ target, onChange }: { target: ImportTarget; onCha
   };
   return (
     <fieldset className="flex flex-col gap-2">
-      <legend className="section-title mb-2">Where do these cards go?</legend>
+      <legend className="section-title mb-2">{title}</legend>
       {modes.map((m) => (
         <div key={m} className={`rounded-lg border p-3 ${target.mode === m ? 'border-accent bg-accent/10' : 'border-line'}`}>
           <label className="flex cursor-pointer gap-3">

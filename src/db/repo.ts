@@ -865,6 +865,48 @@ export async function commitImport(input: CommitImportInput): Promise<ImportBatc
   return batch;
 }
 
+/**
+ * Puts cards that are in the Inbox into bags following an allocation plan (the same plans imports use:
+ * recommended, auto-fill, one bag, a new bag). `stacks` are in the order the plan was made for.
+ * Creates the plan's new bags, marks bags it fills as full, and returns the physical instructions.
+ */
+export async function bagInboxCards(stacks: { entryId: string; quantity: number }[], plan: AllocationPlan): Promise<string[]> {
+  const settings = await getSettings();
+  const boxes = await db.boxes.toArray();
+  const boxById = new Map(boxes.map((b) => [b.id, b]));
+  const existingTargets = plan.chunks.filter((c) => c.kind !== 'new').map((c) => c.bagId);
+  const total = stacks.reduce((s, x) => s + x.quantity, 0);
+  let instructions: string[] = [];
+  await withHealthCheck(existingTargets, () =>
+    write(async (w) => {
+      const bagIdMap = new Map<string, string>();
+      for (const nb of plan.newBags) {
+        const bag: Bag = { id: uuid(), boxId: nb.boxId, row: nb.row, position: nb.position, status: 'open', createdAt: w.now, updatedAt: w.now };
+        await assertSlotFree(nb.boxId, nb.row, nb.position);
+        await w.put('bags', bag);
+        bagIdMap.set(nb.tempId, bag.id);
+      }
+      const realId = (id: string) => bagIdMap.get(id) ?? id;
+      for (const p of splitRowsByChunks(stacks.map((x) => x.quantity), plan.chunks)) {
+        const e = await w.get<Entry>('entries', stacks[p.rowIndex].entryId);
+        if (e && e.locationType === 'inbox') await moveQuantity(w, e, p.quantity, 'bag', realId(plan.chunks[p.chunkIndex].bagId));
+      }
+      instructions = [];
+      for (const chunk of plan.chunks) {
+        const bagId = realId(chunk.bagId);
+        const bag = await w.get<Bag>('bags', bagId);
+        const box = bag ? boxById.get(bag.boxId) : undefined;
+        instructions.push(describeChunk(chunk, formatLabel(settings.labelFormat, box?.number ?? chunk.boxNumber, chunk.row, chunk.position)));
+        if (bag && chunk.fills && bag.status === 'open') await w.put('bags', { ...bag, status: 'full' as const, reusable: false });
+        else if (bag?.reusable) await w.put('bags', { ...bag, reusable: false });
+      }
+      const last = plan.chunks[plan.chunks.length - 1];
+      if (last) await setMeta('lastBagId', realId(last.bagId));
+    }, { label: `Bag ${total} card${total === 1 ? '' : 's'} from the Inbox`, kind: 'move' }),
+  );
+  return instructions;
+}
+
 /** Reverses an import: removes created stacks, decrements merged ones and deletes bags it created if empty. */
 export async function undoImport(batchId: string): Promise<void> {
   const batch = await db.importBatches.get(batchId);

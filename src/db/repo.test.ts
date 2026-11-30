@@ -30,6 +30,8 @@ import {
   confirmMoves,
   cancelMoves,
   moveBagOverflow,
+  bagInboxCards,
+  updateSettings,
 } from './repo';
 import { exportBackup, importBackup, parseBackup, clearLocalDatabase, exportManaBoxCsv, exportMoxfieldCsv } from './backup';
 import type { CachedCard, Entry } from './types';
@@ -579,5 +581,34 @@ describe('too-full bags', () => {
     const [alpha] = (await entriesAt('bag', full.id)).filter((e) => e.scryfallId === 'a');
     await moveEntries([{ entryId: alpha.id, quantity: 1 }], 'inbox', 'inbox');
     expect((await db.bags.get(full.id))!.status).toBe('full');
+  });
+});
+
+describe('bagging the Inbox', () => {
+  it('auto-fills the open bags, opens a new bag when they run out, and can be undone', async () => {
+    await db.cardCache.bulkPut([card('a', 'Alpha'), card('b', 'Bravo')]);
+    const box = await createBox({ type: 'monster3200' });
+    await updateSettings({ defaultCapacity: 3 });
+    const first = await createBag({ boxId: box.id, row: 1 });
+    await write(async (w) => {
+      await addToLocation(w, { scryfallId: 'a', finish: 'nonfoil', condition: 'NM', language: 'en' }, 2, 'inbox', 'inbox');
+      await addToLocation(w, { scryfallId: 'b', finish: 'nonfoil', condition: 'NM', language: 'en' }, 3, 'inbox', 'inbox');
+    });
+    const inbox = (await entriesAt('inbox', 'inbox')).sort((x, y) => x.scryfallId.localeCompare(y.scryfallId));
+    const slots = computeSlotBags(await db.bags.toArray(), await db.boxes.toArray(), await db.entries.toArray(), 3);
+    const plan = autoFill(['A', 'A', 'B', 'B', 'B'], { boxId: box.id, row: 1, position: 1 }, slots, toSlotBoxes(await db.boxes.toArray()), { defaultCapacity: 3, maxBagsPerRow: 0 });
+    expect(plan.newBags).toHaveLength(1);
+    const steps = await bagInboxCards(inbox.map((e) => ({ entryId: e.id, quantity: e.quantity })), plan);
+    expect(steps).toHaveLength(2);
+    expect(await entriesAt('inbox', 'inbox')).toHaveLength(0);
+    expect((await entriesAt('bag', first.id)).reduce((s, e) => s + e.quantity, 0)).toBe(3);
+    const bags = await db.bags.toArray();
+    expect(bags).toHaveLength(2);
+    const second = bags.find((b) => b.id !== first.id)!;
+    expect((await entriesAt('bag', second.id)).reduce((s, e) => s + e.quantity, 0)).toBe(2);
+
+    await undoLast();
+    expect((await entriesAt('inbox', 'inbox')).reduce((s, e) => s + e.quantity, 0)).toBe(5);
+    expect(await db.bags.count()).toBe(1);
   });
 });

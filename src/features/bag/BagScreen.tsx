@@ -19,6 +19,7 @@ import { valueFlag } from '../../storage/binder';
 import { bagOrder, deleteBag, deleteEntries, isEntryChecked, mergeBags, moveBag, removeOneCopy, reverseBagOrder, setBagStatus, updateBag } from '../../db/repo';
 import { MoveDialog } from '../search/MoveDialog';
 import { OverflowDialog } from './OverflowDialog';
+import { BagInboxDialog } from './BagInboxDialog';
 import { Dialog } from '../../components/Dialog';
 import { BagPicker, type PickedLocation } from '../../components/BagPicker';
 import { useToast } from '../../components/Toast';
@@ -127,7 +128,7 @@ function BagScreen() {
   const [view, setView] = useSessionState<'list' | 'grid'>('bag.view', 'list');
   const [sort, setSort] = useSessionState<BagSort>('bag.sort', 'order');
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [dialog, setDialog] = useState<null | 'edit' | 'move' | 'merge' | 'delete' | 'moveCards' | 'overflow'>(null);
+  const [dialog, setDialog] = useState<null | 'edit' | 'move' | 'merge' | 'delete' | 'moveCards' | 'overflow' | 'bagInbox'>(null);
   const [mergeDest, setMergeDest] = useState<PickedLocation | null>(null);
   const [editing, setEditing] = useState<SearchItem | null>(null);
   const [checking, setChecking] = useState(false);
@@ -333,6 +334,14 @@ function BagScreen() {
           <span className="text-muted">{items.length} stacks</span>
           <span className="text-muted">{formatMoney(value, settings.currency)}</span>
         </div>
+        {isInbox && items.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button className="btn btn-primary" onClick={() => setDialog('bagInbox')}>
+              <Icon name="box" size={18} /> {selected.size ? `Bag ${items.filter((i) => selected.has(i.entry.id)).reduce((s, i) => s + i.entry.quantity, 0)} selected cards…` : 'Bag these cards…'}
+            </button>
+            <span className="text-xs text-muted">Auto-fill your bags like an import, opening new bags when needed.</span>
+          </div>
+        )}
         {bag && (
           <div className="mt-3 flex flex-wrap gap-2">
             <button className="btn btn-sm" onClick={() => setDialog('edit')}>
@@ -652,6 +661,9 @@ function BagScreen() {
         />
       )}
       {dialog === 'edit' && bag && <EditBagDialog bag={bag} onClose={() => setDialog(null)} />}
+      {dialog === 'bagInbox' && isInbox && (
+        <BagInboxDialog items={selected.size ? items.filter((i) => selected.has(i.entry.id)) : items} onClose={() => setDialog(null)} onDone={() => setSelected(new Set())} />
+      )}
       {dialog === 'overflow' && bag && slot && <OverflowDialog bag={bag} items={items} capacity={slot.capacity} onClose={() => setDialog(null)} />}
       {dialog === 'move' && bag && <MoveBagDialog bag={bag} onClose={() => setDialog(null)} />}
       {dialog === 'merge' && bag && (
