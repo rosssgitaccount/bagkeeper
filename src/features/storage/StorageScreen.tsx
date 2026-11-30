@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useCollection, useSessionState } from '../../db/hooks';
 import { BOX_TYPES, bagOrder, createBag, createBox, deleteBox, isEntryChecked, updateBox } from '../../db/repo';
 import { EmptyState, PageHeader } from '../../components/EmptyState';
+import { StorageTabs } from '../../components/StorageTabs';
 import { Dialog } from '../../components/Dialog';
 import { FillBar } from '../../components/FillBar';
 import { Icon } from '../../components/Icon';
@@ -186,6 +187,7 @@ export default function StorageScreen() {
     return (
       <div>
         <PageHeader title="Storage" />
+        <StorageTabs />
         <EmptyState icon="box" title="Create your first box" action={<button className="btn btn-primary" onClick={() => setEditing('new')}>New box</button>}>
           A Monster 3200 box holds 4 rows of team bags. Bags get IDs like B1-R2-07.
         </EmptyState>
@@ -204,6 +206,7 @@ export default function StorageScreen() {
           <Icon name="plus" size={16} /> Box
         </button>
       </PageHeader>
+      <StorageTabs />
       <div className="mb-3 flex flex-col gap-3">
         <HealthCard />
         <div className="flex flex-wrap items-center gap-2">

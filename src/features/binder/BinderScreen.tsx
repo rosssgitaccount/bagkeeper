@@ -8,6 +8,7 @@ import type { SearchItem } from '../../search/matcher';
 import { binderBelowThreshold, binderCandidates } from '../../storage/binder';
 import { formatMoney, usdPrice } from '../../lib/format';
 import { EmptyState, PageHeader } from '../../components/EmptyState';
+import { StorageTabs } from '../../components/StorageTabs';
 import { BagLabel, LocationChip } from '../../components/BagLabel';
 import { CardImage } from '../../components/CardImage';
 import { FoilMark } from '../../components/FoilMark';
@@ -137,6 +138,7 @@ export default function BinderScreen() {
           <Icon name="settings" size={16} /> Over {threshold > 0 ? `$${threshold.toFixed(2)}` : '(off)'}
         </Link>
       </PageHeader>
+      <StorageTabs />
 
       <div className="card mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 p-3 text-sm">
         <span>

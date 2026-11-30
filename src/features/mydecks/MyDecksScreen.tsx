@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useCollection, useOnline } from '../../db/hooks';
 import { createDeck } from '../../db/repo';
 import { PageHeader } from '../../components/EmptyState';
+import { StorageTabs } from '../../components/StorageTabs';
 import { ProgressBar, Spinner } from '../../components/FillBar';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
@@ -119,6 +120,7 @@ export default function MyDecksScreen() {
           </button>
         )}
       </PageHeader>
+      <StorageTabs />
       {(showForm || decks.length === 0) && <AddDeckForm onCancel={decks.length ? () => setShowForm(false) : undefined} />}
       <ul className="flex flex-col gap-2">
         {decks.map((d) => {

@@ -26,6 +26,7 @@ const SIDEBAR: { to: string; label: string; icon: IconName }[] = [
   { to: '/import', label: 'Import', icon: 'import' },
   { to: '/add', label: 'Quick add', icon: 'plus' },
   { to: '/storage', label: 'Storage', icon: 'box' },
+  { to: '/binder', label: 'Binder', icon: 'layers' },
   { to: '/my-decks', label: 'My decks', icon: 'deck' },
   { to: '/pull', label: 'Pull lists', icon: 'pull' },
   { to: '/decks', label: 'Deck ideas', icon: 'layers' },
@@ -36,10 +37,10 @@ const SIDEBAR: { to: string; label: string; icon: IconName }[] = [
   { to: '/settings', label: 'Settings', icon: 'settings' },
 ];
 
-function isActive(pathname: string, to: string): boolean {
+function isActive(pathname: string, to: string, sidebar = false): boolean {
   if (to === '/') return pathname === '/';
-  if (to === '/more') return ['/more', '/stats', '/pull', '/settings', '/add', '/consolidate', '/history', '/labels', '/decks', '/prices', '/my-decks'].some((p) => pathname.startsWith(p));
-  if (to === '/storage') return pathname.startsWith('/storage') || pathname.startsWith('/bag');
+  if (to === '/more') return ['/more', '/stats', '/pull', '/settings', '/add', '/consolidate', '/history', '/labels', '/decks', '/prices'].some((p) => pathname.startsWith(p));
+  if (to === '/storage') return pathname.startsWith('/storage') || (pathname.startsWith('/bag') && !pathname.startsWith('/bag/binder')) || (!sidebar && (pathname.startsWith('/binder') || pathname.startsWith('/my-decks')));
   if (to === '/import') return pathname === '/import';
   return pathname.startsWith(to);
 }
@@ -150,7 +151,7 @@ export function Layout({ children }: { children: ReactNode }) {
               to={t.to}
               end={t.to === '/' || t.to === '/import'}
               className={() =>
-                `flex min-h-[44px] items-center gap-3 rounded-lg px-3 text-sm ${isActive(pathname, t.to) && t.to !== '/more' ? 'bg-raised font-semibold text-ink' : 'text-muted hover:bg-raised hover:text-ink'}`
+                `flex min-h-[44px] items-center gap-3 rounded-lg px-3 text-sm ${isActive(pathname, t.to, true) && t.to !== '/more' ? 'bg-raised font-semibold text-ink' : 'text-muted hover:bg-raised hover:text-ink'}`
               }
             >
               <Icon name={t.icon} />
