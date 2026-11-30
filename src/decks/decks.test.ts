@@ -1,0 +1,96 @@
+import { describe, expect, it } from 'vitest';
+import type { CachedCard, Entry } from '../db/types';
+import { decksWithCard, ownedByName, scoreDeck } from './owned';
+import { deckToText, edhrecSlug, parseEdhrecAverage, type PopularDeck } from './popular';
+
+function card(id: string, name: string): CachedCard {
+  return { id, name, set: 'tst', set_name: 'Test', collector_number: '1', rarity: 'common', colors: [], color_identity: [], cmc: 0, type_line: 'Instant', prices: {}, layout: 'normal', fetchedAt: 0 };
+}
+
+function entry(id: string, scryfallId: string, quantity: number, locationType: Entry['locationType'] = 'bag', locationId = 'bag1'): Entry {
+  return { id, scryfallId, locationType, locationId, quantity, finish: 'nonfoil', condition: 'NM', language: 'en', tags: [], addedAt: 0, updatedAt: 0 };
+}
+
+const cards = new Map([
+  ['a', card('a', 'Lightning Bolt')],
+  ['a2', card('a2', 'Lightning Bolt')],
+  ['b', card('b', 'Fable of the Mirror-Breaker // Reflection of Kiki-Jiki')],
+  ['c', card('c', 'Counterspell')],
+  ['m', card('m', 'Mountain')],
+]);
+const place = (e: Entry) => ({ label: e.locationId, to: `/bag/${e.locationId}`, sort: e.locationId === 'bag1' ? 1 : 2 });
+
+describe('deck ownership', () => {
+  const owned = ownedByName(
+    [entry('1', 'a', 2), entry('2', 'a2', 1, 'bag', 'bag2'), entry('3', 'b', 1), entry('4', 'c', 3, 'out', 'pull1'), entry('5', 'm', 20)],
+    cards,
+    place,
+  );
+
+  it('adds up copies by name across printings and bags, skipping cards that are out', () => {
+    expect(owned.get('lightning bolt')?.quantity).toBe(3);
+    expect(owned.get('lightning bolt')?.places.map((p) => [p.label, p.quantity])).toEqual([
+      ['bag1', 2],
+      ['bag2', 1],
+    ]);
+    expect(owned.get('fable of the mirror breaker')?.quantity).toBe(1);
+    expect(owned.has('counterspell')).toBe(false);
+  });
+
+  const deck: PopularDeck = {
+    id: 'x',
+    name: 'Red',
+    url: '',
+    main: [
+      [4, 'Lightning Bolt'],
+      [2, 'Fable of the Mirror-Breaker'],
+      [18, 'Mountain'],
+    ],
+    side: [
+      [1, 'Lightning Bolt'],
+      [2, 'Counterspell'],
+    ],
+  };
+
+  it('counts owned copies, leaving basics out', () => {
+    const s = scoreDeck(deck, owned, { sideboard: false, basics: false });
+    expect([s.have, s.total, s.missing]).toEqual([4, 6, 2]);
+    expect(s.lines.find((l) => l.name === 'Mountain')).toMatchObject({ basic: true, counted: false, owned: 18 });
+  });
+
+  it('lists the sideboard but counts it only when asked, sharing copies with the main deck', () => {
+    const off = scoreDeck(deck, owned, { sideboard: false, basics: false });
+    expect(off.lines.filter((l) => l.board === 'side')).toHaveLength(2);
+    const on = scoreDeck(deck, owned, { sideboard: true, basics: false });
+    expect([on.have, on.total]).toEqual([4, 9]);
+    // All 3 Bolts went to the main deck's 4.
+    expect(on.lines.find((l) => l.board === 'side' && l.name === 'Lightning Bolt')?.owned).toBe(0);
+  });
+
+  it('finds decks that play a card', () => {
+    const found = decksWithCard('lightning bolt', [{ format: 'modern', formatName: 'Modern', deck }]);
+    expect(found.map((f) => f.quantity)).toEqual([5]);
+  });
+});
+
+describe('deck data', () => {
+  it('makes EDHREC page names', () => {
+    expect(edhrecSlug("Atraxa, Praetors' Voice")).toBe('atraxa-praetors-voice');
+    expect(edhrecSlug("Y'shtola, Night's Blessed")).toBe('yshtola-nights-blessed');
+    expect(edhrecSlug('Esika, God of the Tree // The Prismatic Bridge')).toBe('esika-god-of-the-tree');
+    expect(edhrecSlug('Lim-Dûl the Necromancer')).toBe('lim-dul-the-necromancer');
+  });
+
+  it('reads an EDHREC average deck', () => {
+    const d = parseEdhrecAverage('atraxa-praetors-voice', {
+      deck: { commander: ["Atraxa, Praetors' Voice"], cards: { Land: [['Forest', 4]], Artifact: [['Sol Ring', 1]] } },
+      container: { json_dict: { card: { num_decks: 1234 } } },
+    });
+    expect(d).toMatchObject({ name: "Atraxa, Praetors' Voice", count: 1234, main: [[4, 'Forest'], [1, 'Sol Ring']] });
+  });
+
+  it('writes a decklist for pull lists', () => {
+    expect(deckToText({ commander: ['Edgar Markov'], main: [[1, 'Sol Ring']], side: [[2, 'Duress']] })).toBe('Commander\n1 Edgar Markov\n\nDeck\n1 Sol Ring\n\nSideboard\n2 Duress');
+    expect(deckToText({ main: [[1, 'Sol Ring']], side: [[2, 'Duress']] }, { sideboard: false })).toBe('Deck\n1 Sol Ring');
+  });
+});

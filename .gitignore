@@ -12,3 +12,6 @@ coverage
 PROMPT.md
 START-BUILD.bat
 .claude/
+
+# Built by scripts/fetch-decks.mjs during deploy
+public/decks/

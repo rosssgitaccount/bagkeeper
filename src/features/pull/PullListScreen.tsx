@@ -13,23 +13,7 @@ import { CardImage } from '../../components/CardImage';
 import { FoilMark } from '../../components/FoilMark';
 import { ProgressBar } from '../../components/FillBar';
 import type { PullPick } from '../../db/types';
-
-async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand('copy');
-    ta.remove();
-    return ok;
-  }
-}
+import { copyText } from '../../lib/clipboard';
 
 export default function PullListScreen() {
   const { id = '' } = useParams();

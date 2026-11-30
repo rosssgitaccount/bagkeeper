@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  # Weekly refresh of the popular deck lists (Mondays, 09:00 UTC).
+  schedule:
+    - cron: '17 9 * * 1'
 
 permissions:
   contents: read
@@ -26,11 +29,18 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run test
+      - name: Fetch popular decks (MTGGoldfish, EDHREC)
+        # Keeps the last published lists if a site is down; never fails the deploy.
+        continue-on-error: true
+        timeout-minutes: 15
+        run: node scripts/fetch-decks.mjs
+        env:
+          PREVIOUS_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name || 'bagkeeper' }}/decks/popular.json
       - name: Build
         run: npm run build
         env:
           # The site is served from https://<user>.github.io/<repo>/
-          BASE_PATH: /${{ github.event.repository.name }}/
+          BASE_PATH: /${{ github.event.repository.name || 'bagkeeper' }}/
           # Optional cloud sync: add these as repository secrets (Settings → Secrets and variables → Actions).
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}

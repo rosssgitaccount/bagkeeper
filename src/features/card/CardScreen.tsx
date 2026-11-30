@@ -21,6 +21,7 @@ import { locationPath } from '../search/ResultViews';
 import { CONDITIONS, type Entry, type PullList } from '../../db/types';
 import { LanguageSelect } from '../../components/LanguagePicker';
 import { normalizeName } from '../../lib/text';
+import { PopularWithCard } from '../decks/PopularWithCard';
 
 function TagEditor({ entry }: { entry: Entry }) {
   const [text, setText] = useState('');
@@ -249,6 +250,7 @@ export default function CardScreen() {
               );
             })}
           </ul>
+          <PopularWithCard name={card.name} />
         </div>
       </div>
       {moveEntry && (

@@ -6,6 +6,7 @@ A local-first, phone-friendly organizer for Magic: The Gathering collections sto
 - **Find any card instantly**: `Lightning Bolt → B1-R2-07 ×3 · B2-R1-03 ×1 (foil)`, with Scryfall-style query syntax.
 - **Browse** by color, type, rarity, set, finish, tags and price, in a grid or a full-screen **flip-through**.
 - **Pull decks**: paste a decklist, get a pick list grouped by bag in walking order, a missing list, and a one-tap **Return deck**.
+- **Deck ideas**: popular decks from MTGGoldfish and EDHREC, ranked by how many of their cards you already own, with where each card is and a one-tap pull list.
 - **Binder for valuable cards**: anything over $5 (TCGplayer market price, adjustable) is flagged on import and pulled out of the stack before bagging; the Binder page lists any still in bags, by bag.
 - **Keep physical and digital in sync**: QR bag labels, capacity and fill tracking, low-bag flags, a consolidation planner, and easy moves.
 - Works **offline** (PWA), stores everything in your browser (IndexedDB), and can optionally **sync** between your phone and computer through your own free Supabase project.
@@ -151,6 +152,18 @@ Sort by relevance, name, price, mana value, color, set, date added or location (
 3. The pick list is grouped **by bag in walking order** (box → row → position), so you walk your boxes once. Check items as you pull them (or **Pull bag** / **Pull all**); they move to `Out: {deck}` and remember their original bag. Every pull can be undone.
 4. **Missing** cards (not owned or not enough copies) are listed separately; **Copy missing list** gives plain `qty name` lines for a proxy tool or store.
 5. When you're done with the deck, **Return deck** → *Return to original bags* (or *to Inbox*).
+
+## Deck ideas
+
+**More → Deck ideas** shows popular decks ranked by how many of their cards you already own.
+
+- **Standard, Pioneer, Modern, Legacy, Vintage, Pauper**: the top 20 archetypes on MTGGoldfish, with one recent list each, their share of the metagame and paper price.
+- **Commander**: EDHREC average decks for the 60 most-built commanders. Type **any commander** to look up its EDHREC average deck live, or tap one of **Your other commanders** (legendary creatures you own).
+- Sort by **most owned**, **fewest cards to go**, or **most played**. Basic lands aren't counted; sideboards count only if you tick **Count sideboards**. Any printing counts; cards that are out in a pull list don't.
+- Open a deck to see every card with how many you have and **which bags they're in**. Filter to **Have** or **Missing**, **Copy missing cards** for a shopping list, or **Make pull list** to pull what you own (basics left out).
+- A card's page lists the popular decks that play it (**In popular decks**).
+
+The lists are fetched by `scripts/fetch-decks.mjs` when the app is published and every Monday (the deploy workflow's weekly schedule), so they are at most a week old. If a site can't be reached, the previous lists are kept. The app saves the last lists on the device, so they work offline. To get them for local development, run `node scripts/fetch-decks.mjs` (writes `public/decks/popular.json`, takes about 5 minutes).
 
 ## The Binder (valuable cards)
 

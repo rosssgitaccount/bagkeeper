@@ -26,6 +26,8 @@ const SettingsScreen = lazy(() => import('./features/settings/SettingsScreen'));
 const HistoryScreen = lazy(() => import('./features/settings/HistoryScreen'));
 const MoreScreen = lazy(() => import('./features/settings/MoreScreen'));
 const BinderScreen = lazy(() => import('./features/binder/BinderScreen'));
+const DecksScreen = lazy(() => import('./features/decks/DecksScreen'));
+const DeckScreen = lazy(() => import('./features/decks/DeckScreen'));
 
 function Loading() {
   return (
@@ -64,6 +66,8 @@ function Shell() {
           <Route path="/history" element={<HistoryScreen />} />
           <Route path="/more" element={<MoreScreen />} />
           <Route path="/binder" element={<BinderScreen />} />
+          <Route path="/decks" element={<DecksScreen />} />
+          <Route path="/decks/:format/:id" element={<DeckScreen />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>
