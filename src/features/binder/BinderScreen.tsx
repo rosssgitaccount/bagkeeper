@@ -37,7 +37,7 @@ function CardRow({ item, checked, onToggle, note, hold, holdTone }: { item: Sear
         onChange={onToggle}
       />
       <Link to={item.card ? `/card/${item.card.id}` : '#'} className="w-10 shrink-0" aria-label={`Open ${item.name}`}>
-        <CardImage card={item.card} name={item.name} />
+        <CardImage card={item.card} name={item.name} lang={item.entry.language} />
       </Link>
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-1.5">

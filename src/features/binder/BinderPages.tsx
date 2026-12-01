@@ -43,7 +43,7 @@ function PocketView({ pocket, cols, matched, dim, flagged, onOpen }: { pocket?: 
       className={`relative block w-full rounded-[4.75%] text-left transition-opacity ${ring} ${dim ? 'opacity-30' : ''}`}
       title={`${i.name}${pocket.quantity > 1 ? ` ×${pocket.quantity}` : ''} · ${i.card?.set.toUpperCase()} #${i.card?.collector_number}${flagged ? ' · could leave the binder' : ''}`}
     >
-      <CardImage card={i.card} name={i.name} size={cols <= 3 ? 'normal' : 'small'} />
+      <CardImage card={i.card} name={i.name} size={cols <= 3 ? 'normal' : 'small'} lang={i.entry.language} />
       <span className="absolute left-1 top-1 flex gap-0.5">
         <FoilMark finish={i.entry.finish} />
       </span>
@@ -75,7 +75,7 @@ function ViewerSlide({ v, binder, settings, onEdit }: { v: Viewed; binder: Binde
         </div>
       </div>
       <div className="w-full max-w-[min(100%,52dvh)]">
-        <CardImage card={i.card} name={i.name} size="normal" eager />
+        <CardImage card={i.card} name={i.name} size="normal" eager lang={i.entry.language} />
       </div>
       <div className="w-full text-center">
         <div className="text-lg font-semibold">{i.name}</div>

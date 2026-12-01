@@ -101,7 +101,7 @@ export default function TasksScreen() {
                     return (
                       <li key={i.entry.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line/60 py-2 last:border-0">
                         <Link to={i.card ? `/card/${i.card.id}` : '#'} className="w-10 shrink-0" aria-label={`Open ${i.name}`}>
-                          <CardImage card={i.card} name={i.name} />
+                          <CardImage card={i.card} name={i.name} lang={i.entry.language} />
                         </Link>
                         <div className="min-w-0 flex-1">
                           <div className="flex min-w-0 items-center gap-1.5">

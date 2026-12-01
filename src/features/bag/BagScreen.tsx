@@ -337,7 +337,7 @@ function BagScreen() {
             {bag.notes && <p className="mb-2 text-sm text-muted">{bag.notes}</p>}
             {front && (
               <Link to={front.card ? `/card/${front.card.id}` : '#'} className="mb-2 flex items-center gap-3 rounded-lg bg-bg/40 p-2 hover:bg-raised">
-                <CardImage card={front.card} name={front.name} className="w-14 shrink-0" />
+                <CardImage card={front.card} name={front.name} className="w-14 shrink-0" lang={front.entry.language} />
                 <span className="min-w-0">
                   <span className="block text-xs uppercase tracking-wider text-muted">Front card</span>
                   <span className="block truncate font-semibold">{front.name}</span>
@@ -531,7 +531,7 @@ function BagScreen() {
                   <input type="checkbox" className="h-5 w-5 accent-[rgb(var(--accent))]" aria-label={`Select ${i.name}`} checked={selected.has(i.entry.id)} onChange={() => toggle(i.entry.id)} />
                   {positions.size > 0 && <span className="w-12 shrink-0 text-right font-mono text-xs text-muted tabular-nums">{positions.get(i.entry.id)}</span>}
                   <Link to={i.card ? `/card/${i.card.id}` : '#'} className="w-10 shrink-0">
-                    <CardImage card={i.card} name={i.name} />
+                    <CardImage card={i.card} name={i.name} lang={i.entry.language} />
                   </Link>
                   <Link to={i.card ? `/card/${i.card.id}` : '#'} className="min-w-0 flex-1">
                     <div className="flex min-w-0 items-center gap-1.5">
@@ -577,7 +577,7 @@ function BagScreen() {
             <div className="grid grid-cols-3 gap-2 min-[520px]:grid-cols-4 md:grid-cols-6">
               {items.map((i) => (
                 <button key={i.entry.id} className={`relative rounded-lg p-0.5 ${selected.has(i.entry.id) ? 'ring-2 ring-accent' : ''}`} onClick={() => toggle(i.entry.id)} aria-pressed={selected.has(i.entry.id)} aria-label={`Select ${i.name}`}>
-                  <CardImage card={i.card} name={i.name} />
+                  <CardImage card={i.card} name={i.name} lang={i.entry.language} />
                   <span className="absolute right-1 top-1 rounded bg-black/75 px-1 text-xs font-bold text-white">×{i.entry.quantity}</span>
                   {positions.size > 0 && <span className="absolute left-1 top-1 rounded bg-black/75 px-1 font-mono text-xs font-bold text-white">{positions.get(i.entry.id)}</span>}
                   <span className="absolute bottom-1 left-1 flex gap-0.5">

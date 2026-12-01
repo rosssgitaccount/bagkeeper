@@ -287,7 +287,7 @@ export default function DeckDetailScreen() {
                 <li key={i.entry.id} className="flex items-center gap-3 px-3 py-2">
                   <span className="w-6 shrink-0 text-right font-semibold tabular-nums">{i.entry.quantity}</span>
                   <Link to={i.card ? `/card/${i.card.id}` : '#'} className="w-9 shrink-0" aria-label={`Open ${i.name}`}>
-                    <CardImage card={i.card} name={i.name} />
+                    <CardImage card={i.card} name={i.name} lang={i.entry.language} />
                   </Link>
                   <div className="min-w-0 flex-1">
                     <div className="flex min-w-0 items-center gap-1.5">

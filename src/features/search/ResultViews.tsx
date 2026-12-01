@@ -117,7 +117,7 @@ export function ResultRow({
             {printings.map((p) => (
               <li key={p.id} className="flex gap-2">
                 <Link to={p.card ? `/card/${p.card.id}` : '#'} className="w-9 shrink-0" aria-label={`Open ${group.name} (${p.card?.set_name ?? 'printing'})`}>
-                  <CardImage card={p.card} name={group.name} />
+                  <CardImage card={p.card} name={group.name} lang={p.items.every((x) => x.entry.language === p.items[0].entry.language) ? p.items[0].entry.language : undefined} />
                 </Link>
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-xs text-muted">
@@ -183,7 +183,7 @@ export function FlipSlide({ item }: { item: SearchItem }) {
         )}
       </div>
       <Link to={item.card ? `/card/${item.card.id}` : '#'} className="w-full max-w-[min(100%,52dvh)]">
-        <CardImage card={item.card} name={item.name} size="normal" eager />
+        <CardImage card={item.card} name={item.name} size="normal" eager lang={item.entry.language} />
       </Link>
       <div className="w-full text-center">
         <div className="text-lg font-semibold">{item.name}</div>

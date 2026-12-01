@@ -324,7 +324,7 @@ export function BagCheck({
               if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1);
             }}
           >
-            <CardImage card={item.card} name={item.name} size="normal" eager />
+            <CardImage card={item.card} name={item.name} size="normal" eager lang={item.entry.language} />
             <span className="absolute left-2 top-2 rounded bg-black/75 px-1.5 py-0.5 font-mono text-sm font-bold text-white">#{slide.pos}</span>
             <span className="absolute bottom-2 left-2 flex items-center gap-1">
               <FoilMark finish={e.finish} className="text-xs" />

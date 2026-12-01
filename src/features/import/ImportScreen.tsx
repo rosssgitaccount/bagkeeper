@@ -476,7 +476,7 @@ export default function ImportScreen() {
                   >
                     {STATUS_ICON[r.status]}
                   </span>
-                  <div className="w-9 shrink-0">{r.card ? <CardImage card={r.card} /> : <div className="aspect-[488/680] rounded bg-raised" />}</div>
+                  <div className="w-9 shrink-0">{r.card ? <CardImage card={r.card} lang={r.row.language} /> : <div className="aspect-[488/680] rounded bg-raised" />}</div>
                   <div className="min-w-0 flex-1">
                     <div className="flex min-w-0 items-center gap-1.5">
                       <span className="truncate font-medium">{r.card?.name ?? r.row.name}</span>

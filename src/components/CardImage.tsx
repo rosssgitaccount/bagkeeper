@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import type { CachedCard } from '../db/types';
 import { ManaCost } from './ManaCost';
+import { useLocalizedImages } from '../scryfall/localized';
 
 /**
  * Lazy-loaded Scryfall image with a styled text placeholder (name, mana cost, type) shown while
- * loading, when offline, or when the image is missing.
+ * loading, when offline, or when the image is missing. With `lang` (e.g. "ja"), shows that language's
+ * printing when Scryfall has a picture of it, otherwise the English one.
  */
 export function CardImage({
   card,
@@ -13,6 +15,7 @@ export function CardImage({
   className = '',
   name,
   eager,
+  lang,
 }: {
   card?: CachedCard;
   size?: 'small' | 'normal';
@@ -20,11 +23,15 @@ export function CardImage({
   className?: string;
   name?: string;
   eager?: boolean;
+  /** Card language (Scryfall code). Anything but English shows that language's picture when there is one. */
+  lang?: string;
 }) {
   const [loadedSrc, setLoadedSrc] = useState<string | undefined>();
   const [failedSrc, setFailedSrc] = useState<string | undefined>();
   const faceData = card?.card_faces?.[face];
-  const uris = (face > 0 ? faceData?.image_uris : undefined) ?? card?.image_uris ?? card?.card_faces?.[0]?.image_uris;
+  const localized = useLocalizedImages(card, lang);
+  const englishUris = (face > 0 ? faceData?.image_uris : undefined) ?? card?.image_uris ?? card?.card_faces?.[0]?.image_uris;
+  const uris = (localized && (face > 0 ? localized.faces?.[face] : localized.front)) || englishUris;
   const src = uris?.[size] ?? uris?.normal ?? uris?.small;
   const title = faceData?.name ?? card?.name ?? name ?? 'Unknown card';
   const cost = faceData?.mana_cost ?? card?.mana_cost;

@@ -64,7 +64,7 @@ export function EntryEditDialog({ item, onClose }: { item: SearchItem; onClose: 
     >
       <div className="flex gap-3">
         <div className="w-24 shrink-0">
-          <CardImage card={card} name={card?.name ?? item.name} size="normal" />
+          <CardImage card={card} name={card?.name ?? item.name} size="normal" lang={language} />
         </div>
         <div className="min-w-0 flex-1 text-sm">
           <div className="flex items-center gap-1.5 font-semibold">

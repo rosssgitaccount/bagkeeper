@@ -439,7 +439,7 @@ export default function StorageScreen() {
                                   const fc = fe ? cards.get(fe.scryfallId) : undefined;
                                   return fe ? (
                                     <div className="flex min-w-0 items-center gap-1.5" title="Front card">
-                                      <CardImage card={fc} name={fc?.name ?? ''} className="w-7 shrink-0" />
+                                      <CardImage card={fc} name={fc?.name ?? ''} className="w-7 shrink-0" lang={fe.language} />
                                       <span className="min-w-0 truncate text-xs">{fc?.name ?? 'Loading…'}</span>
                                     </div>
                                   ) : null;

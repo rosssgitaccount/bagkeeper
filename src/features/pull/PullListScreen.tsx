@@ -135,7 +135,7 @@ export default function PullListScreen() {
                     <label className="flex min-h-[52px] cursor-pointer items-center gap-3 px-3 py-1.5">
                       <input type="checkbox" className="h-6 w-6 shrink-0 accent-[rgb(var(--accent))]" checked={p.pulled} onChange={(e) => toggle([p], e.target.checked)} aria-label={`Pulled ${p.name}`} />
                       <div className="w-8 shrink-0">
-                        <CardImage card={cards.get(p.scryfallId)} name={p.name} />
+                        <CardImage card={cards.get(p.scryfallId)} name={p.name} lang={p.language} />
                       </div>
                       <span className={`min-w-0 flex-1 ${p.pulled ? 'text-muted line-through' : ''}`}>
                         <span className="font-semibold tabular-nums">{p.quantity}×</span> {p.name} <FoilMark finish={p.finish} />

@@ -134,7 +134,7 @@ export function SuggestedUpgrades({ deck, deckItems, defaultCommanders }: { deck
                 return (
                   <li key={c.name} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
                     <Link to={best.card ? `/card/${best.card.id}` : '#'} className="w-9 shrink-0" aria-label={`Open ${c.name}`}>
-                      <CardImage card={best.card} name={c.name} />
+                      <CardImage card={best.card} name={c.name} lang={best.entry.language} />
                     </Link>
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-medium">{c.name}</div>

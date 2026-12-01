@@ -197,59 +197,77 @@ export default function CardScreen() {
           <ul className="flex flex-col gap-2">
             {copies.map((item) => {
               const e = item.entry;
+              const otherVersion = e.scryfallId !== id;
               return (
-                <li key={e.id} className="card p-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {e.locationType === 'bag' ? <BagLabel label={item.locationLabel} to={locationPath(item)} /> : <LocationChip label={item.locationLabel} to={locationPath(item)} />}
-                    <span className="text-xs text-muted">
-                      {item.card?.set.toUpperCase()} #{item.card?.collector_number}
-                    </span>
-                    <span className="flex-1" />
-                    <div className="flex items-center gap-1">
-                      <button className="icon-btn h-9 w-9 border border-line" aria-label="Remove one copy" onClick={() => setEntryQuantity(e.id, e.quantity - 1)}>
-                        <Icon name="minus" size={16} />
-                      </button>
-                      <span className="w-8 text-center font-semibold tabular-nums">{e.quantity}</span>
-                      <button className="icon-btn h-9 w-9 border border-line" aria-label="Add one copy" onClick={() => setEntryQuantity(e.id, e.quantity + 1)}>
-                        <Icon name="plus" size={16} />
+                <li key={e.id} className={`card flex gap-3 p-3 ${otherVersion ? 'border-dashed' : ''}`}>
+                  {/* A picture of this copy: the printing (and language) you actually have. */}
+                  <Link
+                    to={otherVersion ? `/card/${e.scryfallId}` : '#'}
+                    onClick={(ev) => !otherVersion && ev.preventDefault()}
+                    className="w-14 shrink-0 self-start sm:w-16"
+                    aria-label={otherVersion ? `Open this version: ${item.card?.set_name ?? ''} #${item.card?.collector_number ?? ''}` : `${item.name}, this version`}
+                    title={otherVersion ? 'A different version from the one shown above: open it' : 'This version'}
+                  >
+                    <CardImage card={item.card} name={item.name} lang={e.language} />
+                  </Link>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {e.locationType === 'bag' ? <BagLabel label={item.locationLabel} to={locationPath(item)} /> : <LocationChip label={item.locationLabel} to={locationPath(item)} />}
+                      <span className="text-xs text-muted">
+                        {item.card?.set.toUpperCase()} #{item.card?.collector_number}
+                      </span>
+                      {otherVersion && (
+                        <span className="rounded bg-warn/15 px-1.5 py-0.5 text-[11px] font-semibold text-warn" title={item.card?.set_name}>
+                          Other version
+                        </span>
+                      )}
+                      <span className="flex-1" />
+                      <div className="flex items-center gap-1">
+                        <button className="icon-btn h-9 w-9 border border-line" aria-label="Remove one copy" onClick={() => setEntryQuantity(e.id, e.quantity - 1)}>
+                          <Icon name="minus" size={16} />
+                        </button>
+                        <span className="w-8 text-center font-semibold tabular-nums">{e.quantity}</span>
+                        <button className="icon-btn h-9 w-9 border border-line" aria-label="Add one copy" onClick={() => setEntryQuantity(e.id, e.quantity + 1)}>
+                          <Icon name="plus" size={16} />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                      <select className="select h-9 min-h-[36px] py-0 text-sm" value={e.finish} aria-label="Finish" onChange={(ev) => updateEntry(e.id, { finish: ev.target.value as Entry['finish'] })}>
+                        {(['nonfoil', 'foil', 'etched'] as const).map((f) => (
+                          <option key={f} value={f}>
+                            {FINISH_LABEL[f]}
+                          </option>
+                        ))}
+                      </select>
+                      <select className="select h-9 min-h-[36px] py-0 text-sm" value={e.condition} aria-label="Condition" onChange={(ev) => updateEntry(e.id, { condition: ev.target.value as Entry['condition'] })}>
+                        {CONDITIONS.map((c) => (
+                          <option key={c}>{c}</option>
+                        ))}
+                      </select>
+                      <LanguageSelect className="select h-9 min-h-[36px] py-0 text-sm" value={e.language} onChange={(l) => updateEntry(e.id, { language: l })} />
+                      <span className="text-muted">{formatMoney(unitPrice(item.card, e.finish, settings), settings.currency)} ea</span>
+                      <span className="flex-1" />
+                      {(e.locationType !== 'out' || deckIds.has(e.locationId)) && (
+                        <button className="btn btn-sm" onClick={() => setMoveEntry(e)}>
+                          <Icon name="move" size={16} /> Move
+                        </button>
+                      )}
+                      <button
+                        className="btn btn-sm btn-danger"
+                        aria-label="Delete these copies"
+                        onClick={async () => {
+                          await setEntryQuantity(e.id, 0);
+                          toast.show({ message: 'Removed', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+                        }}
+                      >
+                        <Icon name="trash" size={16} />
                       </button>
                     </div>
-                  </div>
-                  <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-                    <select className="select h-9 min-h-[36px] py-0 text-sm" value={e.finish} aria-label="Finish" onChange={(ev) => updateEntry(e.id, { finish: ev.target.value as Entry['finish'] })}>
-                      {(['nonfoil', 'foil', 'etched'] as const).map((f) => (
-                        <option key={f} value={f}>
-                          {FINISH_LABEL[f]}
-                        </option>
-                      ))}
-                    </select>
-                    <select className="select h-9 min-h-[36px] py-0 text-sm" value={e.condition} aria-label="Condition" onChange={(ev) => updateEntry(e.id, { condition: ev.target.value as Entry['condition'] })}>
-                      {CONDITIONS.map((c) => (
-                        <option key={c}>{c}</option>
-                      ))}
-                    </select>
-                    <LanguageSelect className="select h-9 min-h-[36px] py-0 text-sm" value={e.language} onChange={(l) => updateEntry(e.id, { language: l })} />
-                    <span className="text-muted">{formatMoney(unitPrice(item.card, e.finish, settings), settings.currency)} ea</span>
-                    <span className="flex-1" />
-                    {(e.locationType !== 'out' || deckIds.has(e.locationId)) && (
-                      <button className="btn btn-sm" onClick={() => setMoveEntry(e)}>
-                        <Icon name="move" size={16} /> Move
-                      </button>
-                    )}
-                    <button
-                      className="btn btn-sm btn-danger"
-                      aria-label="Delete these copies"
-                      onClick={async () => {
-                        await setEntryQuantity(e.id, 0);
-                        toast.show({ message: 'Removed', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
-                      }}
-                    >
-                      <Icon name="trash" size={16} />
-                    </button>
-                  </div>
-                  <div className="mt-2">
-                    <TagEditor entry={e} />
-                    <PendingMoveNote entry={e} name={item.name} />
+                    <div className="mt-2">
+                      <TagEditor entry={e} />
+                      <PendingMoveNote entry={e} name={item.name} />
+                    </div>
                   </div>
                 </li>
               );
