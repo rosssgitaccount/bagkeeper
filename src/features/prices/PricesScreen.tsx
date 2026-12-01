@@ -9,10 +9,11 @@ import { FoilMark } from '../../components/FoilMark';
 import { BagLabel, LocationChip } from '../../components/BagLabel';
 import { useToast } from '../../components/Toast';
 import { formatDate, formatMoney, timeAgo, usdPrice } from '../../lib/format';
-import { binderBelowThreshold, binderCandidates } from '../../storage/binder';
+import { binderAdvice } from '../../prices/hold';
 import { priceChanges, type PriceChange } from '../../prices/changes';
 import { trendChanges, trendDate, usePriceTrends, type TrendChange } from '../../prices/trends';
 import { Sparkline } from '../../components/Sparkline';
+import { CollectionValue } from './CollectionValue';
 import { PRICES_UPDATED_KEY, describeUpdate, runPriceUpdate } from '../../prices/update';
 import { locationPath } from '../search/ResultViews';
 import type { Currency } from '../../db/types';
@@ -143,8 +144,10 @@ export default function PricesScreen() {
   const upCount = changes.filter((c) => c.change > 0 && c.change >= minChange).length;
   const downCount = changes.filter((c) => c.change < 0 && -c.change >= minChange).length;
 
-  const toBinder = useMemo(() => binderCandidates(index.items, threshold), [index, threshold]);
-  const outOfBinder = useMemo(() => binderBelowThreshold(index.items, threshold), [index, threshold]);
+  const advice = useMemo(() => binderAdvice(index.items, threshold, settings.binderHoldDays, trends.data), [index, threshold, settings.binderHoldDays, trends.data]);
+  const toBinder = advice.toBinder;
+  const outOfBinder = advice.outOfBinder;
+  const holdNote = (n: number, what: string) => (n ? ` · ${n} more ${what} less than ${settings.binderHoldDays} day${settings.binderHoldDays === 1 ? '' : 's'} ago, waiting to see if it lasts` : '');
   const copies = (items: { entry: { quantity: number } }[]) => items.reduce((s, i) => s + i.entry.quantity, 0);
 
   const updateNow = async () => {
@@ -176,6 +179,8 @@ export default function PricesScreen() {
         </div>
       )}
 
+      <CollectionValue className="mb-4" />
+
       {threshold > 0 && (
         <section className="card mb-4 divide-y divide-line">
           <Link to="/binder?tab=pull" className="flex min-h-[56px] items-center gap-3 px-3 py-2 hover:bg-raised">
@@ -184,8 +189,9 @@ export default function PricesScreen() {
             </span>
             <span className="min-w-0 flex-1">
               <span className="block font-medium">{toBinder.length ? `Put ${copies(toBinder)} card${copies(toBinder) === 1 ? '' : 's'} in the Binder` : 'Nothing to put in the Binder'}</span>
-              <span className="block truncate text-xs text-muted">
-                {toBinder.length ? `Worth over $${threshold.toFixed(2)} and still in bags: ${toBinder.slice(0, 3).map((i) => i.name).join(', ')}${toBinder.length > 3 ? '…' : ''}` : `Every card over $${threshold.toFixed(2)} is in the Binder.`}
+              <span className="block text-xs text-muted">
+                {toBinder.length ? `Over $${threshold.toFixed(2)} for ${settings.binderHoldDays}+ days and still in bags: ${toBinder.slice(0, 3).map((i) => i.name).join(', ')}${toBinder.length > 3 ? '…' : ''}` : advice.toBinderWaiting.length ? 'No card has held its price long enough yet.' : `Every card over $${threshold.toFixed(2)} is in the Binder.`}
+                {holdNote(copies(advice.toBinderWaiting), 'went over')}
               </span>
             </span>
             <Icon name="next" className="text-muted" />
@@ -196,8 +202,9 @@ export default function PricesScreen() {
             </span>
             <span className="min-w-0 flex-1">
               <span className="block font-medium">{outOfBinder.length ? `Take ${copies(outOfBinder)} card${copies(outOfBinder) === 1 ? '' : 's'} out of the Binder` : 'Nothing to take out of the Binder'}</span>
-              <span className="block truncate text-xs text-muted">
-                {outOfBinder.length ? `Now $${threshold.toFixed(2)} or less: ${outOfBinder.slice(0, 3).map((i) => i.name).join(', ')}${outOfBinder.length > 3 ? '…' : ''}` : `Every Binder card is still worth over $${threshold.toFixed(2)}.`}
+              <span className="block text-xs text-muted">
+                {outOfBinder.length ? `$${threshold.toFixed(2)} or less for ${settings.binderHoldDays}+ days: ${outOfBinder.slice(0, 3).map((i) => i.name).join(', ')}${outOfBinder.length > 3 ? '…' : ''}` : advice.outOfBinderWaiting.length ? 'No Binder card has stayed down long enough yet.' : `Every Binder card is still worth over $${threshold.toFixed(2)}.`}
+                {holdNote(copies(advice.outOfBinderWaiting), 'dropped')}
               </span>
             </span>
             <Icon name="next" className="text-muted" />

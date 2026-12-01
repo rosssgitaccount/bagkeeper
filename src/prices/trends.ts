@@ -109,6 +109,42 @@ export function trendChanges(items: SearchItem[], file: TrendFile | null, ctx: P
   return [...groups.values()];
 }
 
+export interface ValuePoint {
+  /** Midday UTC of that day, or now for the "today" point. */
+  at: number;
+  value: number;
+}
+
+/**
+ * What the cards you own now were worth on each day of the trends file (display currency), plus a
+ * final point for today's prices when the file ends before today. Printings not in the file (worth
+ * under its minimum all month) count at today's price every day.
+ */
+export function collectionValueSeries(items: SearchItem[], file: TrendFile | null, ctx: PriceContext, now = Date.now()): ValuePoint[] {
+  if (!file) return [];
+  const usdTotals = new Array<number>(file.days).fill(0);
+  let usdNow = 0;
+  let shownNow = 0;
+  const cache = new Map<string, (number | null)[] | null>();
+  for (const item of items) {
+    const q = item.entry.quantity;
+    const cur = usdPrice(item.card, item.entry.finish) ?? 0;
+    usdNow += cur * q;
+    shownNow += (unitPrice(item.card, item.entry.finish, ctx) ?? 0) * q;
+    const key = `${item.entry.scryfallId}|${item.entry.finish}`;
+    if (!cache.has(key)) cache.set(key, trendSeries(file, item.entry.scryfallId, item.entry.finish));
+    const series = cache.get(key);
+    const firstKnown = series?.find((v) => v != null) ?? cur;
+    for (let k = 0; k < file.days; k++) usdTotals[k] += (series?.[k] ?? (series ? firstKnown : cur)) * q;
+  }
+  // USD → display currency (EUR follows the collection's own EUR/USD ratio today).
+  const factor = ctx.currency === 'USD' ? 1 : ctx.currency === 'CAD' ? ctx.cadMultiplier : usdNow > 0 ? shownNow / usdNow : 1;
+  const points = usdTotals.map((v, k) => ({ at: trendDate(file, k).getTime(), value: Math.round(v * factor * 100) / 100 }));
+  const today = new Date(now).toISOString().slice(0, 10);
+  if (file.end < today) points.push({ at: now, value: Math.round(shownNow * 100) / 100 });
+  return points;
+}
+
 const META_KEY = 'priceTrends';
 let session: Promise<TrendFile | null> | null = null;
 

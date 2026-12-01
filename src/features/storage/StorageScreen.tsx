@@ -14,7 +14,8 @@ import { useToast } from '../../components/Toast';
 import { undoLast } from '../../db/write';
 import { HealthCard } from './HealthCard';
 import { formatLabel } from '../../lib/labels';
-import { isBinderWorthy } from '../../storage/binder';
+import { binderAdvice } from '../../prices/hold';
+import { usePriceTrends } from '../../prices/trends';
 import { hasRowLimits, rowLimit } from '../../storage/model';
 import { CardImage } from '../../components/CardImage';
 import type { Entry } from '../../db/types';
@@ -231,7 +232,8 @@ function RowLimitDialog({ box, row, onClose }: { box: Box; row: number; onClose:
 }
 
 export default function StorageScreen() {
-  const { boxes, bags, slots, labelOf, thresholds, settings, entries, cards } = useCollection();
+  const { boxes, bags, slots, labelOf, thresholds, settings, entries, cards, index } = useCollection();
+  const trends = usePriceTrends();
   const [onlyLow, setOnlyLow] = useSessionState('storage.onlyLow', false);
   const [editing, setEditing] = useState<Box | 'new' | null>(null);
   const [deleting, setDeleting] = useState<Box | null>(null);
@@ -279,13 +281,12 @@ export default function StorageScreen() {
   const sortedBoxes = [...boxes].sort((a, b) => a.number - b.number);
   const inboxCount = entries.filter((e) => e.locationType === 'inbox').reduce((s, e) => s + e.quantity, 0);
   const binderCount = entries.filter((e) => e.locationType === 'binder').reduce((s, e) => s + e.quantity, 0);
+  // Cards to pull for the binder: over the amount, and the price has held (see Settings).
   const toBinder = useMemo(
-    () =>
-      entries
-        .filter((e) => (e.locationType === 'bag' || e.locationType === 'inbox') && isBinderWorthy(cards.get(e.scryfallId), e.finish, settings.binderThreshold))
-        .reduce((s, e) => s + e.quantity, 0),
-    [entries, cards, settings.binderThreshold],
+    () => binderAdvice(index.items, settings.binderThreshold, settings.binderHoldDays, trends.data).toBinder.reduce((s, i) => s + i.entry.quantity, 0),
+    [index, settings.binderThreshold, settings.binderHoldDays, trends.data],
   );
+  const sumValue = (ids: { id: string }[]) => ids.reduce((t, b) => t + (bagValue.get(b.id) ?? 0), 0);
 
   if (!boxes.length) {
     return (
@@ -332,12 +333,14 @@ export default function StorageScreen() {
         {sortedBoxes.map((box) => {
           const boxSlots = slots.filter((s) => s.boxId === box.id);
           const total = boxSlots.reduce((s, b) => s + b.physical, 0);
+          const boxValue = sumValue(boxSlots);
           return (
             <section key={box.id} className="card overflow-hidden">
               <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
                 <h2 className="font-bold">{box.name}</h2>
                 <span className="text-xs text-muted">
-                  B{box.number} · {BOX_TYPES.find((t) => t.value === box.type)?.label} · {boxSlots.length} bags · {total} cards
+                  B{box.number} · {BOX_TYPES.find((t) => t.value === box.type)?.label} · {boxSlots.length} bags · {total} cards ·{' '}
+                  <b className="font-semibold text-ink">{formatMoney(boxValue, settings.currency)}</b>
                   {rowLimit(box, settings.maxBagsPerRow) ? ` · ${rowLimit(box, settings.maxBagsPerRow)} per row` : ''}
                   {hasRowLimits(box) ? ' (some rows differ)' : ''}
                 </span>
@@ -375,6 +378,11 @@ export default function StorageScreen() {
                         {full && (
                           <span className="rounded bg-raised px-1.5 text-[10px] font-bold uppercase leading-4 text-muted" title="This row has reached its bags-per-row limit">
                             Row full
+                          </span>
+                        )}
+                        {rowSlots.length > 0 && (
+                          <span className="text-xs font-semibold tabular-nums" title={`Value of the cards in row ${row}`}>
+                            {formatMoney(sumValue(rowSlots), settings.currency)}
                           </span>
                         )}
                         <span className="flex-1" />

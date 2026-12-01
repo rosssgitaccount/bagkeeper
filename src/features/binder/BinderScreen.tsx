@@ -5,7 +5,8 @@ import { moveEntries } from '../../db/repo';
 import { undoLast } from '../../db/write';
 import { BINDER_ID, INBOX_ID, type BinderDef } from '../../db/types';
 import type { SearchItem } from '../../search/matcher';
-import { binderBelowThreshold, binderCandidates } from '../../storage/binder';
+import { binderAdvice, describeHold } from '../../prices/hold';
+import { usePriceTrends } from '../../prices/trends';
 import { formatMoney, usdPrice } from '../../lib/format';
 import { EmptyState, PageHeader } from '../../components/EmptyState';
 import { StorageTabs } from '../../components/StorageTabs';
@@ -24,7 +25,7 @@ function money(n: number | null): string {
   return n == null ? '—' : `$${n.toFixed(2)}`;
 }
 
-function CardRow({ item, checked, onToggle, note }: { item: SearchItem; checked: boolean; onToggle: () => void; note?: string }) {
+function CardRow({ item, checked, onToggle, note, hold, holdTone }: { item: SearchItem; checked: boolean; onToggle: () => void; note?: string; hold?: string; holdTone?: 'ok' | 'wait' }) {
   const price = usdPrice(item.card, item.entry.finish);
   return (
     <li className="flex items-center gap-3 border-b border-line/60 py-2 last:border-0">
@@ -48,6 +49,7 @@ function CardRow({ item, checked, onToggle, note }: { item: SearchItem; checked:
           {item.entry.condition !== 'NM' && ` · ${item.entry.condition}`}
           {note && <span className="text-warn"> · {note}</span>}
         </div>
+        {hold && <div className={`truncate text-xs ${holdTone === 'wait' ? 'text-warn' : 'text-ok'}`}>{hold}</div>}
       </div>
       <div className="shrink-0 text-right">
         <div className="font-semibold tabular-nums">{money(price)}</div>
@@ -78,12 +80,25 @@ export default function BinderScreen() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
 
-  const candidates = useMemo(() => binderCandidates(index.items, threshold), [index, threshold]);
+  const trends = usePriceTrends();
+  const holdDays = settings.binderHoldDays;
+  const advice = useMemo(() => binderAdvice(index.items, threshold, holdDays, trends.data), [index, threshold, holdDays, trends.data]);
+  const candidates = advice.toBinder;
+  const waiting = advice.toBinderWaiting;
+  const holdText = (i: SearchItem, isWaiting: boolean) => {
+    const h = advice.holds.get(i.entry.id) ?? null;
+    const text = describeHold(h, threshold);
+    if (!text) return undefined;
+    if (!isWaiting) return text;
+    const left = Math.max(1, holdDays - (h?.days ?? 0));
+    return `${text}: could be a spike, wait ${left} more day${left === 1 ? '' : 's'}`;
+  };
   const inBinder = useMemo(
     () => index.items.filter((i) => i.entry.locationType === 'binder').sort((a, b) => a.name.localeCompare(b.name)),
     [index],
   );
-  const below = useMemo(() => new Set(binderBelowThreshold(inBinder, threshold).map((i) => i.entry.id)), [inBinder, threshold]);
+  const below = useMemo(() => new Set(advice.outOfBinder.map((i) => i.entry.id)), [advice]);
+  const belowWaiting = useMemo(() => new Set(advice.outOfBinderWaiting.map((i) => i.entry.id)), [advice]);
 
   // Candidates grouped by bag, in walking order.
   const groups = useMemo(() => {
@@ -98,7 +113,9 @@ export default function BinderScreen() {
 
   const count = (items: SearchItem[]) => items.reduce((s, i) => s + i.entry.quantity, 0);
   const value = (items: SearchItem[]) => items.reduce((s, i) => s + (usdPrice(i.card, i.entry.finish) ?? 0) * i.entry.quantity, 0);
-  const visible = tab === 'pull' ? candidates : inBinder;
+  const visible = tab === 'pull' ? [...candidates, ...waiting] : inBinder;
+  // "Select all" in the bar picks the cards that are ready (not the ones still waiting to see if the price holds).
+  const selectable = tab === 'pull' ? candidates : inBinder;
   const chosen = visible.filter((i) => selected.has(i.entry.id));
   const toggle = (id: string) =>
     setSelected((s) => {
@@ -158,7 +175,11 @@ export default function BinderScreen() {
         <span className={candidates.length ? 'font-semibold text-accent' : 'text-muted'}>
           {count(candidates)} over ${threshold.toFixed(2)} still in bags
         </span>
-        <span className="w-full text-xs text-muted">TCGplayer market prices via Scryfall, for each card's finish.</span>
+        {waiting.length > 0 && <span className="text-warn">{count(waiting)} more waiting to see if the price holds</span>}
+        <span className="w-full text-xs text-muted">
+          TCGplayer market prices via Scryfall, for each card's finish.
+          {holdDays > 0 ? ` A card is suggested once its price has stayed over (or under) the amount for ${holdDays} day${holdDays === 1 ? '' : 's'}.` : ''}
+        </span>
       </div>
 
       {threshold <= 0 && (
@@ -236,7 +257,7 @@ export default function BinderScreen() {
       {creating && <BinderDialog binder={creating} isNew onClose={() => setCreating(null)} />}
 
       {tab === 'pull' &&
-        (groups.length === 0 ? (
+        (groups.length === 0 && waiting.length === 0 ? (
           <EmptyState icon="check" title="Nothing to pull">
             No cards over ${threshold.toFixed(2)} are in your bags or the Inbox.
           </EmptyState>
@@ -258,12 +279,29 @@ export default function BinderScreen() {
                   </div>
                   <ul>
                     {g.items.map((i) => (
-                      <CardRow key={i.entry.id} item={i} checked={selected.has(i.entry.id)} onToggle={() => toggle(i.entry.id)} />
+                      <CardRow key={i.entry.id} item={i} checked={selected.has(i.entry.id)} onToggle={() => toggle(i.entry.id)} hold={holdText(i, false)} holdTone="ok" />
                     ))}
                   </ul>
                 </section>
               );
             })}
+            {groups.length === 0 && <p className="card p-3 text-sm text-muted">No card has stayed over ${threshold.toFixed(2)} for {holdDays} days yet.</p>}
+            {waiting.length > 0 && (
+              <section className="card px-3 py-2">
+                <div className="flex items-center gap-2 border-b border-line py-1">
+                  <span className="flex-1 text-sm font-semibold">Waiting: over ${threshold.toFixed(2)} for less than {holdDays} day{holdDays === 1 ? '' : 's'}</span>
+                  <button className="btn btn-ghost btn-sm" onClick={() => setAll(waiting, !waiting.every((i) => selected.has(i.entry.id)))}>
+                    {waiting.every((i) => selected.has(i.entry.id)) ? 'Clear' : 'Select all'}
+                  </button>
+                </div>
+                <p className="pt-2 text-xs text-muted">These only just went up, so it may be a short spike. They move to the list above once the price holds; you can still move them now.</p>
+                <ul>
+                  {waiting.map((i) => (
+                    <CardRow key={i.entry.id} item={i} checked={selected.has(i.entry.id)} onToggle={() => toggle(i.entry.id)} note={i.locationLabel} hold={holdText(i, true)} holdTone="wait" />
+                  ))}
+                </ul>
+              </section>
+            )}
           </div>
         ))}
 
@@ -274,14 +312,19 @@ export default function BinderScreen() {
           </EmptyState>
         ) : (
           <div className="pb-24">
-            {below.size > 0 && (
+            {(below.size > 0 || belowWaiting.size > 0) && (
               <div className="card mb-3 flex flex-wrap items-center gap-2 p-3 text-sm">
                 <span className="flex-1">
-                  {below.size} stack{below.size === 1 ? ' is' : 's are'} now worth ${threshold.toFixed(2)} or less.
+                  {below.size > 0
+                    ? `${below.size} stack${below.size === 1 ? ' has' : 's have'} been worth $${threshold.toFixed(2)} or less for ${holdDays}+ days.`
+                    : 'Nothing has stayed under the binder amount long enough to take out.'}
+                  {belowWaiting.size > 0 && <span className="block text-xs text-warn">{belowWaiting.size} more only just dropped; wait and see if it lasts.</span>}
                 </span>
-                <button className="btn btn-sm" onClick={() => setAll(inBinder.filter((i) => below.has(i.entry.id)), true)}>
-                  Select them
-                </button>
+                {below.size > 0 && (
+                  <button className="btn btn-sm" onClick={() => setAll(inBinder.filter((i) => below.has(i.entry.id)), true)}>
+                    Select them
+                  </button>
+                )}
               </div>
             )}
             <ul className="card px-3">
@@ -291,7 +334,9 @@ export default function BinderScreen() {
                   item={i}
                   checked={selected.has(i.entry.id)}
                   onToggle={() => toggle(i.entry.id)}
-                  note={[binders.length > 1 ? binders.find((b) => b.id === i.entry.locationId)?.name ?? 'Binder' : '', below.has(i.entry.id) ? `under $${threshold.toFixed(2)}` : ''].filter(Boolean).join(' · ') || undefined}
+                  note={binders.length > 1 ? binders.find((b) => b.id === i.entry.locationId)?.name ?? 'Binder' : undefined}
+                  hold={below.has(i.entry.id) ? `${describeHold(advice.holds.get(i.entry.id) ?? null, threshold) || `under $${threshold.toFixed(2)}`}: can come out` : belowWaiting.has(i.entry.id) ? holdText(i, true) : undefined}
+                  holdTone={below.has(i.entry.id) ? 'ok' : 'wait'}
                 />
               ))}
             </ul>
@@ -300,8 +345,8 @@ export default function BinderScreen() {
 
       {tab !== 'binders' && visible.length > 0 && (
         <div className="sticky bottom-[64px] z-10 -mx-4 flex flex-wrap gap-2 border-t border-line bg-bg/95 px-4 py-3 backdrop-blur min-[900px]:bottom-0">
-          <button className="btn" onClick={() => setAll(visible, chosen.length !== visible.length)}>
-            {chosen.length === visible.length ? 'Clear' : 'Select all'}
+          <button className="btn" onClick={() => (chosen.length ? setSelected(new Set()) : setAll(selectable, true))}>
+            {chosen.length ? 'Clear' : 'Select all'}
           </button>
           {tab === 'pull' && binders.length > 1 && (
             <select className="select" aria-label="Binder to move them to" value={targetBinder.id} onChange={(e) => setTarget(e.target.value)}>

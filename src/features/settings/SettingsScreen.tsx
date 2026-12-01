@@ -356,6 +356,14 @@ export default function SettingsScreen() {
           onSave={(n) => save({ binderThreshold: n })}
         />
         <NumberSetting
+          label="Only suggest moving a card once its price has held for (days, 0 = right away)"
+          value={settings.binderHoldDays}
+          min={0}
+          max={30}
+          onSave={(n) => save({ binderHoldDays: Math.round(n) })}
+        />
+        <p className="-mt-1 text-xs text-muted">So a short spike or dip doesn't send cards in and out of the binder. Uses TCGplayer's daily prices for the last 30 days; cards that crossed more recently are listed as waiting.</p>
+        <NumberSetting
           label="Highlight prices of at least (USD, 0 = off)"
           value={settings.sleeveThreshold}
           min={0}

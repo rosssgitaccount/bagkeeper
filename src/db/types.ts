@@ -293,6 +293,8 @@ export interface Settings {
   maxBagsPerRow: number;
   /** Cards worth more than this (USD, TCGplayer market via Scryfall) belong in the binder. 0 = off. */
   binderThreshold: number;
+  /** A card is only suggested for (or out of) the binder once its price has stayed over (or under) the amount this many days. 0 = right away. */
+  binderHoldDays: number;
   /** Prices of at least this (USD) are highlighted when checking bags. 0 = off. */
   sleeveThreshold: number;
   /** Binder pages: pockets across and down (3 × 3 = 9-pocket pages). */
@@ -377,6 +379,7 @@ export function defaultSettings(): Settings {
     cadMultiplier: 1.38,
     maxBagsPerRow: 0,
     binderThreshold: 5,
+    binderHoldDays: 7,
     sleeveThreshold: 2,
     autoUpdatePrices: true,
     binderCols: 3,

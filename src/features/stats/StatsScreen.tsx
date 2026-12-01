@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { CollectionValue } from '../prices/CollectionValue';
 import { Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useCollection } from '../../db/hooks';
@@ -92,6 +93,7 @@ export default function StatsScreen() {
           </div>
         ))}
       </div>
+      <CollectionValue className="mb-4" />
       {settings.currency === 'CAD' && <p className="-mt-2 mb-3 text-xs text-muted">CAD is an estimate: USD × {settings.cadMultiplier} (change in Settings).</p>}
       <div className="mb-4">
         <HealthCard />
