@@ -159,6 +159,19 @@ export class ScryfallClient {
     return out;
   }
 
+  /** Every card a search finds (up to maxPages × 175), e.g. all printings in a set: `e:mh2`. */
+  async searchAll(q: string, opts: { unique?: 'cards' | 'prints'; order?: string; maxPages?: number } = {}): Promise<ScryfallCard[]> {
+    let url: string | undefined = `/cards/search?unique=${opts.unique ?? 'prints'}&order=${opts.order ?? 'set'}&q=${encodeURIComponent(q)}`;
+    const out: ScryfallCard[] = [];
+    for (let page = 0; url && page < (opts.maxPages ?? 12); page++) {
+      const res: ScryfallList<ScryfallCard> | null = await this.request<ScryfallList<ScryfallCard>>(url, {}, { allow404: true });
+      if (!res) break;
+      out.push(...res.data);
+      url = res.has_more ? res.next_page : undefined;
+    }
+    return out;
+  }
+
   async sets(): Promise<ScryfallSet[]> {
     const res = await this.request<ScryfallList<ScryfallSet>>('/sets');
     return res?.data ?? [];

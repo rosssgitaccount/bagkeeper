@@ -6,6 +6,7 @@ const LINKS: { to: string; label: string; icon: IconName; hint: string }[] = [
   { to: '/share', label: 'Share', icon: 'copy', hint: 'A link friends can open to see a binder or your collection' },
   { to: '/prices', label: 'Price changes', icon: 'trend', hint: 'What went up or down, and what to move in or out of the Binder' },
   { to: '/decks', label: 'Deck ideas', icon: 'layers', hint: 'Popular decks (MTGGoldfish, EDHREC) by how much you own' },
+  { to: '/complete', label: 'Precons & sets', icon: 'check', hint: 'How close you are to rebuilding a precon or completing a set' },
   { to: '/my-decks', label: 'My decks', icon: 'deck', hint: "Decks you have built: what's in them and what they're worth" },
   { to: '/pull', label: 'Pull lists', icon: 'pull', hint: 'Paste a decklist, get a pick list by bag' },
   { to: '/binder', label: 'Binder', icon: 'layers', hint: 'Valuable cards kept out of the bags' },

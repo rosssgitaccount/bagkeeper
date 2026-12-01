@@ -30,6 +30,7 @@ const SIDEBAR: { to: string; label: string; icon: IconName }[] = [
   { to: '/my-decks', label: 'My decks', icon: 'deck' },
   { to: '/pull', label: 'Pull lists', icon: 'pull' },
   { to: '/decks', label: 'Deck ideas', icon: 'layers' },
+  { to: '/complete', label: 'Precons & sets', icon: 'check' },
   { to: '/prices', label: 'Price changes', icon: 'trend' },
   { to: '/share', label: 'Share', icon: 'copy' },
   { to: '/consolidate', label: 'Consolidate', icon: 'merge' },

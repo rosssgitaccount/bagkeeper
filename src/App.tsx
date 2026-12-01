@@ -28,6 +28,9 @@ const MoreScreen = lazy(() => import('./features/settings/MoreScreen'));
 const BinderScreen = lazy(() => import('./features/binder/BinderScreen'));
 const BinderDetailScreen = lazy(() => import('./features/binder/BinderDetailScreen'));
 const DecksScreen = lazy(() => import('./features/decks/DecksScreen'));
+const CompletionScreen = lazy(() => import('./features/complete/CompletionScreen'));
+const PreconScreen = lazy(() => import('./features/complete/PreconScreen'));
+const SetScreen = lazy(() => import('./features/complete/SetScreen'));
 const DeckScreen = lazy(() => import('./features/decks/DeckScreen'));
 const PricesScreen = lazy(() => import('./features/prices/PricesScreen'));
 const TasksScreen = lazy(() => import('./features/tasks/TasksScreen'));
@@ -91,6 +94,9 @@ function Shell() {
           <Route path="/my-decks/:id" element={<DeckDetailScreen />} />
           <Route path="/decks" element={<DecksScreen />} />
           <Route path="/decks/:format/:id" element={<DeckScreen />} />
+          <Route path="/complete" element={<CompletionScreen />} />
+          <Route path="/complete/precon/:id" element={<PreconScreen />} />
+          <Route path="/complete/set/:code" element={<SetScreen />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>

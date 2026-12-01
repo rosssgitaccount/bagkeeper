@@ -12,6 +12,7 @@ A local-first, phone-friendly organizer for Magic: The Gathering collections sto
 - **Binder pages**: pick your binder's pocket layout (3×3, 4×4, …) and flip through a digital copy of it; find which page and pocket any card is in.
 - **Price changes**: TCGplayer's daily prices for the last 30 days show which of your cards are trending up or down (with a small graph), and you're told when a card should go into or come out of the Binder.
 - **Deck ideas**: popular decks from MTGGoldfish and EDHREC, ranked by how many of their cards you already own, with where each card is and a one-tap pull list.
+- **Precons & sets**: how close you are to putting a preconstructed deck back together (Commander precons, Archenemy, Planechase, Duel Decks, …), counting the exact printings, and how much of each set you own.
 - **Binder for valuable cards**: anything over $5 (TCGplayer market price, adjustable) is flagged on import and pulled out of the stack before bagging; the Binder page lists any still in bags, by bag.
 - **Keep physical and digital in sync**: QR bag labels, capacity and fill tracking, low-bag flags, a consolidation planner, and easy moves.
 - Works **offline** (PWA), stores everything in your browser (IndexedDB), and can optionally **sync** between your phone and computer through your own free Supabase project.
@@ -191,6 +192,13 @@ While the app is open and online, Bagkeeper updates the prices of every card you
 - **The price has to hold**: a card is only suggested for the Binder (or out of it) once its price has stayed over (or under) the amount for **7 days** (Settings → Binder → "Only suggest moving a card once its price has held for"; 0 = right away), so a short spike or dip doesn't send cards back and forth. Each card in **Binder → To pull** says how long, e.g. "over $5.00 for 12 days"; cards that only just crossed are listed under **Waiting** ("over $5.00 for 2 days: could be a spike, wait 5 more days"). You can still move a waiting card yourself. It uses TCGplayer's daily prices for the last 30 days, or the prices saved on this device.
 - After each daily update you get a message when a card **crosses** the binder amount (either way), and when cards went up by $1 or more, with a button to the right list.
 - The history starts with the prices saved when your cards were added, so the first update already shows changes. **Update now** fetches prices that are more than 20 hours old.
+
+## Precons & sets
+
+**More → Precons & sets** (or the sidebar).
+
+- **Precons**: every preconstructed deck MTGJSON lists (about 2,500: Commander precons, Archenemy, Planechase, Duel Decks, Challenger and Theme decks, Planeswalker decks, Jumpstart, Secret Lair drops, …), with how many of its cards you own as the **exact printings** (e.g. the Archenemy: Nicol Bolas Lightning Bolt, what you need to put the real product back together) and with **any printing**. By default only precons you own exact cards from are listed, most complete first; search by name or set code and filter by kind. Decks of one product (e.g. the four Commander decks of a year) are grouped with the product's total. A precon's page lists every card as ✓ exact, *other printing* (with the bags it's in) or missing, and makes a pull list of the exact printings or of any printing, or copies the missing cards. Basic lands aren't counted unless you tick **Count basic lands**; schemes and planes count. The lists are rebuilt weekly when the site is published (`scripts/fetch-precons.mjs`).
+- **Sets**: every set you own a card from, with how many of its printings you have (each collector number once, the way Scryfall counts the set) and how many copies. A set's page shows all its cards with yours in color and the missing ones greyed out, the cost of the missing ones at today's prices, and **Copy missing cards**.
 
 ## Deck ideas
 

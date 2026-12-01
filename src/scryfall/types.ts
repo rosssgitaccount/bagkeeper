@@ -66,6 +66,10 @@ export interface ScryfallSet {
   icon_svg_uri?: string;
   released_at?: string;
   set_type?: string;
+  /** Printings in the set. */
+  card_count?: number;
+  digital?: boolean;
+  parent_set_code?: string;
 }
 
 export interface ScryfallErrorBody {

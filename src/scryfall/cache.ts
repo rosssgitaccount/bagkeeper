@@ -142,7 +142,8 @@ export async function updatePrices(
 // ---- sets (for set-name → code lookups and set icons) ----
 
 let setsMemo: ScryfallSet[] | null = null;
-const SETS_KEY = 'scryfallSets';
+// v2: with card counts (for set completion).
+const SETS_KEY = 'scryfallSets2';
 
 export async function getSets(client: ScryfallClient = scryfall): Promise<ScryfallSet[]> {
   if (setsMemo) return setsMemo;
@@ -152,7 +153,7 @@ export async function getSets(client: ScryfallClient = scryfall): Promise<Scryfa
     return setsMemo;
   }
   try {
-    const sets = (await client.sets()).map((s) => ({ code: s.code, name: s.name, icon_svg_uri: s.icon_svg_uri, released_at: s.released_at, set_type: s.set_type }));
+    const sets = (await client.sets()).map((s) => ({ code: s.code, name: s.name, icon_svg_uri: s.icon_svg_uri, released_at: s.released_at, set_type: s.set_type, card_count: s.card_count, digital: s.digital, parent_set_code: s.parent_set_code }));
     setsMemo = sets;
     await setMeta(SETS_KEY, { at: Date.now(), sets });
     return sets;
