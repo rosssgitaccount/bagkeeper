@@ -16,12 +16,18 @@ let clientPromise: Promise<SupabaseClient> | null = null;
 export function getSupabase(): Promise<SupabaseClient> {
   if (!syncConfigured) return Promise.reject(new Error('Sync is not configured'));
   if (!clientPromise) {
-    clientPromise = import('@supabase/supabase-js').then(({ createClient }) =>
-      createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-        auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'bagkeeper-auth' },
-        realtime: { params: { eventsPerSecond: 5 } },
-      }),
-    );
+    clientPromise = import('@supabase/supabase-js')
+      .then(({ createClient }) =>
+        createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+          auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'bagkeeper-auth' },
+          realtime: { params: { eventsPerSecond: 5 } },
+        }),
+      )
+      .catch((err) => {
+        // Don't keep a failed load (offline, or an old version after an update): try again next time.
+        clientPromise = null;
+        throw err;
+      });
   }
   return clientPromise;
 }

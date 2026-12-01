@@ -16,8 +16,8 @@ import { PasswordInput } from '../../components/PasswordInput';
 import { PasswordSettings } from './PasswordSettings';
 import { useToast } from '../../components/Toast';
 import { loadDemoData } from './demo';
-import { syncConfigured, sendMagicLink, signInWithPassword, signUpWithPassword, verifyEmailCode } from '../../sync/supabase';
-import { signOut, syncEngine } from '../../sync';
+import { syncConfigured, sendMagicLink, sendPasswordReset, signInWithPassword, signUpWithPassword, verifyEmailCode } from '../../sync/supabase';
+import { signOut, syncAfterSignIn, syncEngine } from '../../sync';
 import { useSyncState } from '../../components/SyncPill';
 import { formatDateTime, timeAgo } from '../../lib/format';
 import { write } from '../../db/write';
@@ -126,15 +126,26 @@ function SyncSection() {
           onSubmit={async (e) => {
             e.preventDefault();
             const create = (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'create';
-            setBusy(true);
+            // Read what's actually in the fields: a phone's password autofill doesn't always tell the app.
+            const form = new FormData(e.currentTarget);
+            const em = String(form.get('email') ?? email).trim();
+            const pw = String(form.get('password') ?? password);
+            setEmail(em);
+            setPassword(pw);
             setError(null);
             setNotice(null);
+            if (!em.includes('@')) return setError('Enter your email address.');
+            if (pw.length < 8) return setError('Enter your password (at least 8 characters).');
+            setBusy(true);
             try {
               if (create) {
-                const r = await signUpWithPassword(email.trim(), password);
+                const r = await signUpWithPassword(em, pw);
                 if (r === 'confirm-email') setNotice('Account created. Open the confirmation email (any browser is fine), then come back here and tap Sign in.');
+                else await syncAfterSignIn();
               } else {
-                await signInWithPassword(email.trim(), password);
+                await signInWithPassword(em, pw);
+                setNotice('Signed in. Syncing…');
+                await syncAfterSignIn();
               }
             } catch (err) {
               setError((err as Error).message);
@@ -143,25 +154,46 @@ function SyncSection() {
             }
           }}
         >
-          <input className="input" type="email" autoComplete="email" required placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="Email" />
+          <input className="input" type="email" name="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="Email" />
           <PasswordInput
+            name="password"
             autoComplete="current-password"
-            required
-            minLength={8}
             placeholder="Password (8+ characters)"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             aria-label="Password"
           />
           <div className="flex gap-2">
-            <button className="btn btn-primary flex-1" value="signin" disabled={busy || !email.includes('@') || password.length < 8}>
+            <button className="btn btn-primary flex-1" value="signin" disabled={busy}>
               {busy ? <Spinner /> : null} Sign in
             </button>
-            <button className="btn flex-1" value="create" disabled={busy || !email.includes('@') || password.length < 8}>
+            <button className="btn flex-1" value="create" disabled={busy}>
               Create account
             </button>
           </div>
           <p className="text-xs text-muted">First time? Tap Create account once (on any device), confirm the email, then Sign in on each device.</p>
+          <button
+            type="button"
+            className="w-fit text-left text-sm font-medium text-accent underline"
+            disabled={busy}
+            onClick={async () => {
+              const em = email.trim();
+              setError(null);
+              setNotice(null);
+              if (!em.includes('@')) return setError('Type your email above first, then tap Forgot password.');
+              setBusy(true);
+              try {
+                await sendPasswordReset(em);
+                setNotice(`If ${em} has an account, a reset link is on its way. Open it (any browser is fine), choose a new password there, then sign in here with it. Signed in on another device? You can also change the password there: Settings → Cloud sync.`);
+              } catch (err) {
+                setError((err as Error).message);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Forgot password?
+          </button>
         </form>
       ) : (
         <>
@@ -195,6 +227,7 @@ function SyncSection() {
               setError(null);
               try {
                 await verifyEmailCode(email.trim(), code);
+                await syncAfterSignIn();
               } catch (err) {
                 setError((err as Error).message);
               } finally {
