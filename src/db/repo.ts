@@ -174,6 +174,22 @@ export async function backfillBagOrder(): Promise<number> {
 }
 
 /**
+ * Puts the stacks of a bag (or the Inbox) in the given front-to-back order: the first id is card 1.
+ * Stacks not listed keep their place numbers; only the ones whose order changes are written.
+ */
+export async function setStackOrder(locationType: 'bag' | 'inbox', locationId: string, frontToBack: string[]): Promise<void> {
+  await write(
+    async (w) => {
+      for (let i = 0; i < frontToBack.length; i++) {
+        const e = await w.get<Entry>('entries', frontToBack[i]);
+        if (e && e.locationType === locationType && e.locationId === locationId && e.bagSeq !== i + 1) await w.put('entries', { ...e, bagSeq: i + 1 });
+      }
+    },
+    { label: 'Reorder cards', kind: 'move' },
+  );
+}
+
+/**
  * Flips a bag's front-to-back order. `frontToBack` is the order currently shown (entry ids);
  * the last one becomes card 1.
  */

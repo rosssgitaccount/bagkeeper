@@ -12,6 +12,7 @@ import {
   onBagsBecameLow,
   returnDeck,
   reverseBagOrder,
+  setStackOrder,
   backfillBagOrder,
   editEntry,
   editCopies,
@@ -337,6 +338,24 @@ describe('reverse bag order', () => {
     expect(await front()).toEqual(['c', 'b', 'a']);
     await undoLast();
     expect(await front()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('puts stacks in a dragged order, keeps new cards at the back, and can be undone', async () => {
+    const box = await createBox({ type: 'monster3200' });
+    const bag = await createBag({ boxId: box.id, row: 1 });
+    const ids: string[] = [];
+    for (const id of ['a', 'b', 'c']) {
+      const r = await write((w) => addToLocation(w, { scryfallId: id, finish: 'nonfoil', condition: 'NM', language: 'en' }, 1, 'bag', bag.id));
+      ids.push(r.entry.id);
+    }
+    const front = async () => (await entriesAt('bag', bag.id)).sort((x, y) => (x.bagSeq ?? 0) - (y.bagSeq ?? 0)).map((e) => e.scryfallId);
+    await setStackOrder('bag', bag.id, [ids[2], ids[0], ids[1]]);
+    expect(await front()).toEqual(['c', 'a', 'b']);
+    await write((w) => addToLocation(w, { scryfallId: 'd', finish: 'nonfoil', condition: 'NM', language: 'en' }, 1, 'bag', bag.id));
+    expect(await front()).toEqual(['c', 'a', 'b', 'd']);
+    // Undo puts the dragged stacks back; the card added afterwards stays at the back.
+    await undoLast();
+    expect(await front()).toEqual(['a', 'b', 'c', 'd']);
   });
 });
 

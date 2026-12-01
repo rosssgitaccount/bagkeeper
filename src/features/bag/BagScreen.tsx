@@ -16,7 +16,8 @@ import { EntryEditDialog } from './EntryEditDialog';
 import { BagCheck } from './BagCheck';
 import { BagQuickAdd } from './BagQuickAdd';
 import { valueFlag } from '../../storage/binder';
-import { bagOrder, deleteBag, deleteEntries, isEntryChecked, mergeBags, moveBag, removeOneCopy, reverseBagOrder, setBagStatus, updateBag } from '../../db/repo';
+import { bagOrder, deleteBag, deleteEntries, isEntryChecked, mergeBags, moveBag, removeOneCopy, reverseBagOrder, setBagStatus, setStackOrder, updateBag } from '../../db/repo';
+import { useDragOrder } from './useDragOrder';
 import { MoveDialog } from '../search/MoveDialog';
 import { OverflowDialog } from './OverflowDialog';
 import { BagInboxDialog } from './BagInboxDialog';
@@ -174,11 +175,25 @@ function BagScreen() {
     }
     return sorted;
   }, [index, bag, isInbox, sort]);
+  // Drag to reorder (list view, bag order): the list shows the live order while a card is dragged.
+  const canReorder = view === 'list' && sort !== 'name' && items.length > 1;
+  const itemIds = useMemo(() => items.map((i) => i.entry.id), [items]);
+  const drag = useDragOrder(itemIds, async (shownOrder) => {
+    const frontToBack = sort === 'reverse' ? [...shownOrder].reverse() : shownOrder;
+    await setStackOrder(isInbox ? 'inbox' : 'bag', isInbox ? INBOX_ID : (bag?.id ?? ''), frontToBack);
+    toast.show({ message: 'Order saved', tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+  });
+  const shownItems = useMemo(() => {
+    if (!canReorder) return items;
+    const byId = new Map(items.map((i) => [i.entry.id, i]));
+    const out = drag.order.map((id) => byId.get(id)).filter((i): i is SearchItem => Boolean(i));
+    return out.length === items.length ? out : items;
+  }, [canReorder, items, drag.order]);
   // Card positions in the bag (card 1 = first card in), shown in bag order.
   const positions = useMemo(() => {
     const out = new Map<string, string>();
     if (sort === 'name') return out;
-    const front = sort === 'order' ? items : [...items].reverse();
+    const front = sort === 'order' ? shownItems : [...shownItems].reverse();
     let n = 0;
     for (const i of front) {
       const from = n + 1;
@@ -186,7 +201,7 @@ function BagScreen() {
       out.set(i.entry.id, from === n ? `#${from}` : `#${from}–${n}`);
     }
     return out;
-  }, [items, sort]);
+  }, [shownItems, sort]);
   const front = useMemo(() => (bag ? items.reduce<SearchItem | undefined>((f, i) => (!f || bagOrder(i.entry, f.entry) < 0 ? i : f), undefined) : undefined), [items, bag]);
   // Bag order with each stack's positions and whether it has been checked card by card.
   const checkInfo = useMemo(() => {
@@ -490,15 +505,29 @@ function BagScreen() {
                 <option value="reverse">Bag order: last card first</option>
                 <option value="name">Name (A–Z)</option>
               </select>
-            )}
-            <button className="icon-btn" aria-label={view === 'grid' ? 'List view' : 'Grid view'} onClick={() => setView(view === 'grid' ? 'list' : 'grid')}>
+            )}            <button className="icon-btn" aria-label={view === 'grid' ? 'List view' : 'Grid view'} onClick={() => setView(view === 'grid' ? 'list' : 'grid')}>
               <Icon name={view === 'grid' ? 'list' : 'grid'} />
             </button>
           </div>
           {view === 'list' ? (
-            <ul className="card divide-y divide-line">
-              {items.map((i) => (
-                <li key={i.entry.id} className="flex items-center gap-3 px-3 py-2">
+            <ul className="card divide-y divide-line" ref={(el) => void (drag.listRef.current = el)}>
+              {shownItems.map((i) => (
+                <li
+                  key={i.entry.id}
+                  data-drag-id={i.entry.id}
+                  className={`flex items-center gap-3 px-3 py-2 ${drag.dragging === i.entry.id ? 'relative z-10 rounded-lg bg-raised shadow-lg ring-2 ring-accent' : ''} ${drag.dragging && drag.dragging !== i.entry.id ? 'select-none' : ''}`}
+                >
+                  {canReorder && (
+                    <button
+                      type="button"
+                      className="-ml-2 -mr-1 flex h-10 w-7 shrink-0 items-center justify-center rounded text-muted hover:bg-raised hover:text-ink focus-visible:text-ink"
+                      aria-label={`Move ${i.name} (${positions.get(i.entry.id) ?? ''}): drag, or use the up and down arrow keys`}
+                      title="Drag to change the order"
+                      {...drag.handleProps(i.entry.id)}
+                    >
+                      <Icon name="grip" size={20} strokeWidth={3.2} />
+                    </button>
+                  )}
                   <input type="checkbox" className="h-5 w-5 accent-[rgb(var(--accent))]" aria-label={`Select ${i.name}`} checked={selected.has(i.entry.id)} onChange={() => toggle(i.entry.id)} />
                   {positions.size > 0 && <span className="w-12 shrink-0 text-right font-mono text-xs text-muted tabular-nums">{positions.get(i.entry.id)}</span>}
                   <Link to={i.card ? `/card/${i.card.id}` : '#'} className="w-10 shrink-0">
