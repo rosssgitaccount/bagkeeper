@@ -15,6 +15,52 @@ export type VoiceCommand =
   | { type: 'remove' }
   | { type: 'stop' };
 
+/**
+ * Any "yes" means next: this card is right, move on. Alternating them ("yes", "next", "yup") keeps each
+ * word distinct, so repeated commands are never merged. Nothing in the checker asks a yes/no question.
+ */
+export const NEXT_WORDS = [
+  'yes',
+  'yeah',
+  'yea',
+  'yah',
+  'ya',
+  'yep',
+  'yup',
+  'yeap',
+  'yes sir',
+  'yessir',
+  'okay',
+  'ok',
+  'okey',
+  'o k',
+  'alright',
+  'all right',
+  'sure',
+  'right',
+  'correct',
+  'good',
+  'got it',
+  'check',
+  'cool',
+  'perfect',
+  'great',
+  'nice',
+  'fine',
+  'affirmative',
+  'uh huh',
+  'uhhuh',
+  'mhm',
+  'mm hmm',
+  'mmhmm',
+  'sounds good',
+  'looks good',
+  'good to go',
+  'go on',
+  'continue',
+  'onward',
+];
+
 // Every button in the card checker answers to its own label, plus a few natural alternatives.
 // Sorted longest first (below) so "non foil" wins over "foil" and "remove this card" over "this card".
 const PHRASES: [string, VoiceCommand][] = [
@@ -63,8 +109,7 @@ const PHRASES: [string, VoiceCommand][] = [
   ['neck', { type: 'next' }],
   // Hidden alternatives to "next" (not shown in the on-screen list): alternating "yup" and "next"
   // keeps each word distinct, so repeated commands are never merged.
-  ['yup', { type: 'next' }],
-  ['yep', { type: 'next' }],
+  ...NEXT_WORDS.map((w): [string, VoiceCommand] => [w, { type: 'next' }]),
   ['skip', { type: 'next' }],
   ['back', { type: 'prev' }],
   ['nonfoil', { type: 'finish', finish: 'nonfoil' }],
@@ -109,10 +154,10 @@ const PHRASES: [string, VoiceCommand][] = [
 ];
 PHRASES.sort((a, b) => b[0].split(' ').length - a[0].split(' ').length);
 
-const MOVE_WORDS = new Set(['yup', 'yep', 'next', 'necks', 'neck', 'text', 'nest', 'back', 'previous', 'previews', 'preview', 'pervious', 'done', 'finished', 'stop', 'remove', 'delete']);
+const MOVE_WORDS = new Set([...NEXT_WORDS.filter((w) => !w.includes(' ')), 'next', 'necks', 'neck', 'text', 'nest', 'back', 'previous', 'previews', 'preview', 'pervious', 'done', 'finished', 'stop', 'remove', 'delete']);
 
 /** Everyday words that are never part of a set code or collector number. */
-const FILLER = new Set(['um', 'uh', 'er', 'hmm', 'the', 'a', 'an', 'and', 'so', 'it', 'its', 'is', 'this', 'that', 'card', 'go', 'to', 'in', 'oh', 'okay', 'ok', 'yeah', 'yes', 'no', 'like', 'just', 'well', 'i', 'um']);
+const FILLER = new Set(['um', 'uh', 'er', 'hmm', 'the', 'a', 'an', 'and', 'so', 'it', 'its', 'is', 'this', 'that', 'card', 'go', 'to', 'in', 'oh', 'no', 'like', 'just', 'well', 'i', 'um']);
 
 /** After this many commands in one unbroken phrase, start a fresh session at the next pause. */
 const LONG_RUN = 4;

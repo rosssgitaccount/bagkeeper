@@ -137,6 +137,19 @@ describe('hidden next words', () => {
     expect(parseCommands(normalizeSpeech('next yup next yup')).commands.map((c) => c.type)).toEqual(['next', 'next', 'next', 'next']);
     expect(parseCommands(normalizeSpeech('version m19 yup')).commands).toEqual([{ type: 'version', spoken: 'm19' }, { type: 'next' }]);
   });
+
+  it('treats any yes word as next', () => {
+    for (const said of ['Yes', 'Yeah.', 'Okay', 'OK', 'alright', 'all right', 'sure', 'correct', 'uh-huh', 'mm-hmm', 'sounds good', 'got it', 'yes sir', 'perfect']) {
+      expect(parseCommands(normalizeSpeech(said)).commands, said).toEqual([{ type: 'next' }]);
+    }
+    expect(parseCommands(normalizeSpeech('yes okay yeah next')).commands.map((c) => c.type)).toEqual(['next', 'next', 'next', 'next']);
+    // "all right" is next, not "change all".
+    expect(parseCommands(normalizeSpeech('all right')).commands).toEqual([{ type: 'next' }]);
+    expect(parseCommands(normalizeSpeech('foil yes')).commands.map((c) => c.type)).toEqual(['finish', 'next']);
+    // A yes word ends a spoken set code.
+    expect(parseCommands(normalizeSpeech('version mh2 okay')).commands).toEqual([{ type: 'version', spoken: 'mh2' }, { type: 'next' }]);
+    expect(parseCommands(normalizeSpeech('m19 yes')).commands).toEqual([{ type: 'version', spoken: 'm19', implicit: true }, { type: 'next' }]);
+  });
 });
 
 describe('codes and numbers said without "version"', () => {

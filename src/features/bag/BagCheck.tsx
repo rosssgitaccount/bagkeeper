@@ -294,7 +294,7 @@ export function BagCheck({
             <>
               <span className={`mr-1 inline-block h-2 w-2 rounded-full align-middle ${voice.live ? 'animate-pulse bg-danger' : 'bg-muted'}`} aria-hidden="true" />
               {voice.live ? 'Say any button: ' : 'Microphone reconnecting… '}
-              <b>Next</b>, <b>Previous</b>/<b>back</b>, <b>Normal</b>, <b>Foil</b>, <b>Etched</b>, <b>NM</b>, <b>LP</b>, <b>MP</b>, <b>HP</b>, <b>DMG</b>, a language (<b>English</b>, <b>Japanese</b>, <b>German</b>…), <b>Change this card</b>, <b>Change all</b>, <b>Change version</b>, <b>Remove this card</b>, <b>Done</b>, <b>stop</b>. Say a set code or number to switch version: <b>M19</b>, <b>146 of 280</b>.
+              <b>Next</b> (or <b>yes</b>, <b>okay</b>, <b>yeah</b>…), <b>Previous</b>/<b>back</b>, <b>Normal</b>, <b>Foil</b>, <b>Etched</b>, <b>NM</b>, <b>LP</b>, <b>MP</b>, <b>HP</b>, <b>DMG</b>, a language (<b>English</b>, <b>Japanese</b>, <b>German</b>…), <b>Change this card</b>, <b>Change all</b>, <b>Change version</b>, <b>Remove this card</b>, <b>Done</b>, <b>stop</b>. Say a set code or number to switch version: <b>M19</b>, <b>146 of 280</b>.
               {voice.lastAction && Date.now() - voice.lastAction.at < 4000 && (
                 <span key={voice.lastAction.at} className="ml-1 rounded bg-accent px-1.5 py-0.5 font-semibold text-black">✓ {voice.lastAction.text}</span>
               )}
