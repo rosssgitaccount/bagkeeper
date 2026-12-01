@@ -1,7 +1,7 @@
 import { db, getMeta, setMeta } from '../db/db';
 import type { CachedCard, PricePoint } from '../db/types';
 import { normalizeName } from '../lib/text';
-import { chunk, scryfall, type ScryfallClient } from './client';
+import { chunk, COLLECTION_BATCH, scryfall, ScryfallError, type ScryfallClient } from './client';
 import type { ScryfallCard, ScryfallSet } from './types';
 
 export const PRICE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -84,16 +84,50 @@ export async function cacheScryfallCards(cards: ScryfallCard[]): Promise<CachedC
   return cached;
 }
 
-/** Makes sure every id is in the cache, fetching missing cards from Scryfall in batches of 75. */
+/**
+ * Makes sure every id is in the cache, fetching missing cards from Scryfall in batches of 75. Each
+ * batch is saved as soon as it arrives (so names and pictures fill in as it goes, and an interruption
+ * keeps what was fetched). A batch that fails doesn't stop the others; the call then throws at the
+ * end so the caller can try the rest again later.
+ */
 export async function ensureCards(ids: string[], client: ScryfallClient = scryfall, onProgress?: (done: number, total: number) => void): Promise<number> {
-  const unique = [...new Set(ids)];
+  // Only real Scryfall ids: one malformed id makes Scryfall reject its whole batch.
+  const unique = [...new Set(ids)].filter((id) => SCRYFALL_ID.test(id));
   const existing = await db.cardCache.bulkGet(unique);
   const missing = unique.filter((_, i) => !existing[i]);
   if (!missing.length) return 0;
-  const res = await client.collection(missing.map((id) => ({ id })), onProgress);
-  await cacheScryfallCards(res.data);
-  return res.data.length;
+  let fetched = 0;
+  let done = 0;
+  let failure: unknown = null;
+  // A batch Scryfall refuses (a 4xx other than "slow down") is split in half until the card it
+  // objects to is found and skipped, so one bad card never blocks the other 74.
+  const fetchBatch = async (batch: string[]): Promise<void> => {
+    try {
+      const res = await client.collection(batch.map((id) => ({ id })));
+      await cacheScryfallCards(res.data);
+      fetched += res.data.length;
+    } catch (err) {
+      const status = err instanceof ScryfallError ? err.status : 0;
+      if (status >= 400 && status < 500 && status !== 429 && batch.length > 1) {
+        const half = Math.ceil(batch.length / 2);
+        await fetchBatch(batch.slice(0, half));
+        await fetchBatch(batch.slice(half));
+      } else if (!(status >= 400 && status < 500 && status !== 429)) {
+        failure ??= err; // network trouble or Scryfall busy: try again later
+      }
+    }
+  };
+  for (const batch of chunk(missing, COLLECTION_BATCH)) {
+    await fetchBatch(batch);
+    done += batch.length;
+    onProgress?.(done, missing.length);
+  }
+  if (failure) throw failure;
+  return fetched;
 }
+
+/** Scryfall card ids are UUIDs. */
+const SCRYFALL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Re-fetches cached cards older than maxAge (default 7 days) to refresh prices. */
 export async function refreshStalePrices(

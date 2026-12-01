@@ -147,3 +147,36 @@ describe('resolveRows', () => {
     ]);
   });
 });
+
+describe('ensureCards', () => {
+  const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+  it('saves each batch as it arrives, skips a card Scryfall refuses, and reports a network failure at the end', async () => {
+    const { ensureCards } = await import('./cache');
+    const { db } = await import('../db/db');
+    await db.cardCache.clear();
+    const bad = uuid(7);
+    let call = 0;
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      call++;
+      const ids = (JSON.parse(init.body as string) as { identifiers: { id: string }[] }).identifiers.map((i) => i.id);
+      // One malformed-to-Scryfall card makes its whole request fail with 400.
+      if (ids.includes(bad)) return jsonResponse({ object: 'error', status: 400, details: 'Invalid identifier' }, 400);
+      // The third batch's network fails every time.
+      if (ids.includes(uuid(160))) throw new TypeError('Load failed');
+      return jsonResponse({ object: 'list', not_found: [], data: ids.map((id) => fakeCard(id, `Card ${id.slice(-3)}`)) });
+    });
+    const client = new ScryfallClient({ fetch: fetchMock as unknown as typeof fetch, sleep: async () => {}, maxRetries: 1 });
+    const ids = [...Array.from({ length: 170 }, (_, i) => uuid(i)), 'not-a-scryfall-id'];
+    await expect(ensureCards(ids, client)).rejects.toThrow(/Load failed/);
+    // Batches 1 and 2 saved (minus the refused card); batch 3 failed on the network and is left for later.
+    expect(await db.cardCache.count()).toBe(149);
+    expect(await db.cardCache.get(bad)).toBeUndefined();
+    expect(await db.cardCache.get(uuid(8))).toBeDefined();
+    expect(call).toBeGreaterThan(3);
+    // A later run only asks for what's still missing.
+    fetchMock.mockClear();
+    await expect(ensureCards([uuid(1), uuid(2)], client)).resolves.toBe(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

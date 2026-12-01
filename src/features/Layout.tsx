@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Icon, type IconName } from '../components/Icon';
 import { SyncPill } from '../components/SyncPill';
@@ -52,26 +52,81 @@ function CardFetcher() {
   const { missingCardIds } = useCollection();
   const online = useOnline();
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
-  const [failedAt, setFailedAt] = useState(0);
-  const key = missingCardIds.slice(0, 5).join(',') + missingCardIds.length;
+  const [failure, setFailure] = useState<string | null>(null);
+  // Bumped to try again (after a failure, when the app comes back to the front).
+  const [attempt, setAttempt] = useState(0);
+  const running = useRef(false);
+  const latest = useRef(missingCardIds);
+  latest.current = missingCardIds;
+  // Ids already asked for this session (Scryfall may not know some; don't ask again in a loop),
+  // and whether the next round should retry them all (after a failure, or "Try now").
+  const tried = useRef(new Set<string>());
+  const retryAll = useRef(true);
+  const missingCount = missingCardIds.length;
+
   useEffect(() => {
-    if (!online || !missingCardIds.length || Date.now() - failedAt < 60000) return;
-    let cancelled = false;
-    setProgress({ done: 0, total: missingCardIds.length });
-    ensureCards(missingCardIds, undefined, (done, total) => !cancelled && setProgress({ done, total }))
-      .catch(() => setFailedAt(Date.now()))
-      .finally(() => !cancelled && setProgress(null));
+    // One fetch at a time: while it runs, more cards arriving from a sync are picked up by the next round.
+    if (!online || !missingCount || running.current) return;
+    const ids = retryAll.current ? latest.current : latest.current.filter((id) => !tried.current.has(id));
+    if (!ids.length) return;
+    retryAll.current = false;
+    running.current = true;
+    let failed = false;
+    setProgress({ done: 0, total: ids.length });
+    ensureCards(ids, undefined, (done, total) => setProgress({ done, total }))
+      .then(() => {
+        for (const id of ids) tried.current.add(id);
+        setFailure(null);
+      })
+      .catch((err) => {
+        failed = true;
+        retryAll.current = true;
+        setFailure((err as Error)?.message || 'Scryfall did not answer');
+      })
+      .finally(() => {
+        running.current = false;
+        setProgress(null);
+        // Next round: right away for cards that arrived meanwhile, after a pause after a failure.
+        window.setTimeout(() => setAttempt((a) => a + 1), failed ? 30000 : 0);
+      });
+  }, [online, missingCount, attempt]);
+
+  useEffect(() => {
+    const again = () => document.visibilityState === 'visible' && setAttempt((a) => a + 1);
+    document.addEventListener('visibilitychange', again);
+    window.addEventListener('focus', again);
     return () => {
-      cancelled = true;
+      document.removeEventListener('visibilitychange', again);
+      window.removeEventListener('focus', again);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, online]);
-  if (!progress) return null;
-  return (
-    <div className="no-print border-b border-line bg-surface px-4 py-2">
-      <ProgressBar value={progress.done} max={progress.total} label="Fetching card data from Scryfall" />
-    </div>
-  );
+  }, []);
+
+  if (progress) {
+    return (
+      <div className="no-print border-b border-line bg-surface px-4 py-2">
+        <ProgressBar value={progress.done} max={progress.total} label="Fetching card data from Scryfall" />
+      </div>
+    );
+  }
+  if (failure && missingCount > 0) {
+    return (
+      <div className="no-print flex flex-wrap items-center gap-2 border-b border-warn/40 bg-warn/10 px-4 py-2 text-sm">
+        <span className="min-w-0 flex-1">
+          {missingCount.toLocaleString()} card{missingCount === 1 ? '' : 's'} still need their details from Scryfall ({failure}). Trying again shortly.
+        </span>
+        <button
+          className="btn btn-sm"
+          onClick={() => {
+            retryAll.current = true;
+            setAttempt((a) => a + 1);
+          }}
+        >
+          Try now
+        </button>
+      </div>
+    );
+  }
+  return null;
 }
 
 /** Once a day (app open, online): updates the prices of owned cards and says what to move in or out of the Binder. */
