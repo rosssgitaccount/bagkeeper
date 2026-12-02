@@ -100,3 +100,36 @@ export function searchNames(all: string[], q: string, limit = 80): string[] {
   }
   return [...starts, ...contains].slice(0, limit);
 }
+
+const SUBTYPES_KEY = 'scryfallSubtypes';
+const SUBTYPE_CATALOGS = ['creature-types', 'land-types', 'artifact-types', 'enchantment-types', 'planeswalker-types', 'spell-types', 'battle-types'];
+let subtypeSession: Promise<string[] | null> | null = null;
+
+async function fetchSubtypes(): Promise<string[] | null> {
+  const saved = await getMeta<{ at: number; list: string[] } | null>(SUBTYPES_KEY, null);
+  if (saved && Date.now() - saved.at < 7 * DAY) return saved.list;
+  const lists = await Promise.all(SUBTYPE_CATALOGS.map((c) => scryfall.request<{ data: string[] }>(`/catalog/${c}`).catch(() => null)));
+  const list = [...new Set(lists.flatMap((l) => l?.data ?? []))].sort((a, b) => a.localeCompare(b));
+  if (!list.length) return saved?.list ?? null;
+  await setMeta(SUBTYPES_KEY, { at: Date.now(), list });
+  return list;
+}
+
+/** Every subtype Scryfall knows (creature types, land types, Equipment, Aura, …). */
+export function useSubtypeList(enabled: boolean): string[] | null {
+  const [list, setList] = useState<string[] | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    let alive = true;
+    subtypeSession ??= fetchSubtypes().catch(() => null);
+    void subtypeSession.then((l) => {
+      if (!alive) return;
+      if (l) setList(l);
+      else subtypeSession = null;
+    });
+    return () => {
+      alive = false;
+    };
+  }, [enabled]);
+  return list;
+}

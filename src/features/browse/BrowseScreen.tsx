@@ -21,7 +21,8 @@ import { uuid } from '../../lib/ids';
 import { FINISH_LABEL } from '../../lib/format';
 import { useToast } from '../../components/Toast';
 import { advancedCount, advancedQuery, combineQuery, EMPTY_ADVANCED, type AdvancedFilters } from '../../search/advanced';
-import { ArtFields, CardTextFields, ColorModeSelect, CopyFields, FilterSection, FormatChips, IdentityChips, KeywordFilters, PrintingChips, ScryfallTagFilters, StatsFields } from './AdvancedFilters';
+import { subtypesOf } from '../../search/advanced';
+import { TypeLineFilters, ArtFields, CardTextFields, ColorModeSelect, CopyFields, FilterSection, FormatChips, IdentityChips, KeywordFilters, PrintingChips, ScryfallTagFilters, StatsFields } from './AdvancedFilters';
 
 const COLORS = [
   { value: 'W', label: 'White' },
@@ -82,16 +83,20 @@ export default function BrowseScreen() {
   const result = useMemo(() => search(index, fullQuery, chipFilters, sort, dir, scry.results), [index, fullQuery, chipFilters, sort, dir, scry.results]);
   const flipItems = useMemo(() => (flipAt !== null ? flattenItems(result.groups) : []), [flipAt, result.groups]);
 
-  const { sets, tags, languages } = useMemo(() => {
+  const { sets, tags, languages, commonSubtypes } = useMemo(() => {
+    const subCounts = new Map<string, number>();
     const sets = new Map<string, string>();
     const tags = new Set<string>();
     const languages = new Set<string>();
     for (const item of index.items) {
       if (item.card) sets.set(item.card.set, item.card.set_name);
+      for (const st of new Set(subtypesOf(item.card?.type_line ?? ''))) subCounts.set(st, (subCounts.get(st) ?? 0) + 1);
       item.entry.tags.forEach((t) => tags.add(t));
       languages.add(item.entry.language);
     }
-    return { sets: [...sets.entries()].sort((a, b) => a[1].localeCompare(b[1])), tags: [...tags].sort(), languages: [...languages].sort((a, b) => (a === 'en' ? -1 : b === 'en' ? 1 : a.localeCompare(b))) };
+    return { sets: [...sets.entries()].sort((a, b) => a[1].localeCompare(b[1])), tags: [...tags].sort(), languages: [...languages].sort((a, b) => (a === 'en' ? -1 : b === 'en' ? 1 : a.localeCompare(b))),
+      commonSubtypes: [...subCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 24).map(([st]) => st),
+    };
   }, [index]);
 
   const set = <K extends keyof BrowseFilters>(k: K, v: BrowseFilters[K]) => setFilters({ ...filters, [k]: v });
@@ -187,7 +192,7 @@ export default function BrowseScreen() {
           <FilterSection title="Name, rules text & type line" defaultOpen count={(['name', 'text', 'typeLine'] as const).filter((k) => adv[k].trim()).length}>
             <CardTextFields adv={adv} onChange={setAdv} />
           </FilterSection>
-          <FilterSection title="Color, type & rarity" defaultOpen count={filters.colors.length + filters.types.length + filters.rarities.length + adv.identity.length}>
+          <FilterSection title="Color, type & rarity" defaultOpen count={filters.colors.length + filters.types.length + filters.rarities.length + adv.identity.length + adv.supertypes.length + adv.subtypes.length}>
             <div>
               <div className="section-title mb-1.5">Color</div>
               <FilterChips
@@ -205,12 +210,13 @@ export default function BrowseScreen() {
             <div>
               <div className="section-title mb-1.5">Commander color identity</div>
               <IdentityChips adv={adv} onChange={setAdv} />
-              <p className="mt-1 text-xs text-muted">Cards that fit in a deck of these colors.</p>
+              <p className="mt-1 text-xs text-muted">Cards that fit in a deck of these colors. Colorless on its own: cards for a colorless commander.</p>
             </div>
             <div>
               <div className="section-title mb-1.5">Type</div>
               <FilterChips label="Type" options={TYPE_FILTERS.map((t) => ({ value: t, label: cap(t) }))} selected={filters.types} onChange={(v) => set('types', v)} />
             </div>
+            <TypeLineFilters adv={adv} onChange={setAdv} popularSubtypes={commonSubtypes} />
             <div>
               <div className="section-title mb-1.5">Rarity</div>
               <FilterChips label="Rarity" options={RARITIES.map((r) => ({ value: r, label: cap(r) }))} selected={filters.rarities} onChange={(v) => set('rarities', v)} />

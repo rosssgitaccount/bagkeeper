@@ -4,7 +4,7 @@ import { termLevel, type ScryTermResult } from './scryfallTerms';
 import { buildIndex, search, type CollectionData } from './engine';
 import type { Bag, Box, CachedCard, Entry } from '../db/types';
 import { EMPTY_FILTERS } from '../db/types';
-import { advancedQuery, combineQuery, EMPTY_ADVANCED, type AdvancedFilters } from './advanced';
+import { advancedQuery, combineQuery, EMPTY_ADVANCED, subtypesOf, type AdvancedFilters } from './advanced';
 
 function card(id: string, name: string, extra: Partial<CachedCard>): CachedCard {
   return {
@@ -309,6 +309,12 @@ describe('Browse advanced fields', () => {
     expect(run({ typeLine: 'legendary wizard' })).toEqual(['Lim-Dûl the Necromancer', 'Zur the Enchanter']);
     expect(run({ identity: ['W', 'U', 'B'], typeLine: 'creature' })).toEqual(['Lim-Dûl the Necromancer', 'Zur the Enchanter']);
     expect(run({ places: ['inbox'] })).toEqual(['Sol Ring']);
+    expect(run({ supertypes: ['Legendary'], subtypes: ['Wizard', 'Monkey'] })).toEqual(['Lim-Dûl the Necromancer', 'Ragavan, Nimble Pilferer', 'Zur the Enchanter']);
+    expect(run({ subtypes: ['Human', 'Wizard'], subtypesMatch: 'all' })).toEqual(['Lim-Dûl the Necromancer', 'Zur the Enchanter']);
+    expect(run({ subtypes: ['Elf'] })).toEqual([]);
+    expect(subtypesOf('Enchantment — Saga // Enchantment Creature — Goblin Shaman')).toEqual(['Saga', 'Goblin', 'Shaman']);
+    expect(run({ identity: ['C'] })).toEqual(['Sol Ring']);
+    expect(run({ identity: ['C', 'U'], typeLine: '-land' })).toEqual(['Rhystic Study', 'Sol Ring']);
     expect(run({ languages: ['ja'] })).toEqual(['Fable of the Mirror-Breaker // Reflection of Kiki-Jiki']);
     // Fable's etched copy is priced as a foil ($30).
     expect(run({ condition: 'LP', priceMin: '30' })).toEqual(['Fable of the Mirror-Breaker // Reflection of Kiki-Jiki', 'Ragavan, Nimble Pilferer', 'Rhystic Study']);

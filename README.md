@@ -4,7 +4,7 @@ A local-first, phone-friendly organizer for Magic: The Gathering collections sto
 
 - **Import fast** from ManaBox (primary), Delver Lens or Moxfield CSVs, pasted text lists, or any CSV (column mapper).
 - **Find any card instantly**: `Lightning Bolt → B1-R2-07 ×3 · B2-R1-03 ×1 (foil)`, with Scryfall-style query syntax.
-- **Browse** with a full filter form (name, rules text, type line, color and commander identity, rarity, **Scryfall tags** with a searchable list of every tag, mana value, power/toughness, keywords, formats, printing, artist, finish, where, language, condition, price, your tags, set), in a grid or a full-screen **flip-through**.
+- **Browse** with a full filter form (name, rules text, type line, color and commander identity, card type, supertype and subtype (creature types and more), rarity, **Scryfall tags** with a searchable list of every tag, mana value, power/toughness, keywords, formats, printing, artist, finish, where, language, condition, price, your tags, set), in a grid or a full-screen **flip-through**.
 - **Pull decks**: paste a decklist, get a pick list grouped by bag in walking order, a missing list, and a one-tap **Return deck**.
 - **Storage switch**: the Storage tab has **Bags · Binder · Decks · Tasks** at the top.
 - **Move now or later**: every move asks whether you already moved the card (it changes place straight away, with a ✓ Moved confirmation) or want it as a **task** that only applies when you tap **Card has been moved**.
@@ -153,7 +153,7 @@ Bare words match card names (case-, accent- and typo-tolerant: `lightnig bolt` f
 | --- | --- |
 | `c:r` · `c:wu` · `c=r` · `c>=2` · `c:m` · `c:c` | Colors: includes red · includes white **and** blue · exactly red · 2+ colors · multicolor · colorless (guild/shard names work too: `c:boros`) |
 | `id:esper` · `id<=rg` | Color identity within (for Commander) |
-| `t:instant` · `t:"legendary creature"` | Type line contains |
+| `t:instant` · `t:"legendary creature"` · `t:elf` | Type line has these words (word starts: `t:ape` is Ape, not Shapeshifter) |
 | `o:"draw a card"` · `o:"~ deals 3"` | Oracle text contains (`~` = the card's name) |
 | `cmc<=3` · `mv=2` | Mana value |
 | `r:mythic` · `r>=rare` | Rarity |
@@ -175,7 +175,7 @@ Bare words match card names (case-, accent- and typo-tolerant: `lightnig bolt` f
 
 Sort by relevance, name, price, mana value, color, set, date added or location (walking order).
 
-**Browse filters (no typing needed)**: Browse has the same search box, and **Filters** (also on the Search page, which opens Browse with your search) opens a form in sections: name, rules text and type line; color (match any, all, exactly or at most), commander color identity, type and rarity; **Scryfall tags** (popular ones as one-tap chips, plus a search over all ~5,500 function tags and ~13,000 art tags that you tick, matching all or any of them); mana value, power and toughness; keywords (Scryfall's full list); formats; printing (first printing, reprint, full art, borderless, showcase, extended art, retro frame, promo, Reserved List, Game Changer, …), artist, flavor text and finish; and your copies (where they are, language, minimum condition, price range or band, your tags) and set. The form is turned into search syntax (shown under it), combined with what you type, and Scryfall-only fields go to Scryfall as one lookup. **Saved views** ("Red instants", "Trade binder candidates") keep the whole form. The tag list is published with the app each week (`scripts/fetch-scryfall-tags.mjs`) and kept on the device.
+**Browse filters (no typing needed)**: Browse has the same search box, and **Filters** (also on the Search page, which opens Browse with your search) opens a form in sections: name, rules text and type line; color (match any, all, exactly or at most), commander color identity (including colorless), card type, **supertype** (Legendary, Snow, Basic, …), **subtype** (your most common ones suggested, plus a search over every creature, land, artifact, enchantment, planeswalker and spell type; match any or all) and rarity; **Scryfall tags** (popular ones as one-tap chips, plus a search over all ~5,500 function tags and ~13,000 art tags that you tick, matching all or any of them); mana value, power and toughness; keywords (Scryfall's full list); formats; printing (first printing, reprint, full art, borderless, showcase, extended art, retro frame, promo, Reserved List, Game Changer, …), artist, flavor text and finish; and your copies (where they are, language, minimum condition, price range or band, your tags) and set. The form is turned into search syntax (shown under it), combined with what you type, and Scryfall-only fields go to Scryfall as one lookup. **Saved views** ("Red instants", "Trade binder candidates") keep the whole form. The tag list is published with the app each week (`scripts/fetch-scryfall-tags.mjs`) and kept on the device.
 
 ---
 

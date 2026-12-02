@@ -190,8 +190,8 @@ function compileTerm(field: string, op: Op, rawValue: string, _ctx: MatchContext
       return p;
     }
     case 't': {
-      const want = lower;
-      return op === '!=' ? (item) => !textOf(item.card, 'type_line').includes(want) : (item) => textOf(item.card, 'type_line').includes(want);
+      const re = new RegExp(`(?:^|[^\\p{L}])${lower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'u');
+      return op === '!=' ? (item) => !re.test(textOf(item.card, 'type_line')) : (item) => re.test(textOf(item.card, 'type_line'));
     }
     case 'o': {
       const usesSelf = lower.includes('~');

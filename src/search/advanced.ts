@@ -14,9 +14,14 @@ export interface AdvancedFilters {
   text: string;
   /** Type line words (each must appear). */
   typeLine: string;
+  /** Legendary, Snow, Basic, … (all must apply). */
+  supertypes: string[];
+  /** Creature, land, artifact, … subtypes (Elf, Dragon, Equipment, Forest, …). */
+  subtypes: string[];
+  subtypesMatch: 'all' | 'any';
   /** How the Color chips match: any of them, all of them, exactly them, or at most them. */
   colorMode: 'any' | 'all' | 'exact' | 'within';
-  /** Commander color identity: fits in a deck of these colors. */
+  /** Commander color identity: fits in a deck of these colors (W U B R G, or C for colorless). */
   identity: string[];
   mv: NumField;
   power: NumField;
@@ -46,6 +51,9 @@ export const EMPTY_ADVANCED: AdvancedFilters = {
   name: '',
   text: '',
   typeLine: '',
+  supertypes: [],
+  subtypes: [],
+  subtypesMatch: 'any',
   colorMode: 'any',
   identity: [],
   mv: { op: '=', value: '' },
@@ -137,7 +145,7 @@ const anyOf = (terms: string[]) => (terms.length === 1 ? terms[0] : `(${terms.jo
 export function advancedCount(a: AdvancedFilters): number {
   let n = 0;
   for (const k of ['name', 'text', 'typeLine', 'artist', 'flavor', 'condition'] as const) if (a[k].trim()) n++;
-  for (const k of ['identity', 'formats', 'oracleTags', 'artTags', 'keywords', 'printing', 'languages', 'places'] as const) n += a[k].length;
+  for (const k of ['supertypes', 'subtypes', 'identity', 'formats', 'oracleTags', 'artTags', 'keywords', 'printing', 'languages', 'places'] as const) n += a[k].length;
   for (const k of ['mv', 'power', 'toughness'] as const) if (num(a[k].value)) n++;
   if (num(a.priceMin)) n++;
   if (num(a.priceMax)) n++;
@@ -153,6 +161,12 @@ export function advancedQuery(a: AdvancedFilters, filters: BrowseFilters): { que
   if (a.name.trim()) t.push(`name:${quote(a.name.trim())}`);
   if (a.text.trim()) t.push(`o:${quote(a.text.trim())}`);
   for (const w of a.typeLine.trim().split(/\s+/).filter(Boolean)) t.push(w.startsWith('-') && w.length > 1 ? `-t:${w.slice(1)}` : `t:${w}`);
+  for (const st of a.supertypes) t.push(`t:${quote(st.toLowerCase())}`);
+  const subs = a.subtypes.map((st) => `t:${quote(st.toLowerCase())}`);
+  if (subs.length) {
+    if (a.subtypesMatch === 'any') t.push(anyOf(subs));
+    else t.push(...subs);
+  }
 
   let outFilters = filters;
   const wubrg = 'WUBRG'.split('').filter((c) => filters.colors.includes(c));
@@ -166,7 +180,10 @@ export function advancedQuery(a: AdvancedFilters, filters: BrowseFilters): { que
     if (filters.colors.includes('M')) t.push('is:multicolor');
     outFilters = { ...filters, colors: [] };
   }
-  if (a.identity.length) t.push(`id<=${a.identity.join('').toLowerCase()}`);
+  // Colorless alone: colorless commanders' decks (Kozilek, Karn); with colors it adds nothing (colorless cards fit any deck).
+  const idColors = 'WUBRG'.split('').filter((c) => a.identity.includes(c));
+  if (idColors.length) t.push(`id<=${idColors.join('').toLowerCase()}`);
+  else if (a.identity.includes('C')) t.push('id:c');
 
   for (const [key, f] of [['cmc', a.mv], ['pow', a.power], ['tou', a.toughness]] as const) {
     if (num(f.value)) t.push(`${key}${f.op}${Number(f.value)}`);
@@ -197,4 +214,17 @@ export function combineQuery(typed: string, advanced: string): string {
   if (!a) return advanced;
   // Keep a typed "x or y" together so the advanced fields narrow all of it.
   return /\bor\b/i.test(a) ? `(${a}) ${advanced}` : `${a} ${advanced}`;
+}
+
+export const SUPERTYPES = ['Legendary', 'Basic', 'Snow', 'World', 'Token', 'Ongoing', 'Elite'];
+
+/** Subtypes on a type line ("Legendary Creature — Elf Druid // …" → Elf, Druid), both faces. */
+export function subtypesOf(typeLine: string): string[] {
+  const out: string[] = [];
+  for (const face of typeLine.split('//')) {
+    const dash = face.indexOf('—');
+    if (dash < 0) continue;
+    for (const w of face.slice(dash + 1).trim().split(/\s+/)) if (w) out.push(w);
+  }
+  return out;
 }

@@ -13,7 +13,8 @@ import {
   type NumField,
   type NumOp,
 } from '../../search/advanced';
-import { searchNames, useKeywordList, useScryfallTagLists } from '../../search/tagList';
+import { searchNames, useKeywordList, useScryfallTagLists, useSubtypeList } from '../../search/tagList';
+import { SUPERTYPES } from '../../search/advanced';
 
 /** A collapsible group of filters; shows how many are in use while closed. */
 export function FilterSection({ title, count, defaultOpen, children }: { title: string; count?: number; defaultOpen?: boolean; children: ReactNode }) {
@@ -80,6 +81,7 @@ export function NamePicker({
   prefix = '',
   searchLabel,
   allowCustom,
+  popularLabel = 'Popular',
 }: {
   label: string;
   selected: string[];
@@ -92,6 +94,7 @@ export function NamePicker({
   searchLabel: string;
   /** Lets you add a name the list doesn't have (typed exactly). */
   allowCustom?: boolean;
+  popularLabel?: string;
 }) {
   const [q, setQ] = useState('');
   const toggle = (name: string) => onChange(selected.includes(name) ? selected.filter((s) => s !== name) : [...selected, name]);
@@ -138,7 +141,7 @@ export function NamePicker({
       ) : (
         suggestions.length > 0 && (
           <div>
-            <div className="mb-1 text-xs text-muted">Popular</div>
+            <div className="mb-1 text-xs text-muted">{popularLabel}</div>
             <div className="flex flex-wrap gap-1.5" role="group" aria-label={`Popular ${label}`}>
               {suggestions.map((p) => (
                 <button key={p} type="button" className="chip" aria-pressed={false} onClick={() => toggle(p)}>
@@ -234,7 +237,7 @@ export function IdentityChips({ adv, onChange }: { adv: AdvancedFilters; onChang
   return (
     <FilterChips
       label="Commander color identity"
-      options={WUBRG.map((c) => ({ value: c.value, label: <><ColorDot color={c.value} /> {c.label}</> }))}
+      options={[...WUBRG, { value: 'C', label: 'Colorless' }].map((c) => ({ value: c.value, label: <><ColorDot color={c.value} /> {c.label}</> }))}
       selected={adv.identity}
       onChange={(v) => onChange({ ...adv, identity: v })}
     />
@@ -255,6 +258,41 @@ export function CardTextFields({ adv, onChange }: { adv: AdvancedFilters; onChan
         <input className="input" placeholder="e.g. legendary dragon" value={adv.typeLine} onChange={(e) => onChange({ ...adv, typeLine: e.target.value })} />
       </Field>
     </div>
+  );
+}
+
+/** Supertypes as chips, subtypes from Scryfall's full list (your most common ones suggested). */
+export function TypeLineFilters({ adv, onChange, popularSubtypes }: { adv: AdvancedFilters; onChange: (a: AdvancedFilters) => void; popularSubtypes: string[] }) {
+  const list = useSubtypeList(true);
+  return (
+    <>
+      <div>
+        <div className="section-title mb-1.5">Supertype</div>
+        <FilterChips label="Supertype" options={SUPERTYPES.map((st) => ({ value: st, label: st }))} selected={adv.supertypes} onChange={(v) => onChange({ ...adv, supertypes: v })} />
+      </div>
+      <div>
+        <div className="section-title mb-1.5">Subtype (creature types, land types, Equipment, Aura, …)</div>
+        <NamePicker
+          label="subtypes"
+          selected={adv.subtypes}
+          onChange={(v) => onChange({ ...adv, subtypes: v })}
+          popular={popularSubtypes}
+          popularLabel="Most common in your collection"
+          all={list}
+          loading={!list}
+          searchLabel={`Search all ${list ? list.length.toLocaleString() + ' ' : ''}subtypes (Elf, Dragon, Equipment…)`}
+        />
+        {adv.subtypes.length > 1 && (
+          <label className="mt-2 flex items-center gap-2 text-sm">
+            Cards must be
+            <select className="select py-0" value={adv.subtypesMatch} onChange={(e) => onChange({ ...adv, subtypesMatch: e.target.value as AdvancedFilters['subtypesMatch'] })}>
+              <option value="any">any of these subtypes</option>
+              <option value="all">all of these subtypes</option>
+            </select>
+          </label>
+        )}
+      </div>
+    </>
   );
 }
 
