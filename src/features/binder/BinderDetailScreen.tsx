@@ -3,7 +3,6 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Icon } from '../../components/Icon';
 import { useCollection } from '../../db/hooks';
 import { EmptyState, PageHeader } from '../../components/EmptyState';
-import { StorageTabs } from '../../components/StorageTabs';
 import { formatMoney, unitPrice } from '../../lib/format';
 import { bindersOf } from '../../storage/binders';
 import { BinderDialog } from './BinderDialog';
@@ -35,7 +34,6 @@ export default function BinderDetailScreen() {
           <Icon name="copy" size={16} /> Share
         </Link>
       </PageHeader>
-      <StorageTabs />
       <BinderPages binder={binder} items={items} onEdit={() => setEditing(true)} />
       {editing && <BinderDialog binder={binder} onClose={() => setEditing(false)} onDeleted={() => navigate('/binder')} />}
     </div>

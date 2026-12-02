@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { useCollection } from '../../db/hooks';
 import { cancelMoves, confirmMoves } from '../../db/repo';
 import { EmptyState, PageHeader } from '../../components/EmptyState';
-import { StorageTabs } from '../../components/StorageTabs';
 import { CardImage } from '../../components/CardImage';
 import { FoilMark } from '../../components/FoilMark';
 import { BagLabel, LocationChip } from '../../components/BagLabel';
@@ -73,7 +72,6 @@ export default function TasksScreen() {
           </button>
         )}
       </PageHeader>
-      <StorageTabs />
       {pending.length === 0 ? (
         <EmptyState icon="check" title="Nothing to move">
           When you move a card, pick <b>Add to tasks</b> to do it later. It shows up here until you confirm the card has been moved.

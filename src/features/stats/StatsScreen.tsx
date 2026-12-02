@@ -74,7 +74,7 @@ export default function StatsScreen() {
 
   return (
     <div>
-      <PageHeader title="Stats">
+      <PageHeader title="Insights">
         <select className="select" aria-label="Currency" value={settings.currency} onChange={(e) => updateSettings({ currency: e.target.value as Currency })}>
           <option value="USD">USD</option>
           <option value="EUR">EUR</option>

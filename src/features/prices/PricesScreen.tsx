@@ -13,7 +13,6 @@ import { binderAdvice } from '../../prices/hold';
 import { priceChanges, type PriceChange } from '../../prices/changes';
 import { trendChanges, trendDate, usePriceTrends, type TrendChange } from '../../prices/trends';
 import { Sparkline } from '../../components/Sparkline';
-import { CollectionValue } from './CollectionValue';
 import { PRICES_UPDATED_KEY, describeUpdate, runPriceUpdate } from '../../prices/update';
 import { locationPath } from '../search/ResultViews';
 import type { Currency } from '../../db/types';
@@ -178,8 +177,6 @@ export default function PricesScreen() {
           <ProgressBar value={busy.done} max={busy.total} label="Updating prices" />
         </div>
       )}
-
-      <CollectionValue className="mb-4" />
 
       {threshold > 0 && (
         <section className="card mb-4 divide-y divide-line">

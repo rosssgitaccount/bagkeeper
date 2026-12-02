@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Icon, type IconName } from '../components/Icon';
+import { Icon } from '../components/Icon';
 import { SyncPill } from '../components/SyncPill';
 import { useCollection, useOnline } from '../db/hooks';
 import { ProgressBar } from '../components/FillBar';
@@ -11,41 +11,89 @@ import { FirstSyncDialog } from './settings/FirstSyncDialog';
 import { getMeta } from '../db/db';
 import { DAILY_PRICE_AGE_MS } from '../scryfall/cache';
 import { PRICES_UPDATED_KEY, describeUpdate, runPriceUpdate } from '../prices/update';
+import { SectionTabs, useNavCounts } from '../components/SectionTabs';
+import { BOTTOM_TABS, NAV, locate } from './nav';
 
-const TABS: { to: string; label: string; icon: IconName }[] = [
-  { to: '/', label: 'Search', icon: 'search' },
-  { to: '/browse', label: 'Browse', icon: 'grid' },
-  { to: '/import', label: 'Import', icon: 'import' },
-  { to: '/storage', label: 'Storage', icon: 'box' },
-  { to: '/more', label: 'More', icon: 'more' },
-];
-
-const SIDEBAR: { to: string; label: string; icon: IconName }[] = [
-  { to: '/', label: 'Search', icon: 'search' },
-  { to: '/browse', label: 'Browse', icon: 'grid' },
-  { to: '/import', label: 'Import', icon: 'import' },
-  { to: '/add', label: 'Quick add', icon: 'plus' },
-  { to: '/storage', label: 'Storage', icon: 'box' },
-  { to: '/binder', label: 'Binder', icon: 'layers' },
-  { to: '/my-decks', label: 'My decks', icon: 'deck' },
-  { to: '/pull', label: 'Pull lists', icon: 'pull' },
-  { to: '/decks', label: 'Deck ideas', icon: 'layers' },
-  { to: '/complete', label: 'Precons & sets', icon: 'check' },
-  { to: '/wishlist', label: 'Wishlist', icon: 'heart' },
-  { to: '/prices', label: 'Price changes', icon: 'trend' },
-  { to: '/share', label: 'Share', icon: 'copy' },
-  { to: '/consolidate', label: 'Consolidate', icon: 'merge' },
-  { to: '/stats', label: 'Stats', icon: 'chart' },
-  { to: '/import/history', label: 'Import history', icon: 'history' },
-  { to: '/settings', label: 'Settings', icon: 'settings' },
-];
-
-function isActive(pathname: string, to: string, sidebar = false): boolean {
-  if (to === '/') return pathname === '/';
-  if (to === '/more') return ['/more', '/stats', '/pull', '/settings', '/add', '/consolidate', '/history', '/labels', '/decks', '/prices', '/share'].some((p) => pathname.startsWith(p));
-  if (to === '/storage') return pathname.startsWith('/storage') || (pathname.startsWith('/bag') && !pathname.startsWith('/bag/binder')) || (!sidebar && (pathname.startsWith('/binder') || pathname.startsWith('/my-decks') || pathname.startsWith('/tasks')));
-  if (to === '/import') return pathname === '/import';
-  return pathname.startsWith(to);
+/** Sidebar: the sections fold open and closed; the one you're in is always open. */
+function Sidebar({ pathname }: { pathname: string }) {
+  const counts = useNavCounts();
+  const here = locate(pathname).section?.id;
+  const [open, setOpen] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem('nav.open') ?? '[]') as string[]);
+    } catch {
+      return new Set();
+    }
+  });
+  const toggle = (id: string) =>
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      try {
+        localStorage.setItem('nav.open', JSON.stringify([...next]));
+      } catch {
+        /* private mode */
+      }
+      return next;
+    });
+  const current = locate(pathname).item;
+  return (
+    <nav className="flex flex-1 flex-col gap-1 overflow-y-auto px-2 pb-2" aria-label="Main">
+      {NAV.filter((sec) => sec.id !== 'settings').map((sec) => {
+        const isOpen = sec.id === here || open.has(sec.id);
+        const single = sec.items.length === 1;
+        if (single) {
+          const t = sec.items[0];
+          return (
+            <NavLink
+              key={sec.id}
+              to={t.to}
+              className={`flex min-h-[40px] items-center gap-3 rounded-lg px-3 text-sm font-semibold ${current === t ? 'bg-raised text-ink' : 'text-muted hover:bg-raised hover:text-ink'}`}
+            >
+              <Icon name={sec.icon} size={18} />
+              {sec.label}
+            </NavLink>
+          );
+        }
+        return (
+          <div key={sec.id}>
+            <button
+              type="button"
+              className={`flex min-h-[40px] w-full items-center gap-3 rounded-lg px-3 text-sm font-semibold ${sec.id === here ? 'text-ink' : 'text-muted hover:bg-raised hover:text-ink'}`}
+              aria-expanded={isOpen}
+              onClick={() => sec.id !== here && toggle(sec.id)}
+            >
+              <Icon name={sec.icon} size={18} />
+              <span className="flex-1 text-left">{sec.label}</span>
+              {sec.id !== here && <Icon name="next" size={14} className={`transition-transform ${isOpen ? 'rotate-90' : ''}`} />}
+            </button>
+            {isOpen && (
+              <div className="ml-[1.35rem] flex flex-col gap-0.5 border-l border-line pl-2">
+                {sec.items.map((t) => {
+                  const n = t.count ? counts[t.count] : 0;
+                  return (
+                    <NavLink
+                      key={t.to}
+                      to={t.to}
+                      className={`flex min-h-[36px] items-center gap-2 rounded-lg px-2.5 text-sm ${current === t ? 'bg-raised font-semibold text-ink' : 'text-muted hover:bg-raised hover:text-ink'}`}
+                    >
+                      <span className="flex-1">{t.label}</span>
+                      {t.count === 'tasks' && n > 0 ? (
+                        <span className="rounded-full bg-warn px-1.5 text-xs font-bold tabular-nums text-black">{n}</span>
+                      ) : t.count && n > 0 ? (
+                        <span className="text-xs tabular-nums opacity-60">{n}</span>
+                      ) : null}
+                    </NavLink>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </nav>
+  );
 }
 
 /** Fetches card data for entries that aren't in the local cache yet (e.g. after syncing to a new device). */
@@ -202,23 +250,16 @@ export function Layout({ children }: { children: ReactNode }) {
           <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="h-8 w-8" />
           <span className="text-lg font-bold tracking-tight">Bagkeeper</span>
         </div>
-        <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-2" aria-label="Main">
-          {SIDEBAR.map((t) => (
-            <NavLink
-              key={t.to}
-              to={t.to}
-              end={t.to === '/' || t.to === '/import'}
-              className={() =>
-                `flex min-h-[44px] items-center gap-3 rounded-lg px-3 text-sm ${isActive(pathname, t.to, true) && t.to !== '/more' ? 'bg-raised font-semibold text-ink' : 'text-muted hover:bg-raised hover:text-ink'}`
-              }
-            >
-              <Icon name={t.icon} />
-              {t.label}
-            </NavLink>
-          ))}
-        </nav>
-        <div className="border-t border-line p-3">
+        <Sidebar pathname={pathname} />
+        <div className="flex items-center gap-2 border-t border-line p-3">
           <SyncPill />
+          <span className="flex-1" />
+          <NavLink to="/history" className={({ isActive }) => `icon-btn ${isActive ? 'text-ink' : 'text-muted'}`} aria-label="Undo history" title="Undo history">
+            <Icon name="undo" size={18} />
+          </NavLink>
+          <NavLink to="/settings" className={({ isActive }) => `icon-btn ${isActive ? 'text-ink' : 'text-muted'}`} aria-label="Settings" title="Settings">
+            <Icon name="settings" size={18} />
+          </NavLink>
         </div>
       </aside>
 
@@ -238,12 +279,16 @@ export function Layout({ children }: { children: ReactNode }) {
       <LowBagToasts />
       <FirstSyncDialog />
 
-      <main className="mx-auto w-full max-w-5xl px-4 pb-28 pt-4 min-[900px]:pb-10">{children}</main>
+      <main className="mx-auto w-full max-w-5xl px-4 pb-28 pt-4 min-[900px]:pb-10">
+        <SectionTabs />
+        {children}
+      </main>
 
       <nav className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 pb-safe backdrop-blur min-[900px]:hidden" aria-label="Main">
         <div className="mx-auto grid max-w-lg grid-cols-5">
-          {TABS.map((t) => {
-            const active = isActive(pathname, t.to);
+          {BOTTOM_TABS.map((t) => {
+            const sec = locate(pathname).section?.id;
+            const active = sec ? t.sections.includes(sec) : t.to === '/more' && pathname === '/more';
             return (
               <NavLink key={t.to} to={t.to} className={`flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[11px] ${active ? 'text-accent' : 'text-muted'}`} aria-current={active ? 'page' : undefined}>
                 <Icon name={t.icon} size={22} />
