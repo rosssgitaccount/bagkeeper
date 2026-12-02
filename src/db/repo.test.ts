@@ -703,7 +703,7 @@ describe('cards joining their twins on import', () => {
     expect(inHome).toHaveLength(1);
     expect(inHome[0]).toMatchObject({ scryfallId: 'sol', quantity: 2 });
     const batch = (await db.importBatches.toArray())[0];
-    expect(batch.instructions[0]).toBe('Pull 1 card…');
+    expect(batch.instructions?.[0]).toBe('Pull 1 card…');
     // Undoing the import takes the twin copy back out too.
     await undoImport(batch.id);
     expect((await entriesAt('bag', home.id))[0]).toMatchObject({ quantity: 1 });
