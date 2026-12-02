@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { SyncPill } from '../components/SyncPill';
 import { useCollection, useOnline } from '../db/hooks';
@@ -46,14 +46,15 @@ function Sidebar({ pathname }: { pathname: string }) {
         if (single) {
           const t = sec.items[0];
           return (
-            <NavLink
+            <Link
               key={sec.id}
               to={t.to}
+              aria-current={current === t ? 'page' : undefined}
               className={`flex min-h-[40px] items-center gap-3 rounded-lg px-3 text-sm font-semibold ${current === t ? 'bg-raised text-ink' : 'text-muted hover:bg-raised hover:text-ink'}`}
             >
               <Icon name={sec.icon} size={18} />
               {sec.label}
-            </NavLink>
+            </Link>
           );
         }
         return (
@@ -73,9 +74,10 @@ function Sidebar({ pathname }: { pathname: string }) {
                 {sec.items.map((t) => {
                   const n = t.count ? counts[t.count] : 0;
                   return (
-                    <NavLink
+                    <Link
                       key={t.to}
                       to={t.to}
+                      aria-current={current === t ? 'page' : undefined}
                       className={`flex min-h-[36px] items-center gap-2 rounded-lg px-2.5 text-sm ${current === t ? 'bg-raised font-semibold text-ink' : 'text-muted hover:bg-raised hover:text-ink'}`}
                     >
                       <span className="flex-1">{t.label}</span>
@@ -84,7 +86,7 @@ function Sidebar({ pathname }: { pathname: string }) {
                       ) : t.count && n > 0 ? (
                         <span className="text-xs tabular-nums opacity-60">{n}</span>
                       ) : null}
-                    </NavLink>
+                    </Link>
                   );
                 })}
               </div>

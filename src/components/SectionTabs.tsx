@@ -1,4 +1,4 @@
-import { NavLink, useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useCollection } from '../db/hooks';
 import { locate, type NavItem } from '../features/nav';
 import { Icon } from './Icon';
@@ -29,7 +29,7 @@ export function SectionTabs() {
           const active = t === current;
           const n = t.count ? counts[t.count] : 0;
           return (
-            <NavLink
+            <Link
               key={t.to}
               to={t.to}
               aria-current={active ? 'page' : undefined}
@@ -42,7 +42,7 @@ export function SectionTabs() {
               ) : t.count && n > 0 ? (
                 <span className="text-xs tabular-nums opacity-75">{n}</span>
               ) : null}
-            </NavLink>
+            </Link>
           );
         })}
       </div>
