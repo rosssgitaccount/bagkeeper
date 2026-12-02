@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
 
 /** Window-scrolling virtualized list (rows measured dynamically). */
@@ -33,9 +33,9 @@ export function VirtualList<T>({
     scrollMargin: offset,
     getItemKey: (i) => getKey(items[i], i),
   });
-  useEffect(() => {
-    virtualizer.measure();
-  }, [items, virtualizer]);
+  // Row heights are remembered per key and re-measured whenever a row's size changes, so new results
+  // need no reset. (Clearing them here made rows already on screen fall back to the estimate, and a
+  // tall row, e.g. a card with several printings, overlapped the next one.)
   const virtualItems = virtualizer.getVirtualItems();
   return (
     <div ref={parentRef} style={{ height: virtualizer.getTotalSize(), position: 'relative', width: '100%' }}>
