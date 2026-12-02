@@ -1,4 +1,5 @@
 import { useDeferredValue, useMemo, useState } from 'react';
+import { sharedLanguage } from '../../lib/languages';
 import { Link } from 'react-router-dom';
 import { useCollection, useSessionState } from '../../db/hooks';
 import { EMPTY_FILTERS, FINISHES, type BrowseFilters, type SavedView, type SortKey } from '../../db/types';
@@ -36,7 +37,7 @@ function GridTile({ group }: { group: ResultGroup }) {
   return (
     <Link to={group.card ? `/card/${group.card.id}` : '#'} className="block">
       <div className="relative">
-        <CardImage card={group.card} name={group.name} />
+        <CardImage card={group.card} name={group.name} lang={sharedLanguage(group.items.filter((i) => i.entry.scryfallId === group.card?.id))} />
         <span className="absolute right-1 top-1 rounded-md bg-black/75 px-1.5 py-0.5 text-xs font-bold text-white">×{group.total}</span>
         {new Set(group.items.map((i) => i.entry.scryfallId)).size > 1 && (
           <span className="absolute bottom-1 left-1 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white">{new Set(group.items.map((i) => i.entry.scryfallId)).size} printings</span>

@@ -67,10 +67,13 @@ export async function localizedImages(card: Pick<CachedCard, 'set' | 'collector_
   return result;
 }
 
-/** Localized pictures for a card in a language other than English (null while loading or when there are none). */
-export function useLocalizedImages(card: Pick<CachedCard, 'set' | 'collector_number'> | undefined, lang: string | undefined): LocalizedImages | null {
+/**
+ * Localized pictures for a card in a language other than English: undefined while looking it up, null
+ * when Scryfall has none for that printing (or for English).
+ */
+export function useLocalizedImages(card: Pick<CachedCard, 'set' | 'collector_number'> | undefined, lang: string | undefined): LocalizedImages | null | undefined {
   const wanted = card && lang && lang !== 'en' ? localizedKey(card, lang) : null;
-  const [state, setState] = useState<{ key: string | null; images: LocalizedImages | null }>(() => ({ key: wanted, images: wanted ? (memory.get(wanted) ?? null) : null }));
+  const [state, setState] = useState<{ key: string | null; images: LocalizedImages | null | undefined }>(() => ({ key: wanted, images: wanted ? memory.get(wanted) : null }));
   useEffect(() => {
     if (!wanted || !card || !lang) return;
     if (memory.has(wanted)) {
@@ -85,5 +88,6 @@ export function useLocalizedImages(card: Pick<CachedCard, 'set' | 'collector_num
     // card identity is captured by `wanted`
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wanted]);
-  return state.key === wanted ? state.images : null;
+  if (!wanted) return null;
+  return state.key === wanted ? state.images : memory.get(wanted);
 }

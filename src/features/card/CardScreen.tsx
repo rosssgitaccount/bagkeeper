@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { languageName, sharedLanguage } from '../../lib/languages';
+import { useLocalizedImages } from '../../scryfall/localized';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../db/db';
@@ -109,6 +111,9 @@ export default function CardScreen() {
   const deckIds = useMemo(() => new Set(pullLists.filter((p) => p.kind === 'deck').map((p) => p.id)), [pullLists]);
   const cached = useLiveQuery(() => db.cardCache.get(id), [id]);
   const [face, setFace] = useState(0);
+  // The big picture shows the language of your copies of this printing (when they're all one language);
+  // with copies in several languages, a button for each.
+  const [pictureLang, setPictureLang] = useState<string | undefined>(undefined);
   const [moveEntry, setMoveEntry] = useState<Entry | null>(null);
   const [pullOpen, setPullOpen] = useState(false);
   const [fetching, setFetching] = useState(false);
@@ -131,6 +136,10 @@ export default function CardScreen() {
     return index.items.filter((i) => i.groupKey === key).sort((a, b) => Number(b.entry.scryfallId === id) - Number(a.entry.scryfallId === id) || a.locSort - b.locSort);
   }, [index, card, id]);
   const total = copies.reduce((s, i) => s + i.entry.quantity, 0);
+  const thisPrinting = copies.filter((i) => i.entry.scryfallId === id);
+  const langChoices = [...new Set(['en', ...thisPrinting.map((i) => i.entry.language || 'en')])].filter((l, _, all) => all.length > 1 || l !== 'en');
+  const shownLang = pictureLang ?? sharedLanguage(thisPrinting);
+  const localized = useLocalizedImages(card, shownLang);
   const value = copies.reduce((s, i) => s + (unitPrice(i.card, i.entry.finish, settings) ?? 0) * i.entry.quantity, 0);
 
   if (!card) {
@@ -150,7 +159,17 @@ export default function CardScreen() {
       <PageHeader title={card.name} back={() => navigate(-1)} />
       <div className="grid gap-5 md:grid-cols-[minmax(0,320px)_1fr]">
         <div className="mx-auto w-full max-w-[320px]">
-          <CardImage card={card} size="normal" face={face} eager />
+          <CardImage card={card} size="normal" face={face} eager lang={shownLang} />
+          {langChoices.length > 1 && (
+            <div className="mt-2 flex flex-wrap gap-1" role="group" aria-label="Picture language">
+              {langChoices.map((l) => (
+                <button key={l} className="chip" aria-pressed={(shownLang ?? 'en') === l} onClick={() => setPictureLang(l)}>
+                  {languageName(l)}
+                </button>
+              ))}
+            </div>
+          )}
+          {shownLang && shownLang !== 'en' && localized === null && <p className="mt-1 text-xs text-muted">Scryfall has no {languageName(shownLang)} picture of this printing yet, so the English one is shown.</p>}
           {isDfc && (
             <button className="btn mt-2 w-full" onClick={() => setFace(face ? 0 : 1)}>
               <Icon name="flip" size={18} /> Flip to {faces[face ? 0 : 1].name}

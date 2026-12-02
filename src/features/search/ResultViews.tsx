@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { sharedLanguage } from '../../lib/languages';
 import type { ResultGroup } from '../../search/engine';
 import type { SearchItem } from '../../search/matcher';
 import { BagLabel, LocationChip } from '../../components/BagLabel';
@@ -88,7 +89,7 @@ export function ResultRow({
         </label>
       ) : null}
       <Link to={card ? `/card/${card.id}` : '#'} className="w-14 shrink-0" aria-label={`Open ${group.name}`}>
-        <CardImage card={card} name={group.name} />
+        <CardImage card={card} name={group.name} lang={sharedLanguage(group.items.filter((i) => i.entry.scryfallId === card?.id))} />
       </Link>
       <div className="min-w-0 flex-1">
         <div className="flex items-start gap-2">

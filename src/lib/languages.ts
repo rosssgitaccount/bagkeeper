@@ -43,3 +43,9 @@ export function languageName(code: string): string {
 export function languageShort(code: string): string {
   return BY_CODE.get(code)?.short ?? code.toUpperCase();
 }
+
+/** The language all these copies share (e.g. every copy of a printing is French), or undefined when they differ. */
+export function sharedLanguage(copies: { entry: { language: string } }[]): string | undefined {
+  const langs = new Set(copies.map((c) => c.entry.language || 'en'));
+  return langs.size === 1 ? [...langs][0] : undefined;
+}
