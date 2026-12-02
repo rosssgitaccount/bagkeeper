@@ -29,6 +29,7 @@ const BinderScreen = lazy(() => import('./features/binder/BinderScreen'));
 const BinderDetailScreen = lazy(() => import('./features/binder/BinderDetailScreen'));
 const DecksScreen = lazy(() => import('./features/decks/DecksScreen'));
 const CompletionScreen = lazy(() => import('./features/complete/CompletionScreen'));
+const WishlistScreen = lazy(() => import('./features/wishlist/WishlistScreen'));
 const PreconScreen = lazy(() => import('./features/complete/PreconScreen'));
 const SetScreen = lazy(() => import('./features/complete/SetScreen'));
 const DeckScreen = lazy(() => import('./features/decks/DeckScreen'));
@@ -95,6 +96,7 @@ function Shell() {
           <Route path="/decks" element={<DecksScreen />} />
           <Route path="/decks/:format/:id" element={<DeckScreen />} />
           <Route path="/complete" element={<CompletionScreen />} />
+          <Route path="/wishlist" element={<WishlistScreen />} />
           <Route path="/complete/precon/:id" element={<PreconScreen />} />
           <Route path="/complete/set/:code" element={<SetScreen />} />
           <Route path="*" element={<Navigate to="/" replace />} />

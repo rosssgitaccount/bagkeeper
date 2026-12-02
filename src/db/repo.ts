@@ -3,6 +3,7 @@ import { write, type WriteContext } from './write';
 import {
   BINDER_ID,
   INBOX_ID,
+  WISHLIST_ID,
   SETTINGS_ID,
   defaultSettings,
   type Bag,
@@ -503,8 +504,9 @@ export async function moveEntries(moves: { entryId: string; quantity?: number }[
 // ---------------------------------------------------------------- binder pockets
 
 /** The cards in a binder, with their card data (for layouts and share links). */
-export async function binderItems(binderId: string): Promise<SearchItem[]> {
+export async function binderItems(binderId: string, withWishes = false): Promise<SearchItem[]> {
   const entries = await db.entries.where('[locationType+locationId]').equals(['binder', binderId]).toArray();
+  if (withWishes) entries.push(...(await db.entries.where('[locationType+locationId]').equals(['wish', binderId]).toArray()));
   const cards = await db.cardCache.bulkGet(entries.map((e) => e.scryfallId));
   return entries.map((entry, i) => ({ entry, card: cards[i], name: cards[i]?.name ?? '', nameNorm: '', groupKey: '', locationLabel: '', locSort: 0 }));
 }
@@ -524,15 +526,41 @@ async function savePockets(changes: Map<string, number[]>, label?: string): Prom
 export async function fillBinderPockets(binderId: string): Promise<number> {
   const binder = bindersOf(await getSettings()).find((b) => b.id === binderId);
   if (!binder) return 0;
+  const items = await binderItems(binderId, true);
+  // A card you wanted here has arrived: it takes the pocket you planned for it, and the wish is done.
+  const wishes = items.filter((i) => i.entry.locationType === 'wish' && i.entry.binderSlots?.length);
+  const fulfilled: string[] = [];
+  const claimed = new Map<string, number[]>();
+  for (const item of items) {
+    if (item.entry.locationType === 'wish' || item.entry.binderSlots?.length) continue;
+    const key = (i: SearchItem) => i.card?.oracle_id ?? i.card?.name ?? i.entry.scryfallId;
+    const match = wishes.find((w) => !fulfilled.includes(w.entry.id) && w.entry.scryfallId === item.entry.scryfallId) ?? wishes.find((w) => !fulfilled.includes(w.entry.id) && key(w) === key(item));
+    if (!match) continue;
+    fulfilled.push(match.entry.id);
+    claimed.set(item.entry.id, match.entry.binderSlots!.slice(0, 1));
+  }
+  const rest = items
+    .filter((i) => !fulfilled.includes(i.entry.id))
+    .map((i) => (claimed.has(i.entry.id) ? { ...i, entry: { ...i.entry, binderSlots: claimed.get(i.entry.id) } } : i));
+  const changes = fillPockets(rest, binder);
+  for (const [id, slots] of claimed) if (!changes.has(id)) changes.set(id, slots);
+  if (!changes.size && !fulfilled.length) return 0;
   // Not an undo step of its own: undoing the move that brought the cards in also undoes this.
-  return savePockets(fillPockets(await binderItems(binderId), binder));
+  await write(async (w) => {
+    for (const [id, slots] of changes) {
+      const e = await w.get<Entry>('entries', id);
+      if (e) await w.put('entries', { ...e, binderSlots: slots });
+    }
+    for (const id of fulfilled) await w.remove('entries', id);
+  });
+  return changes.size + fulfilled.length;
 }
 
 /** Lays the whole binder out again in sort order (every card may change pocket). */
 export async function rearrangeBinder(binderId: string): Promise<number> {
   const binder = bindersOf(await getSettings()).find((b) => b.id === binderId);
   if (!binder) return 0;
-  const items = await binderItems(binderId);
+  const items = await binderItems(binderId, true);
   const all = arrangeAll(items, binder);
   for (const i of items) if (!all.has(i.entry.id)) all.set(i.entry.id, []);
   return savePockets(all, `Re-arrange ${binder.name}`);
@@ -542,7 +570,60 @@ export async function rearrangeBinder(binderId: string): Promise<number> {
 export async function moveBinderPocket(binderId: string, from: number, to: number): Promise<number> {
   const binder = bindersOf(await getSettings()).find((b) => b.id === binderId);
   if (!binder) return 0;
-  return savePockets(movePocket(await binderItems(binderId), binder, from, to), `Move a card in ${binder.name}`);
+  return savePockets(movePocket(await binderItems(binderId, true), binder, from, to), `Move a card in ${binder.name}`);
+}
+
+// ---------------------------------------------------------------- wishlist
+
+/** Adds a card you want: to the wishlist, or planned in a binder pocket. */
+export async function addWish(input: { scryfallId: string; quantity?: number; finish?: Entry['finish']; language?: string; binderId?: string; slot?: number; notes?: string }): Promise<Entry> {
+  const now = Date.now();
+  const entry: Entry = {
+    id: uuid(),
+    scryfallId: input.scryfallId,
+    locationType: 'wish',
+    locationId: input.binderId ?? WISHLIST_ID,
+    quantity: Math.max(1, input.quantity ?? 1),
+    finish: input.finish ?? 'nonfoil',
+    condition: 'NM',
+    language: input.language ?? 'en',
+    tags: [],
+    addedAt: now,
+    updatedAt: now,
+    notes: input.notes,
+    binderSlots: input.binderId && input.slot !== undefined ? [input.slot] : undefined,
+  };
+  return write((w) => w.put('entries', entry), { label: input.binderId ? 'Plan a card in a binder' : 'Add to wishlist', kind: 'add' });
+}
+
+export async function removeWish(id: string): Promise<void> {
+  await write(async (w) => {
+    const e = await w.get<Entry>('entries', id);
+    if (e?.locationType === 'wish') await w.remove('entries', id);
+  }, { label: 'Remove from wishlist', kind: 'delete' });
+}
+
+export async function updateWish(id: string, patch: Partial<Pick<Entry, 'quantity' | 'finish' | 'language' | 'notes' | 'scryfallId'>>): Promise<void> {
+  await write(async (w) => {
+    const e = await w.get<Entry>('entries', id);
+    if (e?.locationType === 'wish') await w.put('entries', { ...e, ...patch });
+  }, { label: 'Edit wishlist card', kind: 'edit' });
+}
+
+/**
+ * You got it: the wish becomes a card you own. Planned in a binder: it goes into that pocket; otherwise
+ * into the Inbox (to bag like any new card).
+ */
+export async function fulfillWish(id: string): Promise<'binder' | 'inbox' | null> {
+  const e = await db.entries.get(id);
+  if (!e || e.locationType !== 'wish') return null;
+  const toBinder = e.locationId !== WISHLIST_ID;
+  const dest = toBinder ? e.locationId : INBOX_ID;
+  const seq = await nextBagSeq(dest, toBinder ? 'binder' : 'inbox');
+  await write(async (w) => {
+    await w.put('entries', { ...e, locationType: toBinder ? 'binder' : 'inbox', locationId: dest, addedAt: w.now, bagSeq: seq, binderSlots: toBinder ? e.binderSlots : undefined });
+  }, { label: 'Got a wishlist card', kind: 'add' });
+  return toBinder ? 'binder' : 'inbox';
 }
 
 /** Lays out again one page or one section of a binder; every other card keeps its pocket. */
@@ -550,7 +631,7 @@ export async function rearrangeBinderPart(binderId: string, scope: ArrangeScope)
   const binder = bindersOf(await getSettings()).find((b) => b.id === binderId);
   if (!binder) return 0;
   const label = 'page' in scope ? `Re-arrange page ${scope.page} of ${binder.name}` : `Re-arrange ${scope.section || 'cards'} in ${binder.name}`;
-  return savePockets(arrangePart(await binderItems(binderId), binder, scope), label);
+  return savePockets(arrangePart(await binderItems(binderId, true), binder, scope), label);
 }
 
 /** Bags that filled up go back to open when cards leave them (not ones marked full by hand). */
@@ -1013,7 +1094,7 @@ export async function inventoryFor(entries: Entry[], cards: Map<string, CachedCa
 }
 
 async function loadInventory(): Promise<InventoryItem[]> {
-  const entries = await db.entries.toArray();
+  const entries = (await db.entries.toArray()).filter((e) => e.locationType !== 'wish');
   const ids = [...new Set(entries.map((e) => e.scryfallId))];
   const cards = await db.cardCache.bulkGet(ids);
   const map = new Map<string, CachedCard>();

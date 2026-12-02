@@ -12,6 +12,8 @@ import {
   onBagsBecameLow,
   returnDeck,
   reverseBagOrder,
+  addWish,
+  fulfillWish,
   setStackOrder,
   backfillBagOrder,
   editEntry,
@@ -639,5 +641,43 @@ describe('Inbox order', () => {
       for (const id of ['z', 'a', 'm']) await addToLocation(w, { scryfallId: id, finish: 'nonfoil', condition: 'NM', language: 'en' }, 1, 'inbox', 'inbox');
     });
     expect((await entriesAt('inbox', 'inbox')).sort(bagOrder).map((e) => e.scryfallId)).toEqual(['z', 'a', 'm']);
+  });
+});
+
+describe('wishlist', () => {
+  it('plans a wanted card in a binder pocket, and the card takes that pocket when it arrives', async () => {
+    await db.cardCache.bulkPut([card('a', 'Alpha', { colors: ['R'] }), card('b', 'Bravo', { colors: ['R'] }), card('w', 'Wanted', { colors: ['R'] })]);
+    const box = await createBox({ type: 'monster3200' });
+    const bag = await createBag({ boxId: box.id, row: 1 });
+    await write(async (w) => {
+      for (const id of ['a', 'b', 'w']) await addToLocation(w, { scryfallId: id, finish: 'nonfoil', condition: 'NM', language: 'en' }, 1, 'bag', bag.id);
+    });
+    const inBag = await entriesAt('bag', bag.id);
+    const byCard = (id: string) => inBag.find((e) => e.scryfallId === id)!.id;
+    // Plan "Wanted" in the first pocket before having it in the binder.
+    const wish = await addWish({ scryfallId: 'w', binderId: 'binder', slot: 0 });
+    expect(wish.locationType).toBe('wish');
+    await moveEntries([{ entryId: byCard('a') }, { entryId: byCard('b') }], 'binder', 'binder');
+    const pockets = async () => Object.fromEntries((await entriesAt('binder', 'binder')).map((e) => [e.scryfallId, e.binderSlots]));
+    // The planned pocket stays reserved for it.
+    expect(await pockets()).toEqual({ a: [1], b: [2] });
+    // The real card arrives: it takes the planned pocket and the wish is done.
+    await moveEntries([{ entryId: byCard('w') }], 'binder', 'binder');
+    expect(await pockets()).toEqual({ a: [1], b: [2], w: [0] });
+    expect(await entriesAt('wish', 'binder')).toHaveLength(0);
+  });
+
+  it('"Got it" turns a wish into a card you own; wishes never count as owned for pull lists', async () => {
+    await db.cardCache.bulkPut([card('w', 'Wanted'), card('p', 'Planned')]);
+    const loose = await addWish({ scryfallId: 'w', quantity: 2 });
+    const planned = await addWish({ scryfallId: 'p', binderId: 'binder', slot: 4 });
+    const list = await createPullList({ name: 'Test', decklist: '1 Wanted', exactPrinting: false, ignoreBasics: true });
+    expect(list.picks).toHaveLength(0);
+    expect(await fulfillWish(loose.id)).toBe('inbox');
+    expect((await entriesAt('inbox', 'inbox')).find((e) => e.scryfallId === 'w')).toMatchObject({ quantity: 2 });
+    expect(await fulfillWish(planned.id)).toBe('binder');
+    expect((await entriesAt('binder', 'binder')).find((e) => e.scryfallId === 'p')!.binderSlots).toEqual([4]);
+    await undoLast();
+    expect(await entriesAt('wish', 'binder')).toHaveLength(1);
   });
 });

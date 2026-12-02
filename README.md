@@ -195,6 +195,13 @@ While the app is open and online, Bagkeeper updates the prices of every card you
 - After each daily update you get a message when a card **crosses** the binder amount (either way), and when cards went up by $1 or more, with a button to the right list.
 - The history starts with the prices saved when your cards were added, so the first update already shows changes. **Update now** fetches prices that are more than 20 hours old.
 
+## Wishlist
+
+**Wishlist** (sidebar, or More) keeps the cards you're looking for, handy at a store: tap **Add a card**, pick the printing, finish, language and how many (and a note, like a price limit), or tap **Want** on any card's page. The list shows today's prices and the total, can be searched, and **Copy list** copies it as text. Wanted cards are never counted as yours: they stay out of search, bags, stats, values, exports and pull lists.
+
+- **Plan a binder with cards you don't have yet**: on a binder page, tap an empty pocket and pick any card. It sits in that pocket faded, with a **Wanted** tag, so you can lay out a page the way you want it; you can drag it like any card. The binder shows e.g. "18 cards + 3 wanted"; wanted cards don't count towards its value.
+- **Got it**: tap a wanted card (or Got it on the wishlist) when you have it. A card planned in a binder becomes yours in that pocket; anything else goes to your Inbox to be bagged. Adding the same card to that binder any other way (moving it in, an import) also drops it straight into its planned pocket.
+
 ## Precons & sets
 
 **More → Precons & sets** (or the sidebar).

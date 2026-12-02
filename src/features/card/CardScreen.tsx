@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { AddWishDialog } from '../wishlist/AddWishDialog';
 import { languageName, sharedLanguage } from '../../lib/languages';
 import { useLocalizedImages } from '../../scryfall/localized';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -107,7 +108,7 @@ function AddToPullDialog({ open, onClose, name }: { open: boolean; onClose: () =
 export default function CardScreen() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
-  const { index, settings, pullLists } = useCollection();
+  const { index, settings, pullLists, wishes } = useCollection();
   const deckIds = useMemo(() => new Set(pullLists.filter((p) => p.kind === 'deck').map((p) => p.id)), [pullLists]);
   const cached = useLiveQuery(() => db.cardCache.get(id), [id]);
   const [face, setFace] = useState(0);
@@ -116,6 +117,7 @@ export default function CardScreen() {
   const [pictureLang, setPictureLang] = useState<string | undefined>(undefined);
   const [moveEntry, setMoveEntry] = useState<Entry | null>(null);
   const [pullOpen, setPullOpen] = useState(false);
+  const [wishOpen, setWishOpen] = useState(false);
   const [fetching, setFetching] = useState(false);
   const toast = useToast();
 
@@ -208,10 +210,23 @@ export default function CardScreen() {
             <button className="btn btn-sm" onClick={() => setPullOpen(true)}>
               <Icon name="pull" size={16} /> Add to pull list
             </button>
+            <button className="btn btn-sm" onClick={() => setWishOpen(true)}>
+              <Icon name="heart" size={16} /> Want
+            </button>
             <Link className="btn btn-sm" to={`/add?card=${card.id}`}>
               <Icon name="plus" size={16} /> Add copies
             </Link>
           </div>
+          {wishes.some((w) => w.scryfallId === card.id) && (
+            <p className="mb-2 text-sm">
+              <Icon name="heart" size={14} className="-mt-0.5 mr-1 inline text-accent" />
+              On your{' '}
+              <Link className="font-medium text-accent underline" to="/wishlist">
+                wishlist
+              </Link>
+              .
+            </p>
+          )}
           {copies.length === 0 && <p className="text-sm text-muted">You don't own this card.</p>}
           <ul className="flex flex-col gap-2">
             {copies.map((item) => {
@@ -304,6 +319,7 @@ export default function CardScreen() {
         />
       )}
       <AddToPullDialog open={pullOpen} onClose={() => setPullOpen(false)} name={card.name} />
+      {wishOpen && <AddWishDialog start={card} onClose={() => setWishOpen(false)} />}
     </div>
   );
 }

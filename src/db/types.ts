@@ -2,7 +2,8 @@
 
 export type Finish = 'nonfoil' | 'foil' | 'etched';
 export type Condition = 'NM' | 'LP' | 'MP' | 'HP' | 'DMG';
-export type LocationType = 'bag' | 'inbox' | 'out' | 'binder';
+/** 'wish': a card you want but don't have (wishlist, or a planned binder pocket); never counted as owned. */
+export type LocationType = 'bag' | 'inbox' | 'out' | 'binder' | 'wish';
 export type BoxType = 'monster3200' | 'shoebox1600' | 'box800' | 'custom';
 export type BagStatus = 'open' | 'full' | 'reserved';
 
@@ -10,6 +11,8 @@ export const CONDITIONS: Condition[] = ['NM', 'LP', 'MP', 'HP', 'DMG'];
 export const FINISHES: Finish[] = ['nonfoil', 'foil', 'etched'];
 
 export const INBOX_ID = 'inbox';
+/** locationId of wishes that aren't planned in a binder (planned ones use the binder's id). */
+export const WISHLIST_ID = 'wishlist';
 /** The single binder that holds valuable cards kept out of the bag system. */
 export const BINDER_ID = 'binder';
 
@@ -53,7 +56,7 @@ export interface Entry {
   id: string;
   scryfallId: string;
   locationType: LocationType;
-  /** Bag id, INBOX_ID, or pull list id when out. */
+  /** Bag id, INBOX_ID, pull list id when out; for a wish, WISHLIST_ID or the binder it's planned in. */
   locationId: string;
   quantity: number;
   finish: Finish;

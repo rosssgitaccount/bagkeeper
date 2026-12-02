@@ -12,7 +12,10 @@ import type { Thresholds } from '../storage/health';
 
 export interface CollectionState {
   loaded: boolean;
+  /** Cards you own (wishes are left out). */
   entries: Entry[];
+  /** Cards you want: the wishlist and wanted cards planned in binder pockets. */
+  wishes: Entry[];
   bags: Bag[];
   boxes: Box[];
   pullLists: PullList[];
@@ -34,18 +37,21 @@ const CollectionContext = createContext<CollectionState | null>(null);
 
 export function CollectionProvider({ children }: { children: ReactNode }) {
   const raw = useLiveQuery(async () => {
-    const [entries, bags, boxes, pullLists, settings] = await Promise.all([db.entries.toArray(), db.bags.toArray(), db.boxes.toArray(), db.pullLists.toArray(), getSettings()]);
-    const ids = [...new Set(entries.map((e) => e.scryfallId))];
+    const [all, bags, boxes, pullLists, settings] = await Promise.all([db.entries.toArray(), db.bags.toArray(), db.boxes.toArray(), db.pullLists.toArray(), getSettings()]);
+    const ids = [...new Set(all.map((e) => e.scryfallId))];
+    const entries = all.filter((e) => e.locationType !== 'wish');
+    const wishes = all.filter((e) => e.locationType === 'wish');
     const cardList = await db.cardCache.bulkGet(ids);
     const cards = new Map<string, CachedCard>();
     const missing: string[] = [];
     cardList.forEach((c, i) => (c ? cards.set(c.id, c) : missing.push(ids[i])));
-    return { entries, bags, boxes, pullLists, settings, cards, missing };
+    return { entries, wishes, bags, boxes, pullLists, settings, cards, missing };
   });
 
   const value = useMemo<CollectionState>(() => {
     const settings = raw?.settings ?? defaultSettings();
     const entries = raw?.entries ?? [];
+    const wishes = raw?.wishes ?? [];
     const bags = raw?.bags ?? [];
     const boxes = raw?.boxes ?? [];
     const pullLists = raw?.pullLists ?? [];
@@ -57,6 +63,7 @@ export function CollectionProvider({ children }: { children: ReactNode }) {
     return {
       loaded: Boolean(raw),
       entries,
+      wishes,
       bags,
       boxes,
       pullLists,

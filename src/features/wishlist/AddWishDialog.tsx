@@ -1,0 +1,116 @@
+import { useState } from 'react';
+import { Dialog } from '../../components/Dialog';
+import { CardImage } from '../../components/CardImage';
+import { Icon } from '../../components/Icon';
+import { useToast } from '../../components/Toast';
+import { LanguageSelect } from '../../components/LanguagePicker';
+import { addWish } from '../../db/repo';
+import { undoLast } from '../../db/write';
+import type { CachedCard, Finish } from '../../db/types';
+import { FINISH_LABEL } from '../../lib/format';
+import { NameAutocomplete, PrintingPicker } from '../import/CardSearch';
+
+/**
+ * Pick a card you want (any card, owned or not) and put it on the wishlist, or plan it in a binder
+ * pocket. `start` skips straight to choosing the printing of a known card.
+ */
+export function AddWishDialog({ onClose, binderId, slot, where, start }: { onClose: () => void; binderId?: string; slot?: number; where?: string; start?: CachedCard }) {
+  const toast = useToast();
+  const [name, setName] = useState<string | null>(start?.name ?? null);
+  const [card, setCard] = useState<CachedCard | null>(start ?? null);
+  const [finish, setFinish] = useState<Finish>('nonfoil');
+  const [language, setLanguage] = useState('en');
+  const [quantity, setQuantity] = useState(1);
+  const [notes, setNotes] = useState('');
+  const [busy, setBusy] = useState(false);
+  const planning = binderId !== undefined && slot !== undefined;
+
+  const save = async () => {
+    if (!card) return;
+    setBusy(true);
+    try {
+      await addWish({ scryfallId: card.id, quantity: planning ? 1 : quantity, finish, language, binderId, slot, notes: notes.trim() || undefined });
+      toast.show({
+        message: planning ? `Planned ${card.name} here (wanted)` : `Added ${card.name} to your wishlist`,
+        tone: 'success',
+        action: { label: 'Undo', onClick: async () => void (await undoLast()) },
+      });
+      onClose();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      wide
+      title={planning ? `Plan a card${where ? ` in ${where}` : ''}` : 'Add to wishlist'}
+      footer={
+        <>
+          <button className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn btn-primary flex-1" disabled={!card || busy} onClick={save}>
+            <Icon name="plus" size={18} /> {planning ? 'Put it here (wanted)' : 'Add to wishlist'}
+          </button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3 text-sm">
+        {planning && <p className="text-muted">It shows faded with a “Wanted” tag, so you can see how the page will look. It isn't counted as yours; when you get the card, tap it and choose “Got it”.</p>}
+        <NameAutocomplete key={name ?? 'empty'} initial={name ?? ''} onPick={(n) => (setName(n), setCard(null))} autoFocus={!name} />
+        {name &&
+          (card ? (
+            <div className="card flex items-center gap-3 p-2">
+              <div className="w-16">
+                <CardImage card={card} lang={language} />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="font-semibold">{card.name}</div>
+                <div className="text-muted">
+                  {card.set_name} · <span className="uppercase">{card.set}</span> #{card.collector_number}
+                </div>
+              </div>
+              <button className="btn btn-sm" onClick={() => setCard(null)}>
+                Change
+              </button>
+            </div>
+          ) : (
+            <>
+              <p className="text-muted">Pick the printing you want:</p>
+              <PrintingPicker name={name} onPick={setCard} />
+            </>
+          ))}
+        {card && (
+          <>
+            <div className="flex gap-2" role="radiogroup" aria-label="Finish">
+              {(['nonfoil', 'foil', 'etched'] as Finish[]).map((f) => (
+                <button key={f} role="radio" aria-checked={finish === f} className={`btn btn-sm flex-1 ${finish === f ? 'btn-primary' : ''}`} onClick={() => setFinish(f)}>
+                  {FINISH_LABEL[f]}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <label className="flex flex-1 flex-col gap-1">
+                <span className="font-medium">Language</span>
+                <LanguageSelect value={language} onChange={setLanguage} />
+              </label>
+              {!planning && (
+                <label className="flex w-28 flex-col gap-1">
+                  <span className="font-medium">How many</span>
+                  <input className="input" type="number" min={1} inputMode="numeric" value={quantity} onChange={(e) => setQuantity(Math.max(1, Number(e.target.value) || 1))} />
+                </label>
+              )}
+            </div>
+            <label className="flex flex-col gap-1">
+              <span className="font-medium">Note (optional)</span>
+              <input className="input" placeholder="e.g. for the dragons page, up to $10" value={notes} onChange={(e) => setNotes(e.target.value)} />
+            </label>
+          </>
+        )}
+      </div>
+    </Dialog>
+  );
+}

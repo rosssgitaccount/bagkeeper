@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useCollection, useSessionState } from '../../db/hooks';
 import type { BinderDef, BinderPlan, Settings } from '../../db/types';
-import { fillBinderPockets, moveBinderPocket, rearrangeBinder, rearrangeBinderPart } from '../../db/repo';
+import { fillBinderPockets, fulfillWish, moveBinderPocket, rearrangeBinder, rearrangeBinderPart, removeWish } from '../../db/repo';
+import { AddWishDialog } from '../wishlist/AddWishDialog';
 import { undoLast } from '../../db/write';
 import { CardImage } from '../../components/CardImage';
 import { FoilMark } from '../../components/FoilMark';
@@ -15,7 +16,7 @@ import { formatMoney, unitPrice, usdPrice } from '../../lib/format';
 import { normalizeName } from '../../lib/text';
 import type { SearchItem } from '../../search/matcher';
 import { BINDER_SORTS, planBinder, planMatches, withSectionPages, type Pocket } from '../../storage/binderPages';
-import { arrangePart, capacityOf, fillPockets, pagesFromSlots, perPage, type ArrangeScope } from '../../storage/binderSlots';
+import { arrangePart, capacityOf, describeSlot, fillPockets, pagesFromSlots, perPage, type ArrangeScope } from '../../storage/binderSlots';
 import { saveBinder } from '../../storage/binders';
 
 function useWide(): boolean {
@@ -40,6 +41,8 @@ interface PocketDrag {
   target: boolean;
   onPointerDown: (e: React.PointerEvent<HTMLElement>, slot: number, filled: boolean) => void;
   onTap: (slot: number, filled: boolean) => boolean;
+  /** Outside "Move cards": tap an empty pocket to plan a (wanted) card there. */
+  onPlan: (slot: number) => void;
 }
 
 function PocketView({ pocket, cols, matched, dim, flagged, onOpen, drag }: { pocket?: Pocket; cols: number; matched: boolean; dim: boolean; flagged: boolean; onOpen: () => void; drag: PocketDrag }) {
@@ -49,11 +52,14 @@ function PocketView({ pocket, cols, matched, dim, flagged, onOpen, drag }: { poc
     return drag.moveMode ? (
       <button type="button" data-slot={drag.slot} className={cls} aria-label="Empty pocket: move the picked card here" onClick={() => drag.onTap(drag.slot, false)} style={{ touchAction: 'none' }} />
     ) : (
-      <div data-slot={drag.slot} className={cls} aria-label="Empty pocket" />
+      <button type="button" data-slot={drag.slot} className={`${cls} group flex items-center justify-center text-muted/0 hover:text-muted focus-visible:text-muted`} aria-label="Empty pocket: plan a card here" title="Plan a card here (wanted)" onClick={() => drag.onPlan(drag.slot)}>
+        <Icon name="plus" size={20} />
+      </button>
     );
   }
   const i = pocket.item;
-  const ring = drag.target ? targetRing : drag.lifted ? 'ring-4 ring-accent' : matched ? 'ring-4 ring-accent' : flagged ? 'ring-2 ring-warn' : '';
+  const wanted = i.entry.locationType === 'wish';
+  const ring = drag.target ? targetRing : drag.lifted ? 'ring-4 ring-accent' : matched ? 'ring-4 ring-accent' : flagged ? 'ring-2 ring-warn' : wanted ? 'ring-2 ring-dashed ring-muted/60' : '';
   return (
     <button
       type="button"
@@ -63,12 +69,13 @@ function PocketView({ pocket, cols, matched, dim, flagged, onOpen, drag }: { poc
         if (!drag.onTap(drag.slot, true)) onOpen();
       }}
       onDragStart={(e) => e.preventDefault()}
-      aria-label={drag.moveMode ? `Pick up ${i.name}` : `Show ${i.name}`}
+      aria-label={drag.moveMode ? `Pick up ${i.name}${wanted ? ' (wanted)' : ''}` : wanted ? `${i.name}, wanted (you don't have it yet)` : `Show ${i.name}`}
       style={drag.moveMode ? { touchAction: 'none' } : undefined}
       className={`relative block w-full select-none rounded-[4.75%] text-left transition-opacity ${ring} ${dim || drag.lifted ? 'opacity-40' : ''} ${drag.moveMode ? 'cursor-grab' : ''}`}
       title={`${i.name}${pocket.quantity > 1 ? ` ×${pocket.quantity}` : ''} · ${i.card?.set.toUpperCase()} #${i.card?.collector_number}${flagged ? ' · could leave the binder' : ''}`}
     >
-      <CardImage card={i.card} name={i.name} size={cols <= 3 ? 'normal' : 'small'} lang={i.entry.language} />
+      <CardImage card={i.card} name={i.name} size={cols <= 3 ? 'normal' : 'small'} lang={i.entry.language} className={wanted && !dim && !drag.lifted ? 'opacity-45 grayscale-[60%]' : ''} />
+      {wanted && <span className="absolute inset-x-1 bottom-1 rounded bg-black/80 px-1 py-0.5 text-center text-[10px] font-bold uppercase tracking-wide text-white">Wanted</span>}
       <span className="absolute left-1 top-1 flex gap-0.5">
         <FoilMark finish={i.entry.finish} />
       </span>
@@ -129,7 +136,7 @@ function ViewerSlide({ v, binder, settings, onEdit }: { v: Viewed; binder: Binde
 }
 
 function Page({ number, pockets, sections, binder, settings, query, flaggedIds, onOpen, dragFor }: { number: number; pockets: (Pocket | undefined)[]; sections: string[]; binder: BinderDef; settings: Settings; query: string; flaggedIds: Set<string>; onOpen: (page: number, index: number) => void; dragFor: (slot: number) => PocketDrag }) {
-  const value = pockets.reduce((s, p) => s + (p ? (unitPrice(p.item.card, p.item.entry.finish, settings) ?? 0) * p.quantity : 0), 0);
+  const value = pockets.reduce((s, p) => s + (p && p.item.entry.locationType !== 'wish' ? (unitPrice(p.item.card, p.item.entry.finish, settings) ?? 0) * p.quantity : 0), 0);
   return (
     <div className="min-w-0 flex-1">
       <div className="mb-1.5 flex items-baseline justify-between gap-2 text-xs text-muted">
@@ -253,8 +260,82 @@ function PlanEditor({ binder, items, onDone }: { binder: BinderDef; items: Searc
   );
 }
 
-export function BinderPages({ binder, items, onEdit }: { binder: BinderDef; items: SearchItem[]; onEdit: () => void }) {
+/** A wanted card in a pocket: got it (it becomes yours, right there), remove it, or look at it. */
+function WantedDialog({ item, binder, onClose }: { item: SearchItem; binder: BinderDef; onClose: () => void }) {
   const { settings } = useCollection();
+  const toast = useToast();
+  const slot = item.entry.binderSlots?.[0];
+  const price = unitPrice(item.card, item.entry.finish, settings);
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={`Wanted: ${item.name}`}
+      footer={
+        <>
+          <button
+            className="btn btn-danger"
+            onClick={async () => {
+              await removeWish(item.entry.id);
+              onClose();
+              toast.show({ message: `Removed ${item.name} from this pocket`, action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+            }}
+          >
+            <Icon name="trash" size={16} /> Remove
+          </button>
+          <button
+            className="btn btn-primary flex-1"
+            onClick={async () => {
+              await fulfillWish(item.entry.id);
+              onClose();
+              toast.show({ message: `✓ ${item.name} is yours now, in this pocket`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+            }}
+          >
+            <Icon name="check" size={18} /> Got it
+          </button>
+        </>
+      }
+    >
+      <div className="flex gap-3 text-sm">
+        <div className="w-28 shrink-0">
+          <CardImage card={item.card} name={item.name} size="normal" lang={item.entry.language} />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="font-semibold">{item.name}</div>
+          <div className="text-muted">
+            {item.card?.set_name} · <span className="uppercase">{item.card?.set}</span> #{item.card?.collector_number}
+          </div>
+          <div className="mt-1">{formatMoney(price, settings.currency)} at today's prices</div>
+          {slot !== undefined && <div className="mt-1 text-muted">Planned for {describeSlot(slot, binder)}</div>}
+          {item.entry.notes && <div className="mt-1 italic text-muted">{item.entry.notes}</div>}
+          <p className="mt-2 text-xs text-muted">You don't have this card yet; it's on your wishlist. “Got it” adds it to your collection in this pocket. Adding the same card to this binder any other way also puts it here.</p>
+          {item.card && (
+            <Link className="btn btn-sm mt-2" to={`/card/${item.card.id}`}>
+              Card details
+            </Link>
+          )}
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+export function BinderPages({ binder, items: owned, onEdit }: { binder: BinderDef; items: SearchItem[]; onEdit: () => void }) {
+  const { settings, wishes, cards } = useCollection();
+  // Wanted cards planned in this binder sit in pockets like the rest (shown faded), but don't count as yours.
+  const wanted = useMemo<SearchItem[]>(
+    () =>
+      wishes
+        .filter((e) => e.locationId === binder.id)
+        .map((entry) => {
+          const card = cards.get(entry.scryfallId);
+          return { entry, card, name: card?.name ?? '', nameNorm: (card?.name ?? '').toLowerCase(), groupKey: card?.oracle_id ?? entry.scryfallId, locationLabel: 'Wanted', locSort: 0 };
+        }),
+    [wishes, cards, binder.id],
+  );
+  const items = useMemo(() => [...owned, ...wanted], [owned, wanted]);
+  const [planAt, setPlanAt] = useState<number | null>(null);
+  const [wishAt, setWishAt] = useState<SearchItem | null>(null);
   const toast = useToast();
   const wide = useWide();
   const [page, setPage] = useSessionState(`binder.page.${binder.id}`, 1);
@@ -286,13 +367,16 @@ export function BinderPages({ binder, items, onEdit }: { binder: BinderDef; item
   // While moving cards in a ring binder, one more empty page at the end to move cards onto.
   const extraPage = moveMode && binder.type !== 'fixed' && (!cap || (pages.length + 1) * per <= cap) ? 1 : 0;
   const pageCount = Math.max(1, pages.length + extraPage);
-  const filled = pages.reduce((s, p) => s + p.pockets.filter(Boolean).length, 0);
+  const filled = pages.reduce((s, p) => s + p.pockets.filter((k) => k && k.item.entry.locationType !== 'wish').length, 0);
+  const wantedCount = wanted.length;
   // Every filled pocket in binder order, for the card viewer's Previous / Next.
-  const viewList = useMemo<Viewed[]>(() => pages.flatMap((p, pi) => p.pockets.map((pocket, index) => (pocket ? { pocket, page: pi + 1, index } : null)).filter((x): x is Viewed => x !== null)), [pages]);
+  const viewList = useMemo<Viewed[]>(() => pages.flatMap((p, pi) => p.pockets.map((pocket, index) => (pocket && pocket.item.entry.locationType !== 'wish' ? { pocket, page: pi + 1, index } : null)).filter((x): x is Viewed => x !== null)), [pages]);
   const [viewAt, setViewAt] = useState<number | null>(null);
   // Editing a card from the viewer: the viewer closes for the dialog and opens again on the same pocket.
   const [editing, setEditing] = useState<Viewed | null>(null);
   const openPocket = (page: number, index: number) => {
+    const pocket = pages[page - 1]?.pockets[index];
+    if (pocket?.item.entry.locationType === 'wish') return setWishAt(pocket.item);
     const at = viewList.findIndex((v) => v.page === page && v.index === index);
     if (at >= 0) setViewAt(at);
   };
@@ -444,6 +528,7 @@ export function BinderPages({ binder, items, onEdit }: { binder: BinderDef; item
     target: Boolean(drag && drag.over === slot && drag.from !== slot),
     onPointerDown: onPocketPointerDown,
     onTap: onPocketTap,
+    onPlan: (slot) => setPlanAt(slot),
   });
   const dragged = drag ? cardAt(drag.from) : undefined;
 
@@ -498,9 +583,10 @@ export function BinderPages({ binder, items, onEdit }: { binder: BinderDef; item
     <div className="pb-8">
       <div className="card mb-3 flex flex-wrap items-center gap-2 p-3 text-sm">
         <span className="min-w-0 flex-1">
-          <b>{filled + layout.overflow.length}</b> card{filled + layout.overflow.length === 1 ? '' : 's'} · {binder.cols} × {binder.rows} pages · {binder.type === 'fixed' ? 'fixed pages' : 'ring binder'}
+          <b>{filled + layout.overflow.length}</b> card{filled + layout.overflow.length === 1 ? '' : 's'}
+          {wantedCount > 0 && <span className="text-muted"> + {wantedCount} wanted</span>} · {binder.cols} × {binder.rows} pages · {binder.type === 'fixed' ? 'fixed pages' : 'ring binder'}
           {cap > 0 && <span className="text-muted"> · {Math.max(0, cap - filled)} of {cap} pockets free</span>}
-          <span className="block text-xs text-muted">Cards keep their pockets; new cards fill empty ones. Layout: {sortInfo.label.replace(' (recommended)', '')}.</span>
+          <span className="block text-xs text-muted">Cards keep their pockets; new cards fill empty ones. Layout: {sortInfo.label.replace(' (recommended)', '')}. Tap an empty pocket to plan a card you want there.</span>
         </span>
         {binder.type === 'fixed' && binder.sheets > 0 && planned && (
           <button className="btn btn-sm" onClick={() => setEditingPlan(true)}>
@@ -655,6 +741,8 @@ export function BinderPages({ binder, items, onEdit }: { binder: BinderDef; item
           )}
         />
       )}
+      {planAt !== null && <AddWishDialog binderId={binder.id} slot={planAt} where={`${binder.name}, ${describeSlot(planAt, binder)}`} onClose={() => setPlanAt(null)} />}
+      {wishAt && <WantedDialog item={wishAt} binder={binder} onClose={() => setWishAt(null)} />}
       {editing && (
         <EntryEditDialog
           item={editing.pocket.item}
