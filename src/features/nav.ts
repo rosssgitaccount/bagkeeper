@@ -10,7 +10,7 @@ export interface NavItem {
   /** Paths that belong to this page (prefixes; '=' at the start means exactly). */
   match: string[];
   /** Small count shown next to it (see useNavCounts). */
-  count?: 'bags' | 'binder' | 'decks' | 'tasks' | 'wishes';
+  count?: 'bags' | 'inbox' | 'binder' | 'decks' | 'tasks' | 'wishes';
 }
 
 export interface NavSection {
@@ -47,6 +47,7 @@ export const NAV: NavSection[] = [
     icon: 'box',
     items: [
       { to: '/storage', label: 'Bags', icon: 'box', hint: 'Boxes, rows and bags', match: ['/storage', '/bag/'], count: 'bags' },
+      { to: '/bag/inbox', label: 'Inbox', icon: 'inbox', hint: 'New cards waiting to be bagged', match: ['/bag/inbox'], count: 'inbox' },
       { to: '/binder', label: 'Binders', icon: 'layers', hint: 'Valuable cards, page by page', match: ['/binder'], count: 'binder' },
       { to: '/tasks', label: 'Tasks', icon: 'check', hint: 'Moves still to do by hand', match: ['/tasks'], count: 'tasks' },
       { to: '/consolidate', label: 'Consolidate', icon: 'merge', hint: 'Merge low bags to free space', match: ['/consolidate'] },
@@ -107,11 +108,15 @@ export function itemMatches(item: NavItem, pathname: string): boolean {
   });
 }
 
-/** The page (and its section) the path belongs to. */
+/** The page (and its section) the path belongs to: the most specific match wins (/bag/inbox is the Inbox, not Bags). */
 export function locate(pathname: string): { section?: NavSection; item?: NavItem } {
-  for (const section of NAV) {
-    const item = section.items.find((i) => itemMatches(i, pathname));
-    if (item) return { section, item };
-  }
-  return {};
+  let best: { section: NavSection; item: NavItem; len: number } | undefined;
+  for (const section of NAV)
+    for (const item of section.items)
+      for (const m of item.match) {
+        if (!itemMatches({ ...item, match: [m] }, pathname)) continue;
+        const len = m.replace(/^=/, '').length;
+        if (!best || len > best.len) best = { section, item, len };
+      }
+  return best ? { section: best.section, item: best.item } : {};
 }

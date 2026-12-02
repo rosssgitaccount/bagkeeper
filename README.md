@@ -29,7 +29,7 @@ Everything is in a few sections:
 | --- | --- |
 | **Collection** | Search · Browse · Wishlist |
 | **Add cards** | Import · Quick add · Import history |
-| **Storage** | Bags · Binders · Tasks · Consolidate · Labels |
+| **Storage** | Bags · Inbox · Binders · Tasks · Consolidate · Labels |
 | **Decks** | My decks · Pull lists · Deck ideas · Precons & sets |
 | **Insights** | Overview (collection value, totals, colors, top cards) · Price changes |
 | **Social** | Share links (friends will go here) |
