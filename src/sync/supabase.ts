@@ -1,6 +1,6 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import type { SyncedTable } from '../db/types';
-import { SYNCED_TABLES } from '../db/types';
+import { SETTINGS_ID, SYNCED_TABLES } from '../db/types';
 import type { RemoteAdapter } from './engine';
 import { REMOTE_TABLE, type RemoteRow } from './merge';
 
@@ -32,10 +32,27 @@ export function getSupabase(): Promise<SupabaseClient> {
   return clientPromise;
 }
 
+/**
+ * Row ids are the cloud tables' primary key, shared by every account. Ids are random UUIDs except the
+ * one settings row, which has the same fixed id on every device; in the cloud it's stored under the
+ * account's own id instead, so each account gets its own settings row (with the fixed id, a second
+ * account could never save its settings). On this device it keeps the fixed id.
+ */
+export function remoteRowId(table: SyncedTable, id: string, userId: string): string {
+  return table === 'settings' && id === SETTINGS_ID ? userId : id;
+}
+
+export function localRows(table: SyncedTable, rows: RemoteRow[], userId: string): RemoteRow[] {
+  if (table !== 'settings') return rows;
+  return rows
+    .filter((r) => r.id === userId || (r.id === SETTINGS_ID && !r.deleted))
+    .map((r) => ({ ...r, id: SETTINGS_ID, data: r.data ? { ...r.data, id: SETTINGS_ID } : r.data }));
+}
+
 export function supabaseAdapter(client: SupabaseClient, userId: string): RemoteAdapter {
   return {
     async upsert(table: SyncedTable, rows: RemoteRow[]) {
-      const payload = rows.map((r) => ({ id: r.id, user_id: userId, data: r.data, updated_at: r.updated_at, deleted: r.deleted }));
+      const payload = rows.map((r) => ({ id: remoteRowId(table, r.id, userId), user_id: userId, data: r.data, updated_at: r.updated_at, deleted: r.deleted }));
       const { error } = await client.from(REMOTE_TABLE[table]).upsert(payload, { onConflict: 'id' });
       if (error) throw new Error(`Push ${table} failed: ${error.message}`);
     },
@@ -44,7 +61,7 @@ export function supabaseAdapter(client: SupabaseClient, userId: string): RemoteA
       if (since) q = q.gt('updated_at', since);
       const { data, error } = await q;
       if (error) throw new Error(`Pull ${table} failed: ${error.message}`);
-      return (data ?? []) as RemoteRow[];
+      return localRows(table, (data ?? []) as RemoteRow[], userId);
     },
     async purgeTombstones(table: SyncedTable, beforeIso: string) {
       const { error } = await client.from(REMOTE_TABLE[table]).delete().eq('user_id', userId).eq('deleted', true).lt('updated_at', beforeIso);

@@ -259,3 +259,47 @@ describe('first sign-in choices', () => {
     engine.stop();
   });
 });
+
+describe('several accounts', () => {
+  it('stores each account\'s settings under its own id in the cloud (the local id is the same everywhere)', async () => {
+    const { remoteRowId, localRows } = await import('./supabase');
+    const { SETTINGS_ID } = await import('../db/types');
+    expect(remoteRowId('settings', SETTINGS_ID, 'user-a')).toBe('user-a');
+    expect(remoteRowId('settings', SETTINGS_ID, 'user-b')).toBe('user-b');
+    expect(remoteRowId('entries', 'e1', 'user-a')).toBe('e1');
+    const pulled = localRows('settings', [{ id: 'user-a', data: { id: SETTINGS_ID, updatedAt: 5 }, updated_at: '', deleted: false }], 'user-a');
+    expect(pulled[0].id).toBe(SETTINGS_ID);
+    // The old shared row still counts for the account that owns it, as long as it isn't deleted.
+    expect(localRows('settings', [{ id: SETTINGS_ID, data: { id: SETTINGS_ID, updatedAt: 1 }, updated_at: '', deleted: true }], 'user-a')).toHaveLength(0);
+  });
+
+  it('never merges one account\'s collection into another account that signs in on the same device', async () => {
+    const box = await createBox({ type: 'monster3200' });
+    const bag = await createBag({ boxId: box.id, row: 1 });
+    await write((w) => addToLocation(w, { scryfallId: 'mine', finish: 'nonfoil', condition: 'NM', language: 'en' }, 1, 'bag', bag.id));
+    const serverA = new FakeServer();
+    const a = new SyncEngine(true, () => true);
+    await a.start(serverA, 'user-a');
+    await a.resolveFirstSync('upload');
+    a.signOut();
+
+    // Someone else signs in here.
+    const serverB = new FakeServer();
+    const b = new SyncEngine(true, () => true);
+    expect(await b.start(serverB, 'user-b')).toBe(true);
+    expect(b.getState()).toMatchObject({ phase: 'needsChoice', otherAccount: true });
+    await expect(b.resolveFirstSync('merge')).rejects.toThrow(/another account/);
+    expect([...serverB.tables.get('entries')!.values()]).toHaveLength(0);
+    // Switching gives them their own (empty) collection; A's cards are still in A's cloud.
+    await b.resolveFirstSync('replace');
+    expect(await db.entries.count()).toBe(0);
+    expect([...serverA.tables.get('entries')!.values()]).toHaveLength(1);
+    expect(b.getState().otherAccount).toBeUndefined();
+    b.stop();
+
+    // The device is now B's: B signing in again goes straight to syncing.
+    const again = new SyncEngine(true, () => true);
+    expect(await again.start(serverB, 'user-b')).toBe(false);
+    again.stop();
+  });
+});

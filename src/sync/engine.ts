@@ -21,6 +21,8 @@ export interface SyncState {
   error?: string;
   userId?: string;
   email?: string;
+  /** needsChoice because this device holds a different account's collection (not just local data). */
+  otherAccount?: boolean;
 }
 
 export const PUSH_BATCH = 200;
@@ -30,6 +32,17 @@ const PUSH_DEBOUNCE_MS = 2000;
 
 const cursorKey = (userId: string, table: SyncedTable) => `syncCursor:${userId}:${table}`;
 const firstSyncKey = (userId: string) => `firstSyncDone:${userId}`;
+/** Which account the collection on this device belongs to (so another account never merges it). */
+export const DEVICE_OWNER_KEY = 'deviceOwner';
+
+/** The account this device's collection belongs to: the one recorded, else the one that synced here. */
+async function deviceOwner(): Promise<string | null> {
+  const owner = await getMeta<string | null>(DEVICE_OWNER_KEY, null);
+  if (owner) return owner;
+  const synced = await db.meta.where('key').startsWith('firstSyncDone:').toArray();
+  const ids = synced.filter((m) => m.value).map((m) => m.key.slice('firstSyncDone:'.length));
+  return ids.length === 1 ? ids[0] : ids.length > 1 ? '(several)' : null;
+}
 
 export class SyncEngine {
   private state: SyncState;
@@ -75,6 +88,13 @@ export class SyncEngine {
     this.userId = userId;
     this.set({ userId, email, error: undefined, lastSyncedAt: await getMeta<number | undefined>(`lastSyncedAt:${userId}`, undefined) });
     await this.refreshPending();
+    // Another person signs in on a device that holds someone else's collection: never merge or upload
+    // it into this account; offer to switch the device to this account's collection instead.
+    const owner = await deviceOwner();
+    if (owner && owner !== userId && (await hasMeaningfulLocalData())) {
+      this.set({ phase: 'needsChoice', otherAccount: true });
+      return true;
+    }
     const done = await getMeta<boolean>(firstSyncKey(userId), false);
     if (!done) {
       if (await hasMeaningfulLocalData()) {
@@ -84,6 +104,7 @@ export class SyncEngine {
       await this.resolveFirstSync('auto');
       return false;
     }
+    await setMeta(DEVICE_OWNER_KEY, userId);
     this.attach();
     this.schedule(0);
     return false;
@@ -112,7 +133,7 @@ export class SyncEngine {
     this.stop();
     this.remote = null;
     this.userId = null;
-    this.set({ phase: this.state.phase === 'disabled' ? 'disabled' : 'signedOut', userId: undefined, email: undefined, error: undefined });
+    this.set({ phase: this.state.phase === 'disabled' ? 'disabled' : 'signedOut', userId: undefined, email: undefined, error: undefined, otherAccount: undefined });
   }
 
   /** Debounced sync. */
@@ -256,6 +277,8 @@ export class SyncEngine {
       for (const table of SYNCED_TABLES) localRows[table] = (await db.syncedTable(table).toArray()) as LocalRow[];
       // Untouched device: take the cloud if it has boxes, otherwise upload the starter box.
       const choice: FirstSyncChoice = requested === 'auto' ? ((remoteRows.boxes ?? []).some((r) => !r.deleted) ? 'replace' : 'merge') : requested;
+      // Someone else's collection is on this device: only "switch to mine" (replace) is allowed.
+      if (this.state.otherAccount && choice !== 'replace') throw new Error("This device has another account's collection; it can only be switched to yours.");
       const plan = planFirstSync(choice, localRows, remoteRows, Date.now());
       await executeFirstSyncPlan(plan, remoteRows, choice);
       if (choice === 'merge') await fixBoxNumberClashes();
@@ -265,7 +288,8 @@ export class SyncEngine {
         if (max) await setMeta(cursorKey(userId, table), max);
       }
       await setMeta(firstSyncKey(userId), true);
-      this.set({ phase: 'idle' });
+      await setMeta(DEVICE_OWNER_KEY, userId);
+      this.set({ phase: 'idle', otherAccount: undefined });
       this.attach();
       await this.syncNow();
     } catch (err) {

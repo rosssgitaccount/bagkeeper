@@ -69,6 +69,7 @@ function SyncSection() {
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
   const toast = useToast();
   if (!syncConfigured) {
     return (
@@ -95,17 +96,52 @@ function SyncSection() {
           <button className="btn btn-primary" onClick={() => void syncEngine.syncNow()} disabled={s.phase === 'syncing'}>
             {s.phase === 'syncing' ? <Spinner /> : null} Sync now
           </button>
-          <button
-            className="btn"
-            onClick={async () => {
-              await signOut();
-              toast.show({ message: 'Signed out. Your data stays on this device.' });
-            }}
-          >
+          <button className="btn" onClick={() => setSigningOut(true)}>
             Sign out
           </button>
         </div>
         {s.email && <PasswordSettings email={s.email} />}
+        <Dialog
+          open={signingOut}
+          onClose={() => setSigningOut(false)}
+          title="Sign out"
+          footer={
+            <button className="btn" onClick={() => setSigningOut(false)}>
+              Cancel
+            </button>
+          }
+        >
+          <div className="flex flex-col gap-2 text-sm">
+            <button
+              className="btn justify-start text-left"
+              onClick={async () => {
+                setSigningOut(false);
+                await signOut();
+                toast.show({ message: 'Signed out. Your collection stays on this device.' });
+              }}
+            >
+              <span>
+                <strong>Sign out, keep my collection on this device</strong>
+                <span className="block text-xs text-muted">For your own phone or computer: sign in again later and carry on.</span>
+              </span>
+            </button>
+            <button
+              className="btn justify-start text-left"
+              onClick={async () => {
+                if (s.pending && !window.confirm(`${s.pending} changes on this device haven't been uploaded yet and will be lost. Sign out and remove anyway?`)) return;
+                setSigningOut(false);
+                await signOut();
+                await clearLocalDatabase();
+                toast.show({ message: 'Signed out and removed your collection from this device. It is safe in your cloud account.' });
+              }}
+            >
+              <span>
+                <strong>Sign out and remove my collection from this device</strong>
+                <span className="block text-xs text-muted">For a shared or borrowed device, before someone else signs in. Everything stays in your cloud account.</span>
+              </span>
+            </button>
+          </div>
+        </Dialog>
       </Section>
     );
   }
