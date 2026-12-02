@@ -4,7 +4,7 @@ A local-first, phone-friendly organizer for Magic: The Gathering collections sto
 
 - **Import fast** from ManaBox (primary), Delver Lens or Moxfield CSVs, pasted text lists, or any CSV (column mapper).
 - **Find any card instantly**: `Lightning Bolt → B1-R2-07 ×3 · B2-R1-03 ×1 (foil)`, with Scryfall-style query syntax.
-- **Browse** by color, type, rarity, set, finish, tags and price, in a grid or a full-screen **flip-through**.
+- **Browse** with a full filter form (name, rules text, type line, color and commander identity, rarity, **Scryfall tags** with a searchable list of every tag, mana value, power/toughness, keywords, formats, printing, artist, finish, where, language, condition, price, your tags, set), in a grid or a full-screen **flip-through**.
 - **Pull decks**: paste a decklist, get a pick list grouped by bag in walking order, a missing list, and a one-tap **Return deck**.
 - **Storage switch**: the Storage tab has **Bags · Binder · Decks · Tasks** at the top.
 - **Move now or later**: every move asks whether you already moved the card (it changes place straight away, with a ✓ Moved confirmation) or want it as a **task** that only applies when you tap **Card has been moved**.
@@ -173,7 +173,9 @@ Bare words match card names (case-, accent- and typo-tolerant: `lightnig bolt` f
 
 **Full Scryfall syntax**: any filter Bagkeeper doesn't know itself (Scryfall tags like `otag:`, art tags, `artist:`, `pow`/`tou`, `kw:`, `frame:`, `is:reprint`, …) is looked up on Scryfall, and the cards it finds are matched against yours, so it mixes freely with your own filters (`otag:ramp bag:B1*`, `t:creature -otag:mana-dork tag:trade`). Card-level filters match any printing you own; printing-level ones (artist, art, frame, border, full-art, …) the exact printing. Filters Scryfall also understands that sit next to it (color, type, text, mana value, rarity, set, format, price) go along with the lookup to keep it small and fast. A line under the search box shows each lookup (how many cards Scryfall found, or Scryfall's error), with **Open this search on Scryfall**. Lookups are remembered for half an hour and need a connection.
 
-Sort by relevance, name, price, mana value, color, set, date added or location (walking order). Browse adds filter chips and **saved views** ("Red instants", "Trade binder candidates").
+Sort by relevance, name, price, mana value, color, set, date added or location (walking order).
+
+**Browse filters (no typing needed)**: Browse has the same search box, and **Filters** (also on the Search page, which opens Browse with your search) opens a form in sections: name, rules text and type line; color (match any, all, exactly or at most), commander color identity, type and rarity; **Scryfall tags** (popular ones as one-tap chips, plus a search over all ~5,500 function tags and ~13,000 art tags that you tick, matching all or any of them); mana value, power and toughness; keywords (Scryfall's full list); formats; printing (first printing, reprint, full art, borderless, showcase, extended art, retro frame, promo, Reserved List, Game Changer, …), artist, flavor text and finish; and your copies (where they are, language, minimum condition, price range or band, your tags) and set. The form is turned into search syntax (shown under it), combined with what you type, and Scryfall-only fields go to Scryfall as one lookup. **Saved views** ("Red instants", "Trade binder candidates") keep the whole form. The tag list is published with the app each week (`scripts/fetch-scryfall-tags.mjs`) and kept on the device.
 
 ---
 

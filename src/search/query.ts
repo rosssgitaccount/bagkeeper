@@ -271,14 +271,20 @@ export function scryTerms(node: QueryNode, out: string[] = []): string[] {
 const SCRYFALL_SAME: Record<string, string> = { c: 'c', id: 'id', t: 't', o: 'o', cmc: 'mv', r: 'r', s: 's', f: 'f', usd: 'usd' };
 
 /**
- * A Scryfall term next to filters Scryfall also understands (otag:removal c:b) is looked up together
- * with them: the answer is the same for your cards, and Scryfall returns far fewer cards.
+ * Scryfall terms side by side (otag:ramp pow>=4) are one lookup, and a Scryfall term next to filters
+ * Scryfall also understands (otag:removal c:b) is looked up together with them: the answer is the same
+ * for your cards, and Scryfall returns far fewer cards.
  */
 function narrowScry(node: QueryNode) {
   if (node.kind === 'or') return node.items.forEach(narrowScry);
   if (node.kind === 'not') return narrowScry(node.item);
   if (node.kind !== 'and') return;
   node.items.forEach(narrowScry);
+  const scry = node.items.filter((n): n is { kind: 'scry'; query: string } => n.kind === 'scry');
+  if (scry.length > 1) {
+    scry[0].query = scry.map((n) => n.query).join(' ');
+    node.items = node.items.filter((n) => n.kind !== 'scry' || n === scry[0]);
+  }
   const extra = node.items
     .map((n) => {
       const t = n.kind === 'not' ? n.item : n;

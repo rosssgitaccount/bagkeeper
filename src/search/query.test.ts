@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { astToString, parseQuery, scryTerms } from './query';
-import type { ScryTermResult } from './scryfallTerms';
+import { termLevel, type ScryTermResult } from './scryfallTerms';
 import { buildIndex, search, type CollectionData } from './engine';
 import type { Bag, Box, CachedCard, Entry } from '../db/types';
 import { EMPTY_FILTERS } from '../db/types';
+import { advancedQuery, combineQuery, EMPTY_ADVANCED, type AdvancedFilters } from './advanced';
 
 function card(id: string, name: string, extra: Partial<CachedCard>): CachedCard {
   return {
@@ -87,7 +88,7 @@ describe('query parser', () => {
   it('hands filters it doesn\'t know to Scryfall (tags, art, power, unknown is: values, …)', () => {
     expect(parseQuery('foo:bar').errors).toEqual([]);
     // Filters Scryfall also understands (t:creature) go along with each lookup to narrow it.
-    expect(scryTerms(parseQuery('otag:ramp t:creature -is:fullart artist:"rebecca guay" pow>=4 is:foil').ast)).toEqual(['otag:ramp t:creature', 'is:fullart', 'artist:"rebecca guay" t:creature', 'pow>=4 t:creature']);
+    expect(scryTerms(parseQuery('otag:ramp t:creature -is:fullart artist:"rebecca guay" pow>=4 is:foil').ast)).toEqual(['otag:ramp artist:"rebecca guay" pow>=4 t:creature', 'is:fullart']);
     expect(scryTerms(parseQuery('otag:removal c:b -t:creature bag:B1*').ast)).toEqual(['otag:removal c:b -t:creature']);
     expect(scryTerms(parseQuery('otag:ramp or c:g').ast)).toEqual(['otag:ramp']);
     expect(astToString(parseQuery('-otag:removal').ast)).toBe('-scryfall(otag:removal)');
@@ -282,5 +283,48 @@ describe('Scryfall-only filters', () => {
   it('matches nothing while the lookup is still running', () => {
     const scry = new Map([['otag:burn', { ...done('card', ['o-bolt']), status: 'loading' as const }]]);
     expect(names('otag:burn', scry)).toEqual([]);
+  });
+});
+
+describe('Browse advanced fields', () => {
+  const adv = (a: Partial<AdvancedFilters>, filters = EMPTY_FILTERS) => advancedQuery({ ...EMPTY_ADVANCED, ...a }, filters);
+  const run = (a: Partial<AdvancedFilters>, filters = EMPTY_FILTERS, typed = '') => {
+    const q = adv(a, filters);
+    return search(index, combineQuery(typed, q.query), q.filters, 'name').groups.map((g) => g.name);
+  };
+
+  it('turns the form into search syntax', () => {
+    expect(adv({ text: 'draw a card', typeLine: 'legendary -land', mv: { op: '<=', value: '3' } }).query).toBe('o:"draw a card" t:legendary -t:land cmc<=3');
+    expect(adv({ oracleTags: ['ramp', 'mana-rock'], artTags: ['dragon'] }).query).toBe('otag:ramp otag:mana-rock art:dragon');
+    expect(adv({ oracleTags: ['ramp', 'removal'], tagsMatch: 'any' }).query).toBe('(otag:ramp or otag:removal)');
+    expect(adv({ keywords: ['First strike'], artist: 'Rebecca Guay', printing: ['is:fullart'] }).query).toBe('kw:"first strike" is:fullart a:"Rebecca Guay"');
+    expect(adv({ power: { op: '>=', value: 'x' } }).query).toBe('');
+    expect(termLevel('otag:ramp artist:"rebecca guay"')).toBe('printing');
+    expect(termLevel('otag:ramp -is:reprint')).toBe('card');
+    expect(scryTerms(parseQuery(adv({ oracleTags: ['ramp'], power: { op: '>=', value: '4' } }).query).ast)).toEqual(['pow>=4 otag:ramp']);
+  });
+
+  it('matches your cards with the local fields', () => {
+    expect(run({ text: 'damage to any target', mv: { op: '>=', value: '2' } })).toEqual(['Lightning Helix']);
+    expect(run({ typeLine: 'legendary wizard' })).toEqual(['Lim-Dûl the Necromancer', 'Zur the Enchanter']);
+    expect(run({ identity: ['W', 'U', 'B'], typeLine: 'creature' })).toEqual(['Lim-Dûl the Necromancer', 'Zur the Enchanter']);
+    expect(run({ places: ['inbox'] })).toEqual(['Sol Ring']);
+    expect(run({ languages: ['ja'] })).toEqual(['Fable of the Mirror-Breaker // Reflection of Kiki-Jiki']);
+    // Fable's etched copy is priced as a foil ($30).
+    expect(run({ condition: 'LP', priceMin: '30' })).toEqual(['Fable of the Mirror-Breaker // Reflection of Kiki-Jiki', 'Ragavan, Nimble Pilferer', 'Rhystic Study']);
+    expect(run({ name: 'lightning' }, EMPTY_FILTERS, 'o:life')).toEqual(['Lightning Helix']);
+  });
+
+  it('matches the Color chips any / all / exactly / at most', () => {
+    const rw = { ...EMPTY_FILTERS, colors: ['R', 'W'] };
+    expect(run({ colorMode: 'any', typeLine: 'instant' }, rw)).toEqual(['Lightning Bolt', 'Lightning Helix', 'Shock']);
+    expect(run({ colorMode: 'all' }, rw)).toEqual(['Lightning Helix']);
+    expect(run({ colorMode: 'exact', typeLine: 'instant' }, { ...EMPTY_FILTERS, colors: ['R'] })).toEqual(['Lightning Bolt', 'Shock']);
+    expect(run({ colorMode: 'within', typeLine: 'instant' }, rw)).toEqual(['Lightning Bolt', 'Lightning Helix', 'Shock']);
+  });
+
+  it('keeps a typed "or" together so the form narrows all of it', () => {
+    expect(combineQuery('c:u or c:b', 't:wizard')).toBe('(c:u or c:b) t:wizard');
+    expect(run({ typeLine: 'wizard' }, EMPTY_FILTERS, 'c:u or c:b')).toEqual(['Lim-Dûl the Necromancer', 'Zur the Enchanter']);
   });
 });

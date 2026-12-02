@@ -259,6 +259,8 @@ export interface SavedView {
   query: string;
   filters: BrowseFilters;
   sort: SortKey;
+  /** The Browse form's advanced fields (rules text, Scryfall tags, …); see search/advanced.ts. */
+  advanced?: import('../search/advanced').AdvancedFilters;
 }
 
 export type SortKey = 'relevance' | 'name' | 'price' | 'cmc' | 'color' | 'set' | 'added' | 'location';

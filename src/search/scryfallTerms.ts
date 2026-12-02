@@ -18,15 +18,18 @@ export interface ScryTermResult {
 /** Keys (and is: values) that are about one printing, not the card: artist, art, frame, border, … */
 const PRINTING_KEYS = new Set(['a', 'artist', 'art', 'atag', 'arttag', 'ft', 'flavor', 'wm', 'watermark', 'frame', 'border', 'stamp', 'game', 'year', 'date', 'st', 'in', 'cube', 'lang', 'new']);
 const PRINTING_IS = new Set([
-  'fullart', 'full', 'showcase', 'borderless', 'extendedart', 'extended', 'promo', 'reprint', 'firstprint', 'firstprinting', 'new', 'digital', 'oversized', 'textless', 'hires', 'colorshifted', 'etched', 'glossy', 'boosterfun', 'spotlight', 'serialized', 'stamped', 'datestamped', 'prerelease', 'playtest', 'universesbeyond', 'ub',
+  'fullart', 'full', 'showcase', 'borderless', 'extendedart', 'extended', 'promo', 'reprint', 'firstprint', 'firstprinting', 'new', 'digital', 'oversized', 'textless', 'hires', 'colorshifted', 'etched', 'glossy', 'boosterfun', 'spotlight', 'serialized', 'stamped', 'datestamped', 'prerelease', 'playtest', 'universesbeyond', 'ub', 'retro',
 ]);
 
-export function termLevel(term: string): 'card' | 'printing' {
-  const m = /^([a-z]+)(!=|<=|>=|:|=|<|>)(.*)$/i.exec(term);
-  if (!m) return 'card';
-  const key = m[1].toLowerCase();
-  if (key === 'is' || key === 'not') return PRINTING_IS.has(m[3].replace(/"/g, '').toLowerCase()) ? 'printing' : 'card';
-  return PRINTING_KEYS.has(key) ? 'printing' : 'card';
+/** A lookup is about printings if any (non-negated) term in it is: otag:ramp artist:x matches exact printings. */
+export function termLevel(query: string): 'card' | 'printing' {
+  for (const m of query.matchAll(/(?:^|[\s(])(-?)([a-z]+)(!=|<=|>=|:|=|<|>)("[^"]*"|[^\s()]+)/gi)) {
+    if (m[1]) continue;
+    const key = m[2].toLowerCase();
+    const printing = key === 'is' || key === 'not' ? PRINTING_IS.has(m[4].replace(/"/g, '').toLowerCase()) : PRINTING_KEYS.has(key);
+    if (printing) return 'printing';
+  }
+  return 'card';
 }
 
 const MAX_PAGES = 25; // 25 × 175 cards

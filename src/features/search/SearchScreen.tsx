@@ -1,6 +1,6 @@
 import { useDeferredValue, useMemo, useRef, useState } from 'react';
 import { ScryfallStatus, useQueryScryfall } from './ScryfallStatus';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useCollection, useSessionState } from '../../db/hooks';
 import { EMPTY_FILTERS, type SortKey } from '../../db/types';
 import { defaultDir, search, type ResultGroup } from '../../search/engine';
@@ -63,6 +63,17 @@ export function SearchScreen() {
   const [tag, setTag] = useState('');
   const toast = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
+  const navigate = useNavigate();
+  /** Opens Browse with this search and the filter form open (colors, Scryfall tags, rules text, …). */
+  const openFilters = () => {
+    try {
+      sessionStorage.setItem('bk:browse.q', JSON.stringify(query));
+      sessionStorage.setItem('bk:browse.showFilters', 'true');
+    } catch {
+      /* ignore */
+    }
+    navigate('/browse');
+  };
 
   const scry = useQueryScryfall(deferred);
   const result = useMemo(() => {
@@ -119,6 +130,9 @@ export function SearchScreen() {
             {entries.length > 0 && `${result.groups.length} cards · ${result.matchedEntries} stacks · ${result.tookMs.toFixed(0)} ms`}
           </span>
           <SortControl sort={sort} dir={dir} onSort={(s) => (setSort(s), setDir(defaultDir(s)))} onDir={setDir} />
+          <button className="btn btn-sm" onClick={openFilters}>
+            <Icon name="filter" size={16} /> Filters
+          </button>
           <button className="icon-btn" aria-label="Flip through results" title="Flip through" disabled={!result.groups.length} onClick={() => setFlipAt(0)}>
             <Icon name="layers" />
           </button>

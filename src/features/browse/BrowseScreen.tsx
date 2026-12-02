@@ -20,6 +20,8 @@ import { updateSettings } from '../../db/repo';
 import { uuid } from '../../lib/ids';
 import { FINISH_LABEL } from '../../lib/format';
 import { useToast } from '../../components/Toast';
+import { advancedCount, advancedQuery, combineQuery, EMPTY_ADVANCED, type AdvancedFilters } from '../../search/advanced';
+import { ArtFields, CardTextFields, ColorModeSelect, CopyFields, FilterSection, FormatChips, IdentityChips, KeywordFilters, PrintingChips, ScryfallTagFilters, StatsFields } from './AdvancedFilters';
 
 const COLORS = [
   { value: 'W', label: 'White' },
@@ -56,6 +58,8 @@ export default function BrowseScreen() {
   const { index, entries, settings } = useCollection();
   const [filters, setFilters] = useSessionState<BrowseFilters>('browse.filters', EMPTY_FILTERS);
   const [query, setQuery] = useSessionState('browse.q', '');
+  const [advStored, setAdv] = useSessionState<AdvancedFilters>('browse.adv', EMPTY_ADVANCED);
+  const adv = useMemo(() => ({ ...EMPTY_ADVANCED, ...advStored }), [advStored]);
   const [sort, setSort] = useSessionState<SortKey>('browse.sort', 'name');
   const [dir, setDir] = useSessionState<'asc' | 'desc'>('browse.dir', 'asc');
   const [view, setView] = useSessionState<'grid' | 'list'>('browse.view', 'grid');
@@ -67,32 +71,47 @@ export default function BrowseScreen() {
   const toast = useToast();
   const dq = useDeferredValue(query);
   const df = useDeferredValue(filters);
+  const dadv = useDeferredValue(adv);
+  // The advanced fields become search syntax next to what's typed (one matcher, one Scryfall lookup).
+  const { fullQuery, chipFilters, advText } = useMemo(() => {
+    const a = advancedQuery(dadv, df);
+    return { fullQuery: combineQuery(dq, a.query), chipFilters: a.filters, advText: a.query };
+  }, [dadv, df, dq]);
 
-  const scry = useQueryScryfall(dq);
-  const result = useMemo(() => search(index, dq, df, sort, dir, scry.results), [index, dq, df, sort, dir, scry.results]);
+  const scry = useQueryScryfall(fullQuery);
+  const result = useMemo(() => search(index, fullQuery, chipFilters, sort, dir, scry.results), [index, fullQuery, chipFilters, sort, dir, scry.results]);
   const flipItems = useMemo(() => (flipAt !== null ? flattenItems(result.groups) : []), [flipAt, result.groups]);
 
-  const { sets, tags } = useMemo(() => {
+  const { sets, tags, languages } = useMemo(() => {
     const sets = new Map<string, string>();
     const tags = new Set<string>();
+    const languages = new Set<string>();
     for (const item of index.items) {
       if (item.card) sets.set(item.card.set, item.card.set_name);
       item.entry.tags.forEach((t) => tags.add(t));
+      languages.add(item.entry.language);
     }
-    return { sets: [...sets.entries()].sort((a, b) => a[1].localeCompare(b[1])), tags: [...tags].sort() };
+    return { sets: [...sets.entries()].sort((a, b) => a[1].localeCompare(b[1])), tags: [...tags].sort(), languages: [...languages].sort((a, b) => (a === 'en' ? -1 : b === 'en' ? 1 : a.localeCompare(b))) };
   }, [index]);
 
   const set = <K extends keyof BrowseFilters>(k: K, v: BrowseFilters[K]) => setFilters({ ...filters, [k]: v });
-  const activeCount = Object.values(filters).reduce((s, v) => s + (v as string[]).length, 0) + (query.trim() ? 1 : 0);
+  const chipCount = Object.values(filters).reduce((s, v) => s + (v as string[]).length, 0) + advancedCount(adv);
+  const activeCount = chipCount + (query.trim() ? 1 : 0);
+  const clearAll = () => {
+    setFilters(EMPTY_FILTERS);
+    setAdv(EMPTY_ADVANCED);
+    setQuery('');
+  };
 
   const applyView = (v: SavedView) => {
     setFilters({ ...EMPTY_FILTERS, ...v.filters });
+    setAdv({ ...EMPTY_ADVANCED, ...v.advanced });
     setQuery(v.query);
     setSort(v.sort);
     setDir(defaultDir(v.sort));
   };
   const saveView = async () => {
-    const v: SavedView = { id: uuid(), name: viewName.trim(), query, filters, sort };
+    const v: SavedView = { id: uuid(), name: viewName.trim(), query, filters, sort, advanced: advancedCount(adv) ? adv : undefined };
     await updateSettings({ savedViews: [...settings.savedViews, v] });
     toast.show({ message: `Saved view “${v.name}”`, tone: 'success' });
     setViewName('');
@@ -114,7 +133,7 @@ export default function BrowseScreen() {
     <div>
       <PageHeader title="Browse">
         <button className="btn btn-sm" onClick={() => setShowFilters(!showFilters)} aria-expanded={showFilters}>
-          <Icon name="filter" size={16} /> Filters{activeCount ? ` (${activeCount})` : ''}
+          <Icon name="filter" size={16} /> Filters{chipCount ? ` (${chipCount})` : ''}
         </button>
       </PageHeader>
 
@@ -133,45 +152,111 @@ export default function BrowseScreen() {
         </div>
       )}
 
+      <div className="relative mb-2">
+        <Icon name="search" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+        <input
+          className="input pl-10 pr-10"
+          type="search"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          placeholder='Search: "bolt", o:draw cmc<=3, otag:ramp'
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-label="Search your collection"
+        />
+        {query && (
+          <button className="icon-btn absolute right-0 top-0 text-muted" aria-label="Clear search" onClick={() => setQuery('')}>
+            <Icon name="close" size={18} />
+          </button>
+        )}
+      </div>
+      {result.errors.filter((er) => !er.startsWith('Scryfall:')).length > 0 && (
+        <p className="mb-2 text-xs text-warn" role="alert">
+          {result.errors.filter((er) => !er.startsWith('Scryfall:')).join(' · ')}
+        </p>
+      )}
+      {scry.terms.length > 0 && (
+        <div className="mb-2">
+          <ScryfallStatus query={fullQuery} terms={scry.terms} results={scry.results} />
+        </div>
+      )}
+
       {showFilters && (
-        <div className="card mb-3 flex flex-col gap-3 p-3">
-          <input className="input" type="search" placeholder="Refine with search syntax, e.g. cmc<=3 o:draw otag:ramp" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Refine with a query" />
-          {scry.terms.length > 0 && <ScryfallStatus query={dq} terms={scry.terms} results={scry.results} />}
-          <div>
-            <div className="section-title mb-1.5">Color</div>
-            <FilterChips
-              label="Color"
-              options={COLORS.map((c) => ({ value: c.value, label: <><ColorDot color={c.value} /> {c.label}</> }))}
-              selected={filters.colors}
-              onChange={(v) => set('colors', v)}
-            />
-          </div>
-          <div>
-            <div className="section-title mb-1.5">Type</div>
-            <FilterChips label="Type" options={TYPE_FILTERS.map((t) => ({ value: t, label: cap(t) }))} selected={filters.types} onChange={(v) => set('types', v)} />
-          </div>
-          <div>
-            <div className="section-title mb-1.5">Rarity</div>
-            <FilterChips label="Rarity" options={RARITIES.map((r) => ({ value: r, label: cap(r) }))} selected={filters.rarities} onChange={(v) => set('rarities', v)} />
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
+        <div className="card mb-3 flex flex-col gap-2 p-3">
+          <FilterSection title="Name, rules text & type line" defaultOpen count={(['name', 'text', 'typeLine'] as const).filter((k) => adv[k].trim()).length}>
+            <CardTextFields adv={adv} onChange={setAdv} />
+          </FilterSection>
+          <FilterSection title="Color, type & rarity" defaultOpen count={filters.colors.length + filters.types.length + filters.rarities.length + adv.identity.length}>
+            <div>
+              <div className="section-title mb-1.5">Color</div>
+              <FilterChips
+                label="Color"
+                options={COLORS.map((c) => ({ value: c.value, label: <><ColorDot color={c.value} /> {c.label}</> }))}
+                selected={filters.colors}
+                onChange={(v) => set('colors', v)}
+              />
+              {filters.colors.length > 0 && (
+                <div className="mt-2">
+                  <ColorModeSelect adv={adv} onChange={setAdv} />
+                </div>
+              )}
+            </div>
+            <div>
+              <div className="section-title mb-1.5">Commander color identity</div>
+              <IdentityChips adv={adv} onChange={setAdv} />
+              <p className="mt-1 text-xs text-muted">Cards that fit in a deck of these colors.</p>
+            </div>
+            <div>
+              <div className="section-title mb-1.5">Type</div>
+              <FilterChips label="Type" options={TYPE_FILTERS.map((t) => ({ value: t, label: cap(t) }))} selected={filters.types} onChange={(v) => set('types', v)} />
+            </div>
+            <div>
+              <div className="section-title mb-1.5">Rarity</div>
+              <FilterChips label="Rarity" options={RARITIES.map((r) => ({ value: r, label: cap(r) }))} selected={filters.rarities} onChange={(v) => set('rarities', v)} />
+            </div>
+          </FilterSection>
+          <FilterSection title="Scryfall tags" defaultOpen count={adv.oracleTags.length + adv.artTags.length}>
+            <ScryfallTagFilters adv={adv} onChange={setAdv} />
+          </FilterSection>
+          <FilterSection title="Mana value, power & toughness" count={(['mv', 'power', 'toughness'] as const).filter((k) => adv[k].value.trim()).length}>
+            <StatsFields adv={adv} onChange={setAdv} />
+          </FilterSection>
+          <FilterSection title="Keywords" count={adv.keywords.length}>
+            <KeywordFilters adv={adv} onChange={setAdv} />
+          </FilterSection>
+          <FilterSection title="Formats" count={adv.formats.length}>
+            <FormatChips adv={adv} onChange={setAdv} />
+            <p className="text-xs text-muted">Legal in every format you pick.</p>
+          </FilterSection>
+          <FilterSection title="Printing, art & finish" count={adv.printing.length + filters.finishes.length + (adv.artist.trim() ? 1 : 0) + (adv.flavor.trim() ? 1 : 0)}>
+            <div>
+              <div className="section-title mb-1.5">Printing</div>
+              <PrintingChips adv={adv} onChange={setAdv} />
+            </div>
             <div>
               <div className="section-title mb-1.5">Finish</div>
               <FilterChips label="Finish" options={FINISHES.map((f) => ({ value: f, label: FINISH_LABEL[f] }))} selected={filters.finishes} onChange={(v) => set('finishes', v as BrowseFilters['finishes'])} />
             </div>
+            <ArtFields adv={adv} onChange={setAdv} />
+          </FilterSection>
+          <FilterSection
+            title="Your copies: where, price, condition & tags"
+            count={adv.places.length + adv.languages.length + (adv.condition ? 1 : 0) + (adv.priceMin.trim() ? 1 : 0) + (adv.priceMax.trim() ? 1 : 0) + filters.priceBands.length + filters.tags.length}
+          >
+            <CopyFields adv={adv} onChange={setAdv} languages={languages} />
             <div>
               <div className="section-title mb-1.5">Price</div>
               <FilterChips label="Price" options={PRICE_BANDS.map((b) => ({ value: b.id, label: b.label }))} selected={filters.priceBands} onChange={(v) => set('priceBands', v)} />
             </div>
-          </div>
-          {tags.length > 0 && (
-            <div>
-              <div className="section-title mb-1.5">Tags</div>
-              <FilterChips label="Tags" options={tags.map((t) => ({ value: t, label: `#${t}` }))} selected={filters.tags} onChange={(v) => set('tags', v)} />
-            </div>
-          )}
-          <div>
-            <div className="section-title mb-1.5">Set ({filters.sets.length ? `${filters.sets.length} selected` : 'any'})</div>
+            {tags.length > 0 && (
+              <div>
+                <div className="section-title mb-1.5">Your tags</div>
+                <FilterChips label="Your tags" options={tags.map((t) => ({ value: t, label: `#${t}` }))} selected={filters.tags} onChange={(v) => set('tags', v)} />
+              </div>
+            )}
+          </FilterSection>
+          <FilterSection title={`Set (${filters.sets.length ? `${filters.sets.length} selected` : 'any'})`} count={filters.sets.length}>
             <input className="input mb-2" placeholder="Search sets" value={setFilter} onChange={(e) => setSetFilter(e.target.value)} aria-label="Search sets" />
             <div className="max-h-40 overflow-y-auto rounded-lg border border-line">
               {sets
@@ -189,9 +274,14 @@ export default function BrowseScreen() {
                   </label>
                 ))}
             </div>
-          </div>
+          </FilterSection>
+          {advText && (
+            <p className="text-xs text-muted">
+              As search syntax: <code className="break-all rounded bg-raised px-1 font-mono text-[11px] text-ink">{advText}</code>
+            </p>
+          )}
           <div className="flex flex-wrap gap-2">
-            <button className="btn btn-sm" onClick={() => (setFilters(EMPTY_FILTERS), setQuery(''))} disabled={!activeCount}>
+            <button className="btn btn-sm" onClick={clearAll} disabled={!activeCount}>
               Clear filters
             </button>
             <button className="btn btn-sm" onClick={() => setSaveOpen(true)} disabled={!activeCount}>
