@@ -681,3 +681,31 @@ describe('wishlist', () => {
     expect(await entriesAt('wish', 'binder')).toHaveLength(1);
   });
 });
+
+describe('cards joining their twins on import', () => {
+  it('adds the twin card to the bag that already holds it (same stack), the rest to the planned bags', async () => {
+    const cs = [card('sol', 'Sol Ring'), card('opt', 'Opt'), card('bolt', 'Lightning Bolt')];
+    await db.cardCache.bulkPut(cs);
+    const box = await createBox({ type: 'monster3200' });
+    const home = await createBag({ boxId: box.id, row: 1 });
+    await write((w) => addToLocation(w, { scryfallId: 'sol', finish: 'nonfoil', condition: 'NM', language: 'en' }, 1, 'bag', home.id));
+    const row = (name: string, i: number) => ({ line: i + 1, name, quantity: 1, finish: 'nonfoil' as const, condition: 'NM' as const, language: 'en' });
+    const plan = autoFill(['Opt', 'Lightning Bolt'], { boxId: box.id, row: 2, position: 1 }, [], toSlotBoxes([box]), { defaultCapacity: 50, maxBagsPerRow: 0 });
+    await commitImport({
+      rows: [{ row: row('Opt', 0), card: cs[1] }, { row: row('Lightning Bolt', 2), card: cs[2] }],
+      twinRows: [{ row: row('Sol Ring', 1), card: cs[0], bagId: home.id }],
+      twinInstruction: 'Pull 1 card…',
+      source: 'manabox',
+      targetMode: 'autofill',
+      plan,
+    });
+    const inHome = await entriesAt('bag', home.id);
+    expect(inHome).toHaveLength(1);
+    expect(inHome[0]).toMatchObject({ scryfallId: 'sol', quantity: 2 });
+    const batch = (await db.importBatches.toArray())[0];
+    expect(batch.instructions[0]).toBe('Pull 1 card…');
+    // Undoing the import takes the twin copy back out too.
+    await undoImport(batch.id);
+    expect((await entriesAt('bag', home.id))[0]).toMatchObject({ quantity: 1 });
+  });
+});

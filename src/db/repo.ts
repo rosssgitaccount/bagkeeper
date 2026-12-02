@@ -882,6 +882,9 @@ export interface CommitImportInput {
   binderRows?: CommitRow[];
   /** Physical instruction for pulling the binder cards out of the stack. */
   binderInstruction?: string;
+  /** Cards that go next to an identical card already in a bag (pulled out of the stack first). */
+  twinRows?: (CommitRow & { bagId: string })[];
+  twinInstruction?: string;
   unresolved?: number;
   skipped?: number;
 }
@@ -893,9 +896,11 @@ export async function commitImport(input: CommitImportInput): Promise<ImportBatc
   const boxById = new Map(boxes.map((b) => [b.id, b]));
   const batchId = uuid();
   const binderRows = input.binderRows ?? [];
+  const twinRows = input.twinRows ?? [];
   const bagCards = input.rows.reduce((s, r) => s + r.row.quantity, 0);
   const binderCards = binderRows.reduce((s, r) => s + r.row.quantity, 0);
-  const totalCards = bagCards + binderCards;
+  const twinCards = twinRows.reduce((s, r) => s + r.row.quantity, 0);
+  const totalCards = bagCards + binderCards + twinCards;
   const batch = await write(async (w) => {
     const refs: ImportedEntryRef[] = [];
     const createdBagIds: string[] = [];
@@ -922,6 +927,25 @@ export async function commitImport(input: CommitImportInput): Promise<ImportBatc
         addRef(entry, r.row.quantity, created);
       }
       instructions.push(input.binderInstruction ?? `${binderCards} cards → Binder`);
+    }
+    if (twinRows.length) {
+      for (const r of twinRows) {
+        const twin = (await db.entries.where('[locationType+locationId]').equals(['bag', r.bagId]).toArray()).find((e) => e.scryfallId === r.card.id && e.finish === r.row.finish && e.language === r.row.language);
+        const { entry, created } = await addToLocation(w, fieldsFor(r), r.row.quantity, 'bag', r.bagId);
+        // A new stack (e.g. another condition) sits right behind its twin rather than at the back of the bag.
+        if (created && twin && twin.id !== entry.id) await w.put('entries', { ...entry, bagSeq: (twin.bagSeq ?? 0) + 0.5 });
+        addRef(entry, r.row.quantity, created);
+      }
+      for (const bagId of new Set(twinRows.map((r) => r.bagId))) {
+        const bag = await w.get<Bag>('bags', bagId);
+        if (!bag || bag.status !== 'open') continue;
+        const here = await db.entries.where('[locationType+locationId]').equals(['bag', bagId]).toArray();
+        const added = twinRows.filter((r) => r.bagId === bagId).reduce((s, r) => s + r.row.quantity, 0);
+        // (entries read outside the write don't include this import's copies yet)
+        const count = here.reduce((s, e) => s + e.quantity, 0) + added;
+        if (count >= (bag.capacity ?? settings.defaultCapacity)) await w.put('bags', { ...bag, status: 'full' as const, reusable: false });
+      }
+      instructions.push(input.twinInstruction ?? `${twinCards} cards → next to the same card in their bags`);
     }
     if (!input.rows.length) {
       // everything went to the binder
@@ -957,7 +981,7 @@ export async function commitImport(input: CommitImportInput): Promise<ImportBatc
         else if (bag?.reusable) await w.put('bags', { ...bag, reusable: false });
       }
     }
-    const targetBagIds = input.plan ? [...new Set(input.plan.chunks.map((c) => bagIdMap.get(c.bagId) ?? c.bagId))] : [];
+    const targetBagIds = [...new Set([...(input.plan ? input.plan.chunks.map((c) => bagIdMap.get(c.bagId) ?? c.bagId) : []), ...twinRows.map((r) => r.bagId)])];
     const record: ImportBatch = {
       id: batchId,
       source: input.source,

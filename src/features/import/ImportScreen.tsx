@@ -29,6 +29,8 @@ import { describeChunk } from '../../storage/model';
 import { formatLabel } from '../../lib/labels';
 import { usdPrice } from '../../lib/format';
 import { describeBinderPull, splitForBinder } from '../../storage/binder';
+import { describeTwinPull, splitForTwins, twinKey, type TwinHome } from '../../storage/twins';
+import { freeSpace } from '../../storage/model';
 import { Dialog } from '../../components/Dialog';
 
 type Step = 'source' | 'mapping' | 'resolving' | 'review' | 'done';
@@ -69,7 +71,7 @@ function RowFixer({ row, onFix, onClose }: { row: ReviewRow; onFix: (r: ReviewRo
 }
 
 export default function ImportScreen() {
-  const { boxes, labelOf, settings } = useCollection();
+  const { boxes, labelOf, settings, slots, entries } = useCollection();
   const toast = useToast();
   const navigate = useNavigate();
   const online = useOnline();
@@ -89,6 +91,7 @@ export default function ImportScreen() {
   const [dragging, setDragging] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [useBinder, setUseBinder] = useState(true);
+  const [useTwins, setUseTwins] = useState(true);
   const fileRef = useRef<HTMLInputElement>(null);
   const lastImport = useLiveQuery(async () => (await db.importBatches.orderBy('date').reverse().toArray()).find((b) => !b.undone && b.source !== 'quickadd'), []);
 
@@ -105,11 +108,32 @@ export default function ImportScreen() {
     [included, binderOn, threshold],
   );
   const binderRowSet = useMemo(() => new Set(binderSplit.picks.map((p) => included[p.rowIndex])), [binderSplit, included]);
-  const bagRows = useMemo(() => binderSplit.bagRows.map((i) => included[i]), [binderSplit, included]);
+  const stackRows = useMemo(() => binderSplit.bagRows.map((i) => included[i]), [binderSplit, included]);
   const binderCount = binderSplit.picks.reduce((s, p) => s + p.quantity, 0);
+  // Cards with an identical copy in a bag that has room go next to it (not with an Inbox or one-bag import).
+  const twinsOn = useTwins && (target.mode === 'recommended' || target.mode === 'autofill' || target.mode === 'newbag');
+  const twinHomes = useMemo(() => {
+    const homes = new Map<string, TwinHome[]>();
+    if (!twinsOn) return homes;
+    const slotById = new Map(slots.map((sl) => [sl.id, sl]));
+    for (const e of entries) {
+      if (e.locationType !== 'bag') continue;
+      const sl = slotById.get(e.locationId);
+      if (!sl || sl.status !== 'open' || freeSpace(sl) <= 0) continue;
+      const key = twinKey(e.scryfallId, e.finish, e.language);
+      const list = homes.get(key) ?? [];
+      if (!list.some((h) => h.bagId === sl.id)) list.push({ bagId: sl.id, label: labelOf(sl.id), free: freeSpace(sl) });
+      homes.set(key, list);
+    }
+    for (const list of homes.values()) list.sort((a, b) => b.free - a.free);
+    return homes;
+  }, [twinsOn, entries, slots, labelOf]);
+  const twinSplit = useMemo(() => splitForTwins(stackRows.map((r) => ({ quantity: r.row.quantity, card: r.card, finish: r.row.finish, language: r.row.language })), twinHomes), [stackRows, twinHomes]);
+  const twinCount = twinSplit.picks.reduce((s, p) => s + p.quantity, 0);
+  const bagRows = useMemo(() => stackRows.map((r, i) => (twinSplit.rest[i] === r.row.quantity ? r : { ...r, row: { ...r.row, quantity: twinSplit.rest[i] } })).filter((r) => r.row.quantity > 0), [stackRows, twinSplit]);
   const names = useMemo(() => bagRows.flatMap((r) => Array<string>(r.row.quantity).fill(r.card!.name)), [bagRows]);
-  const totalCards = names.length + binderCount;
-  const { plan, error: planError } = usePlan(names, target);
+  const totalCards = names.length + binderCount + twinCount;
+  const { plan, error: planError } = usePlan(names, target, twinSplit.used);
   const chunkLabel = (c: { bagId: string; boxNumber: number; row: number; position: number; kind: string }) =>
     c.kind === 'new' ? formatLabel(settings.labelFormat, c.boxNumber, c.row, c.position) : labelOf(c.bagId);
 
@@ -189,7 +213,9 @@ export default function ImportScreen() {
       const b = await commitImport({
         rows: bagRows.map((r) => ({ row: r.row, card: r.card! })),
         binderRows: binderSplit.picks.map((p) => ({ row: included[p.rowIndex].row, card: included[p.rowIndex].card! })),
-        binderInstruction: binderSplit.picks.length ? describeBinderPull(binderSplit.picks, threshold) + (names.length ? '. Then count the rest of the stack from 1.' : '') : undefined,
+        binderInstruction: binderSplit.picks.length ? describeBinderPull(binderSplit.picks, threshold) + (names.length || twinCount ? '. Then count the rest of the stack from 1.' : '') : undefined,
+        twinRows: twinSplit.picks.map((p) => ({ row: { ...stackRows[p.rowIndex].row, quantity: p.quantity }, card: stackRows[p.rowIndex].card!, bagId: p.bagId })),
+        twinInstruction: twinSplit.picks.length ? describeTwinPull(twinSplit.picks) + (names.length ? '. Then count the rest of the stack from 1.' : '') : undefined,
         source,
         filename,
         targetMode: target.mode,
@@ -409,6 +435,29 @@ export default function ImportScreen() {
                   </p>
                 ) : (
                   <p className="mt-2 text-sm text-muted">No cards over ${threshold.toFixed(2)} in this stack.</p>
+                ))}
+            </div>
+          )}
+
+          {(target.mode === 'recommended' || target.mode === 'autofill' || target.mode === 'newbag') && (
+            <div className={`card p-3 ${twinsOn && twinCount ? 'border-accent/60' : ''}`}>
+              <label className="flex min-h-[44px] cursor-pointer items-center gap-3">
+                <input type="checkbox" className="h-5 w-5 accent-[rgb(var(--accent))]" checked={useTwins} onChange={(e) => setUseTwins(e.target.checked)} />
+                <span className="text-sm">
+                  <span className="font-semibold">Put cards with the same card already in a bag</span>
+                  <span className="block text-xs text-muted">When a bag that has room already holds an identical copy (same printing, finish and language), the card goes next to it.</span>
+                </span>
+              </label>
+              {twinsOn &&
+                (twinSplit.picks.length ? (
+                  <p className="mt-2 text-sm">
+                    <span className="mr-1 rounded bg-accent/15 px-1.5 py-0.5 text-xs font-bold text-accent">×{twinCount}</span>
+                    {describeTwinPull(twinSplit.picks)}
+                    {binderCount > 0 && <span className="text-muted"> (Counted after taking out the Binder cards.)</span>}
+                    {names.length > 0 && <span className="text-muted"> Card numbers in the instructions below count the stack without them.</span>}
+                  </p>
+                ) : (
+                  <p className="mt-2 text-sm text-muted">None of these cards has a twin in a bag with room.</p>
                 ))}
             </div>
           )}

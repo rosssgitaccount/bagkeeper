@@ -23,8 +23,10 @@ export const TARGET_LABEL: Record<ImportTarget['mode'], string> = {
 };
 
 /** Computes the allocation for a target. Returns undefined for the Inbox. */
-export function usePlan(names: string[], target: ImportTarget): { plan?: AllocationPlan; error?: string } {
-  const { slots, boxes, settings } = useCollection();
+export function usePlan(names: string[], target: ImportTarget, reserved?: Map<string, number>): { plan?: AllocationPlan; error?: string } {
+  const { slots: allSlots, boxes, settings } = useCollection();
+  // Room already promised (e.g. to cards joining their twins) isn't free for the rest of the stack.
+  const slots = useMemo(() => (reserved?.size ? allSlots.map((s) => (reserved.has(s.id) ? { ...s, physical: s.physical + reserved.get(s.id)! } : s)) : allSlots), [allSlots, reserved]);
   const lastBagId = useMeta<string | undefined>('lastBagId', undefined);
   return useMemo(() => {
     if (!names.length || target.mode === 'inbox') return {};
