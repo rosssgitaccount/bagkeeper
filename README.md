@@ -91,7 +91,7 @@ Other formats work the same way:
 
 **Language**: non-English cards carry a purple tag (**JP**, **DE**, …) everywhere they're listed. On the import review, **Language** sets every card in the import at once (ManaBox's Language column is read automatically); tap **Edit** on a row to change just that card. Adding cards inside a bag has language buttons too, and they stay set for the next card. Search with `lang:ja`.
 
-**Quick add** (More → Quick add) is for single new pickups: type a name, pick the printing, set quantity/finish, and accept the suggested bag (the last bag you used if it has room, otherwise the best partly-filled bag).
+**Quick add** (Add cards → Quick add) builds a list of new pickups without a scanner: type a name, pick the printing, set copies, finish, condition and language (condition and language stay as you set them for the next card), and tap **Add to the list**. Nothing goes into your collection yet; the list is kept on the device, and you can change counts or clear it. When you're done, **Sort these cards…** opens the import review for the whole list: pick Recommended bags, Auto-fill, a bag or the Inbox, with the Binder and “same card already in a bag” steps, and one set of sorting instructions for the pile. It's one import (undo it from Import history), and the list empties once it's in. Put each card on your pile as you add it; the “Top of your pile” setting tells it which end is card 1.
 
 ---
 

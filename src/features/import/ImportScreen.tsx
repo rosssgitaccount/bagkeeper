@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useCollection, useOnline } from '../../db/hooks';
 import { db } from '../../db/db';
 import { csvHeaders, detectFormat, parseImport } from '../../import/detect';
@@ -32,6 +32,7 @@ import { describeBinderPull, splitForBinder } from '../../storage/binder';
 import { describeTwinPull, splitForTwins, twinKey, type TwinHome } from '../../storage/twins';
 import { freeSpace } from '../../storage/model';
 import { Dialog } from '../../components/Dialog';
+import { clearQuickAddList } from './quickAddList';
 
 type Step = 'source' | 'mapping' | 'resolving' | 'review' | 'done';
 
@@ -82,6 +83,19 @@ export default function ImportScreen() {
   const [mapping, setMapping] = useState<ColumnMapping>({});
   const [parsed, setParsed] = useState<ParseResult | null>(null);
   const [rows, setRows] = useState<ReviewRow[]>([]);
+  // A list built in Quick add arrives already matched: straight to the review (bags, binder, twins).
+  const location = useLocation();
+  const [fromQuickAdd, setFromQuickAdd] = useState(false);
+  useEffect(() => {
+    const quick = (location.state as { quickAddRows?: ResolvedRow[] } | null)?.quickAddRows;
+    if (!quick?.length) return;
+    setRows(quick.map((r) => ({ ...r, include: true })));
+    setFromQuickAdd(true);
+    setStep('review');
+    // Don't come back here when the page reloads.
+    navigate('/import', { replace: true, state: null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.state]);
   const [progress, setProgress] = useState<{ done: number; total: number; phase: string } | null>(null);
   const [target, setTarget] = useState<ImportTarget>({ mode: boxes.length ? 'recommended' : 'inbox' });
   const [fixing, setFixing] = useState<ReviewRow | null>(null);
@@ -209,7 +223,7 @@ export default function ImportScreen() {
     setBusy(true);
     setError(null);
     try {
-      const source: ImportSource = format === 'generic' ? 'generic' : format;
+      const source: ImportSource = fromQuickAdd ? 'quickadd' : format === 'generic' ? 'generic' : format;
       const b = await commitImport({
         rows: bagRows.map((r) => ({ row: r.row, card: r.card! })),
         binderRows: binderSplit.picks.map((p) => ({ row: included[p.rowIndex].row, card: included[p.rowIndex].card! })),
@@ -226,6 +240,7 @@ export default function ImportScreen() {
       if (format === 'generic' && parsed?.headers) {
         await updateSettings({ columnMappings: { ...settings.columnMappings, [headerSignature(parsed.headers)]: mapping } });
       }
+      if (fromQuickAdd) clearQuickAddList();
       setBatch(b);
       setStep('done');
       window.scrollTo(0, 0);
@@ -237,6 +252,7 @@ export default function ImportScreen() {
   };
 
   const reset = () => {
+    setFromQuickAdd(false);
     setStep('source');
     setText('');
     setRows([]);
@@ -385,7 +401,7 @@ export default function ImportScreen() {
       {step === 'review' && (
         <div className="flex flex-col gap-4">
           <div className="card flex flex-wrap items-center gap-x-4 gap-y-1 p-3 text-sm">
-            <span className="font-semibold">{FORMAT_LABEL[format]}</span>
+            <span className="font-semibold">{fromQuickAdd ? "Quick add list" : FORMAT_LABEL[format]}</span>
             {filename && <span className="text-muted">{filename}</span>}
             <span>
               <span className="text-ok">✓ {counts.exact}</span> · <span className="text-warn">~ {counts.fuzzy}</span> · <span className="text-danger">✗ {counts.unresolved}</span>
@@ -571,10 +587,13 @@ export default function ImportScreen() {
             </button>
             <button className="btn btn-primary flex-1" disabled={busy || !totalCards || (names.length > 0 && target.mode !== 'inbox' && !plan)} onClick={confirm}>
               {busy ? <Spinner /> : <Icon name="check" size={18} />} Import {totalCards} cards
-              {!names.length
-                ? ' to the Binder'
-                : `${binderCount > 0 ? `: ${names.length}` : ''}${target.mode === 'inbox' ? ' to Inbox' : plan ? ` into ${plan.chunks.length} bag${plan.chunks.length === 1 ? '' : 's'}` : ''}`}
-              {names.length > 0 && binderCount > 0 ? `, ${binderCount} to Binder` : ''}
+              {(() => {
+                const inBags = names.length + twinCount;
+                const bagsUsed = new Set([...(plan?.chunks.map((c) => c.bagId) ?? []), ...twinSplit.picks.map((p) => p.bagId)]).size;
+                if (!inBags) return ' to the Binder';
+                const where = target.mode === 'inbox' ? ' to Inbox' : bagsUsed ? ` into ${bagsUsed} bag${bagsUsed === 1 ? '' : 's'}` : '';
+                return binderCount > 0 ? `: ${inBags}${where}, ${binderCount} to Binder` : where;
+              })()}
             </button>
           </div>
         </div>

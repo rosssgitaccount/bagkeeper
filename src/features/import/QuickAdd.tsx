@@ -1,39 +1,38 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useCollection, useMeta } from '../../db/hooks';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../db/db';
 import { NameAutocomplete, PrintingPicker } from './CardSearch';
-import { CONDITIONS, INBOX_ID, type CachedCard, type Condition, type Finish } from '../../db/types';
-import { BagPicker, type PickedLocation } from '../../components/BagPicker';
-import { suggestBagForSingle } from '../../storage/planner';
-import { commitImport } from '../../db/repo';
+import { CONDITIONS, type CachedCard, type Condition, type Finish } from '../../db/types';
 import { PageHeader } from '../../components/EmptyState';
 import { CardImage } from '../../components/CardImage';
-import { useToast } from '../../components/Toast';
-import { undoLast } from '../../db/write';
-import { BagLabel } from '../../components/BagLabel';
-import { FINISH_LABEL } from '../../lib/format';
+import { FoilMark } from '../../components/FoilMark';
+import { LangMark, LanguageSelect } from '../../components/LanguagePicker';
+import { FINISH_LABEL, formatMoney, unitPrice } from '../../lib/format';
 import { Icon } from '../../components/Icon';
-import { LanguageSelect } from '../../components/LanguagePicker';
 import { languageName } from '../../lib/languages';
-import type { AllocationPlan } from '../../storage/model';
-import { makeChunk } from '../../storage/model';
+import { useCollection } from '../../db/hooks';
+import type { ResolvedRow } from '../../scryfall/resolver';
+import { useQuickAddList, type QuickAddItem } from './quickAddList';
 
-/** One-handed single-card add: name → printing → qty/finish → bag (remembers the last bag). */
+/**
+ * Quick add: pick cards one after another into a list (name → printing → copies, finish, condition,
+ * language), then sort the whole list in one go, the same way as an import: one set of instructions
+ * for which bag (or the Binder) each card goes in.
+ */
 export default function QuickAdd() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const { slots, labelOf, slotById } = useCollection();
-  const lastBagId = useMeta<string | undefined>('lastBagId', undefined);
+  const { settings } = useCollection();
+  const [items, setItems] = useQuickAddList();
   const [name, setName] = useState<string | null>(null);
   const [card, setCard] = useState<CachedCard | null>(null);
   const [qty, setQty] = useState(1);
   const [finish, setFinish] = useState<Finish>('nonfoil');
+  // Condition and language stay as you set them (a stack of Japanese cards is usually all Japanese).
   const [condition, setCondition] = useState<Condition>('NM');
   const [language, setLanguage] = useState('en');
-  const [dest, setDest] = useState<PickedLocation | null>(null);
-  const [busy, setBusy] = useState(false);
-  const toast = useToast();
+  const cards = useLiveQuery(async () => new Map((await db.cardCache.bulkGet(items.map((i) => i.cardId))).filter((c): c is CachedCard => Boolean(c)).map((c) => [c.id, c])), [items.map((i) => i.cardId).join(',')]);
 
   useEffect(() => {
     const id = params.get('card');
@@ -46,45 +45,39 @@ export default function QuickAdd() {
     });
   }, [params]);
 
-  const suggestion = useMemo(() => suggestBagForSingle(slots, lastBagId), [slots, lastBagId]);
-  useEffect(() => {
-    if (!dest && suggestion) setDest({ type: 'bag', id: suggestion.id });
-  }, [suggestion, dest]);
+  const addToList = () => {
+    if (!card) return;
+    setItems((list) => {
+      // The same card, finish, condition and language again: one line with more copies.
+      const same = list.find((i) => i.cardId === card.id && i.finish === finish && i.condition === condition && i.language === language);
+      if (same) return list.map((i) => (i === same ? { ...i, quantity: i.quantity + qty } : i));
+      const item: QuickAddItem = { key: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, cardId: card.id, name: card.name, set: card.set, collectorNumber: card.collector_number, quantity: qty, finish, condition, language };
+      return [...list, item];
+    });
+    setCard(null);
+    setName(null);
+    setQty(1);
+    setFinish('nonfoil');
+  };
 
-  const add = async () => {
-    if (!card || !dest) return;
-    setBusy(true);
-    try {
-      let plan: AllocationPlan | undefined;
-      if (dest.type === 'bag') {
-        const slot = slotById.get(dest.id);
-        if (slot) plan = { chunks: [makeChunk(slot, 'existing', slot.physical + slot.reserved, 0, qty, Array(qty).fill(card.name))], newBags: [] };
-      }
-      const row = { row: { line: 1, name: card.name, quantity: qty, finish, condition, language, setCode: card.set, collectorNumber: card.collector_number }, card };
-      await commitImport({
-        rows: dest.type === 'binder' ? [] : [row],
-        binderRows: dest.type === 'binder' ? [row] : undefined,
-        source: 'quickadd',
-        targetMode: dest.type === 'bag' ? 'bag' : dest.type,
-        plan,
-      });
-      toast.show({
-        message: `Added ${qty}× ${card.name} to ${dest.type === 'bag' ? labelOf(dest.id) : dest.type === 'binder' ? 'the Binder' : 'Inbox'}`,
-        tone: 'success',
-        action: { label: 'Undo', onClick: async () => void (await undoLast()) },
-      });
-      setCard(null);
-      setName(null);
-      setQty(1);
-      setFinish('nonfoil');
-    } finally {
-      setBusy(false);
-    }
+  const total = items.reduce((s, i) => s + i.quantity, 0);
+  const value = items.reduce((s, i) => s + (unitPrice(cards?.get(i.cardId), i.finish, settings) ?? 0) * i.quantity, 0);
+
+  const sortList = () => {
+    const rows: ResolvedRow[] = items
+      .filter((i) => cards?.get(i.cardId))
+      .map((i, k) => ({
+        row: { line: k + 1, name: i.name, quantity: i.quantity, finish: i.finish, condition: i.condition, language: i.language, setCode: i.set, collectorNumber: i.collectorNumber, scryfallId: i.cardId },
+        card: cards!.get(i.cardId),
+        status: 'exact',
+      }));
+    navigate('/import', { state: { quickAddRows: rows } });
   };
 
   return (
     <div className="mx-auto max-w-lg">
       <PageHeader title="Quick add" back={() => navigate(-1)} />
+      <p className="mb-3 text-sm text-muted">Add cards to the list one by one, then sort them all at once into bags (or the Binder) with one set of instructions.</p>
       <div className="flex flex-col gap-4">
         <section>
           <div className="section-title mb-1.5">1 · Card</div>
@@ -97,7 +90,7 @@ export default function QuickAdd() {
             {card ? (
               <div className="card flex items-center gap-3 p-2">
                 <div className="w-16">
-                  <CardImage card={card} />
+                  <CardImage card={card} lang={language} />
                 </div>
                 <div className="min-w-0 flex-1 text-sm">
                   <div className="font-semibold">{card.name}</div>
@@ -119,12 +112,12 @@ export default function QuickAdd() {
           <>
             <section className="grid grid-cols-2 gap-3">
               <div>
-                <div className="section-title mb-1.5">3 · Quantity</div>
+                <div className="section-title mb-1.5">3 · Copies</div>
                 <div className="flex items-center gap-2">
                   <button className="icon-btn border border-line" aria-label="Fewer" onClick={() => setQty(Math.max(1, qty - 1))}>
                     <Icon name="minus" />
                   </button>
-                  <input className="input w-16 text-center" type="number" inputMode="numeric" min={1} value={qty} onChange={(e) => setQty(Math.max(1, Number(e.target.value) || 1))} aria-label="Quantity" />
+                  <input className="input w-16 text-center" type="number" inputMode="numeric" min={1} value={qty} onChange={(e) => setQty(Math.max(1, Number(e.target.value) || 1))} aria-label="Copies" />
                   <button className="icon-btn border border-line" aria-label="More" onClick={() => setQty(qty + 1)}>
                     <Icon name="plus" />
                   </button>
@@ -143,7 +136,7 @@ export default function QuickAdd() {
                 </div>
               </div>
             </section>
-            <details className="text-sm">
+            <details className="text-sm" open={condition !== 'NM' || language !== 'en'}>
               <summary className="cursor-pointer text-muted">
                 Condition {condition} · Language {languageName(language)}
               </summary>
@@ -156,23 +149,66 @@ export default function QuickAdd() {
                 <LanguageSelect value={language} onChange={setLanguage} />
               </div>
             </details>
-            <section>
-              <div className="section-title mb-1.5">4 · Bag</div>
-              {suggestion && (dest?.id !== suggestion.id || dest.type !== 'bag') && (
-                <button className="btn mb-2 w-full justify-start" onClick={() => setDest({ type: 'bag', id: suggestion.id })}>
-                  Suggested: <BagLabel label={labelOf(suggestion.id)} size="sm" />
-                  <span className="text-xs text-muted">
-                    {suggestion.physical + suggestion.reserved}/{suggestion.capacity}
-                  </span>
-                </button>
-              )}
-              <BagPicker value={dest} onChange={setDest} label="Put it in" />
-              {dest?.type === 'inbox' && dest.id === INBOX_ID && <p className="mt-1 text-xs text-muted">Goes to the Inbox until you place it.</p>}
-            </section>
-            <button className="btn btn-primary sticky bottom-[72px] z-10 w-full text-base min-[900px]:bottom-4" disabled={busy || !dest} onClick={add}>
-              <Icon name="plus" /> Add {qty}× {card.name}
+            <button className="btn btn-primary w-full text-base" onClick={addToList}>
+              <Icon name="plus" /> Add {qty}× {card.name} to the list
             </button>
           </>
+        )}
+
+        <section aria-label="Cards to add">
+          <div className="mb-1.5 flex items-baseline gap-2">
+            <h2 className="section-title flex-1">
+              Your list · {total} card{total === 1 ? '' : 's'}
+              {total > 0 && ` · ${formatMoney(value, settings.currency)}`}
+            </h2>
+            {items.length > 0 && (
+              <button className="btn btn-ghost btn-sm" onClick={() => window.confirm('Clear the whole list?') && setItems(() => [])}>
+                Clear
+              </button>
+            )}
+          </div>
+          {items.length === 0 ? (
+            <p className="card p-4 text-sm text-muted">Nothing on the list yet. Cards you add show up here; nothing goes into your collection until you sort the list.</p>
+          ) : (
+            <ul className="card divide-y divide-line">
+              {items.map((i) => {
+                const c = cards?.get(i.cardId);
+                return (
+                  <li key={i.key} className="flex items-center gap-3 px-3 py-2">
+                    <div className="w-10 shrink-0">
+                      <CardImage card={c} name={i.name} lang={i.language} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span className="truncate text-sm font-medium">{i.name}</span>
+                        <FoilMark finish={i.finish} />
+                        <LangMark language={i.language} />
+                      </div>
+                      <div className="truncate text-xs text-muted">
+                        <span className="uppercase">{i.set}</span> #{i.collectorNumber}
+                        {i.condition !== 'NM' && ` · ${i.condition}`} · {formatMoney(unitPrice(c, i.finish, settings), settings.currency)}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button className="icon-btn h-9 w-9 border border-line" aria-label={`One fewer ${i.name}`} onClick={() => setItems((list) => list.map((x) => (x.key === i.key ? { ...x, quantity: x.quantity - 1 } : x)).filter((x) => x.quantity > 0))}>
+                        <Icon name="minus" size={16} />
+                      </button>
+                      <span className="w-6 text-center text-sm font-semibold tabular-nums">{i.quantity}</span>
+                      <button className="icon-btn h-9 w-9 border border-line" aria-label={`One more ${i.name}`} onClick={() => setItems((list) => list.map((x) => (x.key === i.key ? { ...x, quantity: x.quantity + 1 } : x)))}>
+                        <Icon name="plus" size={16} />
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+
+        {items.length > 0 && (
+          <button className="btn btn-primary sticky bottom-[72px] z-10 w-full text-base min-[900px]:bottom-4" onClick={sortList}>
+            <Icon name="box" /> {total === 1 ? 'Sort this card…' : `Sort these ${total} cards…`}
+          </button>
         )}
       </div>
     </div>
