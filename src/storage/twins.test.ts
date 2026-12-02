@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CachedCard } from '../db/types';
-import { describeTwinPull, splitForTwins, twinKey, type TwinHome } from './twins';
+import { describeTwinPull, sameNameKey, splitForTwins, twinKey, type TwinHome } from './twins';
 
 const card = (id: string, name: string) => ({ id, name }) as CachedCard;
 const sol = card('sol', 'Sol Ring');
@@ -45,5 +45,30 @@ describe('cards joining their twins', () => {
       [1, 1, 'A'],
       [2, 2, 'B'],
     ]);
+  });
+});
+
+describe('cards joining the same card in another printing', () => {
+  it('goes next to an exact copy first, else next to another printing of the card', () => {
+    const solA = { id: 'sol-a', name: 'Sol Ring', oracle_id: 'o-sol' } as CachedCard;
+    const solB = { id: 'sol-b', name: 'Sol Ring', oracle_id: 'o-sol' } as CachedCard;
+    const homes = new Map<string, TwinHome[]>([
+      [sameNameKey(solA), [{ bagId: 'other-printing', label: 'B1-R2-01', free: 3 }]],
+      [twinKey('sol-b', 'nonfoil', 'en'), [{ bagId: 'exact', label: 'B1-R1-01', free: 1 }]],
+    ]);
+    const r = splitForTwins(
+      [
+        { quantity: 1, card: solA, finish: 'nonfoil', language: 'en' },
+        { quantity: 2, card: solB, finish: 'nonfoil', language: 'en' },
+      ],
+      homes,
+    );
+    // Sol Ring A has no exact copy: next to the other printing. Sol Ring B: exact copy first (room for 1), then the other printing.
+    expect(r.picks.map((p) => [p.from, p.to, p.label])).toEqual([
+      [1, 1, 'B1-R2-01'],
+      [2, 2, 'B1-R1-01'],
+      [3, 3, 'B1-R2-01'],
+    ]);
+    expect(r.rest).toEqual([0, 0]);
   });
 });

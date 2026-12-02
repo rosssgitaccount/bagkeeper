@@ -128,9 +128,11 @@ export async function write<T>(fn: (w: WriteContext) => Promise<T>, opts: WriteO
     const w = new WriteContext(recording);
     const value = await fn(w);
     if (recording && w.changes.length) {
+      // Strictly after the previous change, so two changes in the same millisecond still undo newest first.
+      const newest = (await db.history.orderBy('at').last())?.at ?? 0;
       const item: HistoryItem = {
         id: uuid(),
-        at: w.now,
+        at: Math.max(w.now, newest + 1),
         label: opts.label!,
         kind: opts.kind ?? 'action',
         changes: w.changes,

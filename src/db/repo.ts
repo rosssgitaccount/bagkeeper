@@ -690,7 +690,10 @@ export async function editEntry(entryId: string, patch: Partial<Pick<Entry, 'scr
         await w.remove('entries', e.id);
       } else {
         const here = await db.entries.where('[locationType+locationId]').equals([e.locationType, e.locationId]).toArray();
-        const dup = here.find((x) => x.id !== e.id && mergeKey(x) === mergeKey(next));
+        // In a bag (or the Inbox) a stack keeps its place even when it now matches another stack: the
+        // card is physically where it is, so it's only joined with the other one when you move it there.
+        const placed = e.locationType === 'bag' || e.locationType === 'inbox';
+        const dup = placed ? undefined : here.find((x) => x.id !== e.id && mergeKey(x) === mergeKey(next));
         if (dup) {
           await w.remove('entries', e.id);
           // In a binder the edited card keeps its pocket(s) after joining the other stack.
@@ -701,6 +704,34 @@ export async function editEntry(entryId: string, patch: Partial<Pick<Entry, 'scr
       if (e.locationType === 'bag' && next.quantity < e.quantity) await reopenBags(w, [e.locationId]);
     }, { label: 'Edit card', kind: 'edit' }),
   );
+}
+
+/**
+ * Moves a stack in a bag (or the Inbox) to right behind another stack there (e.g. the same card in
+ * another printing), so the same cards sit together. An identical stack takes the copies instead.
+ * Returns the moved (or merged-into) stack's id.
+ */
+export async function moveStackNextTo(entryId: string, targetId: string): Promise<string | null> {
+  const [e, target] = await Promise.all([db.entries.get(entryId), db.entries.get(targetId)]);
+  if (!e || !target || e.id === target.id || e.locationType !== target.locationType || e.locationId !== target.locationId) return null;
+  const here = (await db.entries.where('[locationType+locationId]').equals([e.locationType, e.locationId]).toArray()).filter((x) => x.id !== e.id).sort(bagOrder);
+  const k = here.findIndex((x) => x.id === target.id);
+  const after = here[k + 1];
+  const tSeq = target.bagSeq ?? 0;
+  const seq = after ? (tSeq + (after.bagSeq ?? tSeq + 1)) / 2 : tSeq + 1;
+  const card = await db.cardCache.get(e.scryfallId);
+  let result: string = e.id;
+  await write(
+    async (w) => {
+      if (mergeKey(target) === mergeKey(e)) {
+        await w.put('entries', { ...target, quantity: target.quantity + e.quantity, tags: [...new Set([...target.tags, ...e.tags])] });
+        await w.remove('entries', e.id);
+        result = target.id;
+      } else await w.put('entries', { ...e, bagSeq: seq });
+    },
+    { label: `Move ${card?.name ?? 'a card'} next to the same card`, kind: 'move' },
+  );
+  return result;
 }
 
 /** Whether a stack in a bag has been checked card by card. */
@@ -930,7 +961,13 @@ export async function commitImport(input: CommitImportInput): Promise<ImportBatc
     }
     if (twinRows.length) {
       for (const r of twinRows) {
-        const twin = (await db.entries.where('[locationType+locationId]').equals(['bag', r.bagId]).toArray()).find((e) => e.scryfallId === r.card.id && e.finish === r.row.finish && e.language === r.row.language);
+        const inBag = await db.entries.where('[locationType+locationId]').equals(['bag', r.bagId]).toArray();
+        const bagCards = await db.cardCache.bulkGet(inBag.map((e) => e.scryfallId));
+        const same = (c?: CachedCard) => (c ? c.oracle_id ?? nameKey(c.name) : '');
+        // Next to an identical copy, else next to the same card in another printing.
+        const twin =
+          inBag.find((e) => e.scryfallId === r.card.id && e.finish === r.row.finish && e.language === r.row.language) ??
+          inBag.find((_, i) => same(bagCards[i]) === same(r.card));
         const { entry, created } = await addToLocation(w, fieldsFor(r), r.row.quantity, 'bag', r.bagId);
         // A new stack (e.g. another condition) sits right behind its twin rather than at the back of the bag.
         if (created && twin && twin.id !== entry.id) await w.put('entries', { ...entry, bagSeq: (twin.bagSeq ?? 0) + 0.5 });

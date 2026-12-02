@@ -1,10 +1,16 @@
-// "Twins": when a card in a new stack has an identical copy (same printing, finish and language) in a
-// bag that still has room, it's pulled out of the stack and goes into that bag next to its twin,
-// instead of wherever the stack happens to be bagged.
+// "Twins": when a card in a new stack has an identical copy (same printing, finish and language), or
+// failing that the same card in another printing, in a bag that still has room, it's pulled out of the
+// stack and goes into that bag next to it, instead of wherever the stack happens to be bagged.
 import type { CachedCard, Finish } from '../db/types';
+import { nameKey } from '../lib/text';
 
 export function twinKey(scryfallId: string, finish: Finish, language: string): string {
   return `${scryfallId}|${finish}|${language || 'en'}`;
+}
+
+/** The same card in any printing (homes keyed this way take cards that aren't exact copies). */
+export function sameNameKey(card: Pick<CachedCard, 'oracle_id' | 'name'>): string {
+  return `name:${card.oracle_id ?? nameKey(card.name)}`;
 }
 
 /** A bag that already holds a card, with the room it has left. */
@@ -47,8 +53,10 @@ export function splitForTwins(rows: TwinRow[], homes: Map<string, TwinHome[]>): 
   let pos = 0;
   rows.forEach((r, rowIndex) => {
     let taken = 0;
-    const key = r.card ? twinKey(r.card.id, r.finish, r.language) : '';
-    for (const h of homes.get(key) ?? []) {
+    // Exact copies first, then the same card in another printing.
+    const exact = r.card ? homes.get(twinKey(r.card.id, r.finish, r.language)) ?? [] : [];
+    const same = r.card ? (homes.get(sameNameKey(r.card)) ?? []).filter((h) => !exact.some((x) => x.bagId === h.bagId)) : [];
+    for (const h of [...exact, ...same]) {
       const room = free.get(h.bagId) ?? 0;
       if (taken >= r.quantity) break;
       if (room <= 0) continue;

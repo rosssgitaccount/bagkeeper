@@ -12,6 +12,7 @@ import {
   onBagsBecameLow,
   returnDeck,
   reverseBagOrder,
+  moveStackNextTo,
   addWish,
   fulfillWish,
   setStackOrder,
@@ -39,6 +40,7 @@ import {
 import { exportBackup, importBackup, parseBackup, clearLocalDatabase, exportManaBoxCsv, exportMoxfieldCsv } from './backup';
 import type { CachedCard, Entry } from './types';
 import { autoFill } from '../import/allocator';
+import { findTwin } from '../storage/grouping';
 import { computeSlotBags, toSlotBoxes } from '../storage/slots';
 import { parseManaBox } from '../import/csv';
 import manaboxCsv from '../import/__fixtures__/manabox.csv?raw';
@@ -386,7 +388,7 @@ describe('bag order backfill', () => {
 });
 
 describe('editing a stack in a bag', () => {
-  it('changes version, finish, condition and quantity, merges with a matching stack, and removes at 0', async () => {
+  it('changes version, finish, condition and quantity, keeps its place when it matches another stack, and removes at 0', async () => {
     const box = await createBox({ type: 'monster3200' });
     const bag = await createBag({ boxId: box.id, row: 1 });
     const add = (id: string, finish: 'nonfoil' | 'foil') =>
@@ -395,8 +397,12 @@ describe('editing a stack in a bag', () => {
     await add('m20-shock', 'foil');
     await editEntry(a.entry.id, { condition: 'LP', quantity: 2 });
     expect((await db.entries.get(a.entry.id))).toMatchObject({ condition: 'LP', quantity: 2 });
-    // becomes identical to the other stack, so they merge
+    // Becomes identical to the other stack: it stays where it is (the card hasn't moved yet)…
     await editEntry(a.entry.id, { scryfallId: 'm20-shock', finish: 'foil', condition: 'NM' });
+    expect(await entriesAt('bag', bag.id)).toHaveLength(2);
+    // …until you move it there, which joins the two.
+    const other = (await entriesAt('bag', bag.id)).find((e) => e.id !== a.entry.id)!;
+    await moveStackNextTo(a.entry.id, other.id);
     const here = await entriesAt('bag', bag.id);
     expect(here).toHaveLength(1);
     expect(here[0]).toMatchObject({ scryfallId: 'm20-shock', finish: 'foil', quantity: 3 });
@@ -707,5 +713,33 @@ describe('cards joining their twins on import', () => {
     // Undoing the import takes the twin copy back out too.
     await undoImport(batch.id);
     expect((await entriesAt('bag', home.id))[0]).toMatchObject({ quantity: 1 });
+  });
+});
+
+describe('keeping the same card together in a bag', () => {
+  it('finds a same-name card elsewhere in the bag and moves a stack right behind it', async () => {
+    await db.cardCache.bulkPut([card('sol1', 'Sol Ring', { oracle_id: 'o-sol' }), card('sol2', 'Sol Ring', { oracle_id: 'o-sol' }), card('opt', 'Opt'), card('bolt', 'Lightning Bolt')]);
+    const box = await createBox({ type: 'monster3200' });
+    const bag = await createBag({ boxId: box.id, row: 1 });
+    const ids: string[] = [];
+    for (const id of ['sol1', 'opt', 'bolt', 'sol2']) {
+      const r = await write((w) => addToLocation(w, { scryfallId: id, finish: 'nonfoil', condition: 'NM', language: 'en' }, 1, 'bag', bag.id));
+      ids.push(r.entry.id);
+    }
+    const ordered = async () => {
+      const es = (await entriesAt('bag', bag.id)).sort(bagOrder);
+      const cs = await db.cardCache.bulkGet(es.map((e) => e.scryfallId));
+      return es.map((entry, i) => ({ entry, card: cs[i], name: cs[i]!.name, nameNorm: '', groupKey: '', locationLabel: '', locSort: 0 }));
+    };
+    // The first Sol Ring's twin (another printing) is further back.
+    expect(findTwin(await ordered(), ids[0])).toMatchObject({ direction: 'later', twin: { entry: { id: ids[3] } } });
+    expect(findTwin(await ordered(), ids[3])).toMatchObject({ direction: 'earlier' });
+    expect(findTwin(await ordered(), ids[1])).toBeNull();
+    // Set it aside: it now sits right behind the other Sol Ring.
+    await moveStackNextTo(ids[0], ids[3]);
+    expect((await ordered()).map((i) => i.entry.scryfallId)).toEqual(['opt', 'bolt', 'sol2', 'sol1']);
+    expect(findTwin(await ordered(), ids[0])).toBeNull();
+    await undoLast();
+    expect((await ordered()).map((i) => i.entry.scryfallId)).toEqual(['sol1', 'opt', 'bolt', 'sol2']);
   });
 });

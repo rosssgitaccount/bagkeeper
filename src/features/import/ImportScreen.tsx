@@ -29,7 +29,7 @@ import { describeChunk } from '../../storage/model';
 import { formatLabel } from '../../lib/labels';
 import { usdPrice } from '../../lib/format';
 import { describeBinderPull, splitForBinder } from '../../storage/binder';
-import { describeTwinPull, splitForTwins, twinKey, type TwinHome } from '../../storage/twins';
+import { describeTwinPull, sameNameKey, splitForTwins, twinKey, type TwinHome } from '../../storage/twins';
 import { freeSpace } from '../../storage/model';
 import { Dialog } from '../../components/Dialog';
 import { clearQuickAddList } from './quickAddList';
@@ -72,7 +72,7 @@ function RowFixer({ row, onFix, onClose }: { row: ReviewRow; onFix: (r: ReviewRo
 }
 
 export default function ImportScreen() {
-  const { boxes, labelOf, settings, slots, entries } = useCollection();
+  const { boxes, labelOf, settings, slots, entries, cards } = useCollection();
   const toast = useToast();
   const navigate = useNavigate();
   const online = useOnline();
@@ -134,14 +134,16 @@ export default function ImportScreen() {
       if (e.locationType !== 'bag') continue;
       const sl = slotById.get(e.locationId);
       if (!sl || sl.status !== 'open' || freeSpace(sl) <= 0) continue;
-      const key = twinKey(e.scryfallId, e.finish, e.language);
-      const list = homes.get(key) ?? [];
-      if (!list.some((h) => h.bagId === sl.id)) list.push({ bagId: sl.id, label: labelOf(sl.id), free: freeSpace(sl) });
-      homes.set(key, list);
+      const card = cards.get(e.scryfallId);
+      for (const key of [twinKey(e.scryfallId, e.finish, e.language), ...(card ? [sameNameKey(card)] : [])]) {
+        const list = homes.get(key) ?? [];
+        if (!list.some((h) => h.bagId === sl.id)) list.push({ bagId: sl.id, label: labelOf(sl.id), free: freeSpace(sl) });
+        homes.set(key, list);
+      }
     }
     for (const list of homes.values()) list.sort((a, b) => b.free - a.free);
     return homes;
-  }, [twinsOn, entries, slots, labelOf]);
+  }, [twinsOn, entries, slots, labelOf, cards]);
   const twinSplit = useMemo(() => splitForTwins(stackRows.map((r) => ({ quantity: r.row.quantity, card: r.card, finish: r.row.finish, language: r.row.language })), twinHomes), [stackRows, twinHomes]);
   const twinCount = twinSplit.picks.reduce((s, p) => s + p.quantity, 0);
   const bagRows = useMemo(() => stackRows.map((r, i) => (twinSplit.rest[i] === r.row.quantity ? r : { ...r, row: { ...r.row, quantity: twinSplit.rest[i] } })).filter((r) => r.row.quantity > 0), [stackRows, twinSplit]);
@@ -461,7 +463,7 @@ export default function ImportScreen() {
                 <input type="checkbox" className="h-5 w-5 accent-[rgb(var(--accent))]" checked={useTwins} onChange={(e) => setUseTwins(e.target.checked)} />
                 <span className="text-sm">
                   <span className="font-semibold">Put cards with the same card already in a bag</span>
-                  <span className="block text-xs text-muted">When a bag that has room already holds an identical copy (same printing, finish and language), the card goes next to it.</span>
+                  <span className="block text-xs text-muted">When a bag that has room already holds the same card (an identical copy first, otherwise another printing), the card goes next to it.</span>
                 </span>
               </label>
               {twinsOn &&

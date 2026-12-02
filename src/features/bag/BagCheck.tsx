@@ -4,7 +4,8 @@ import { FoilMark } from '../../components/FoilMark';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import { useCollection, useOnline } from '../../db/hooks';
-import { editCopies, markEntriesChecked, removeOneCopy } from '../../db/repo';
+import { editCopies, markEntriesChecked, moveStackNextTo, removeOneCopy } from '../../db/repo';
+import { findTwin } from '../../storage/grouping';
 import { undoLast } from '../../db/write';
 import { CONDITIONS, FINISHES, type Entry } from '../../db/types';
 import { LangMark, LanguageButtons } from '../../components/LanguagePicker';
@@ -72,6 +73,11 @@ export function BagCheck({
   const touchX = useRef<number | null>(null);
   // Printings per card name, so codes said on their own don't refetch them every time.
   const printsCache = useRef(new Map<string, ScryfallCard[]>());
+  // Keeping the same card together: stacks you chose to leave where they are, cards you set aside
+  // (to go behind another copy further back), and where to continue after a move.
+  const [leftAlone, setLeftAlone] = useState<Set<string>>(new Set());
+  const [aside, setAside] = useState<{ id: string; name: string; twinId: string; merged: boolean }[]>([]);
+  const [jump, setJump] = useState<{ to: string | null } | null>(null);
 
   const allSlides: Slide[] = useMemo(() => {
     const out: Slide[] = [];
@@ -85,6 +91,14 @@ export function BagCheck({
   }, [allSlides, entryIds, extraIds]);
   const bagTotal = allSlides.length;
   const total = slides.length;
+  // After a card moved, carry on with the card that was next (its index may have shifted).
+  useEffect(() => {
+    if (!jump) return;
+    const k = jump.to ? slides.findIndex((sl) => sl.item.entry.id === jump.to) : -1;
+    setIndex(k >= 0 ? k : Math.max(0, Math.min(index, slides.length - 1)));
+    setJump(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slides]);
   const at = Math.min(index, Math.max(0, total - 1));
   const slide = slides[at];
 
@@ -97,6 +111,8 @@ export function BagCheck({
 
   const go = (d: number) => {
     if (d > 0) markPassed();
+    // Past a card that set-aside cards were waiting for: they're in place now.
+    if (d > 0 && slides[at]) setAside((list) => list.filter((a) => a.twinId !== slides[at].item.entry.id || slides[at + 1]?.item.entry.id === a.twinId));
     setPicking(false);
     setPickerFilter('');
     setAllCopies(false);
@@ -172,6 +188,36 @@ export function BagCheck({
         tone: 'success',
         action: { label: 'Undo', onClick: async () => void (await undoLast()) },
       });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Same card elsewhere in this bag (any printing), unless you chose to leave this one where it is.
+  const twin = leftAlone.has(e.id) ? null : findTwin(items, e.id);
+  const posOf = (id: string, last = false) => {
+    const list = allSlides.filter((sl) => sl.item.entry.id === id);
+    return (last ? list[list.length - 1] : list[0])?.pos ?? 0;
+  };
+  const waiting = aside.filter((a) => a.twinId === e.id);
+  const moveToTwin = async () => {
+    if (!twin) return;
+    setBusy(true);
+    try {
+      const k = items.findIndex((x) => x.entry.id === e.id);
+      const nextId = items[k + 1]?.entry.id ?? null;
+      const twinPos = posOf(twin.twin.entry.id, true);
+      const result = await moveStackNextTo(e.id, twin.twin.entry.id);
+      if (!result) return;
+      const merged = result === twin.twin.entry.id;
+      const what = stack > 1 ? `these ${stack} ${item.name}` : item.name;
+      if (twin.direction === 'later') {
+        setAside((list) => [...list, { id: result, name: what, twinId: twin.twin.entry.id, merged }]);
+        toast.show({ message: `Set aside: ${what}. It goes right behind the other ${twin.twin.name} (now #${twinPos - stack}) when you get there.`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+      } else {
+        toast.show({ message: `✓ ${what} now sits right behind #${twinPos} (it's #${twinPos + 1}${stack > 1 ? `–${twinPos + stack}` : ''}).`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+      }
+      setJump({ to: nextId });
     } finally {
       setBusy(false);
     }
@@ -372,6 +418,41 @@ export function BagCheck({
                   {slide.copy === stack ? ' (last one)' : ''}
                 </div>
               )}
+            </div>
+          )}
+          {waiting.length > 0 && slide.copy === stack && (
+            <div className="rounded-lg border-2 border-accent bg-accent/15 p-3 text-sm" role="status">
+              <div className="font-bold text-accent">📥 Put the {waiting.length > 1 || waiting.some((w) => w.name.startsWith('these ')) ? 'cards' : 'card'} you set aside here</div>
+              <div className="mt-1">
+                {waiting.map((a) => a.name).join(', ')}: right behind this card{waiting.some((a) => a.merged) ? ' (the same printing, so it joins this stack)' : ''}, as #{slide.pos + 1}. The next card on screen is {waiting.length > 1 ? 'the first of them' : 'it'}.
+              </div>
+            </div>
+          )}
+          {twin && (
+            <div className="rounded-lg border-2 border-sky-500 bg-sky-500/10 p-3 text-sm" role="note">
+              {twin.direction === 'earlier' ? (
+                <>
+                  <div className="font-bold text-sky-400">↩ Same card at #{posOf(twin.twin.entry.id, true)}</div>
+                  <div className="mt-1">
+                    #{posOf(twin.twin.entry.id, true)} is also {twin.twin.name} ({twin.twin.card?.set.toUpperCase()} #{twin.twin.card?.collector_number}). Take {stack > 1 ? `these ${stack}` : 'this card'} out and put {stack > 1 ? 'them' : 'it'} right behind it, so the same cards sit together.
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="font-bold text-sky-400">↪ Same card further back, at #{posOf(twin.twin.entry.id)}</div>
+                  <div className="mt-1">
+                    #{posOf(twin.twin.entry.id)} is also {twin.twin.name} ({twin.twin.card?.set.toUpperCase()} #{twin.twin.card?.collector_number}). Take {stack > 1 ? `these ${stack}` : 'this card'} out and <b>set {stack > 1 ? 'them' : 'it'} aside</b>; when you get to #{posOf(twin.twin.entry.id)}, you'll be told to put {stack > 1 ? 'them' : 'it'} right behind it.
+                  </div>
+                </>
+              )}
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => void moveToTwin()}>
+                  {twin.direction === 'earlier' ? `Done, it's behind #${posOf(twin.twin.entry.id, true)}` : 'Set aside'}
+                </button>
+                <button className="btn btn-sm" onClick={() => setLeftAlone((x) => new Set([...x, e.id]))}>
+                  Leave it here
+                </button>
+              </div>
             </div>
           )}
           </div>
