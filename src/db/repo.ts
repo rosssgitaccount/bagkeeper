@@ -33,7 +33,7 @@ import type { CachedCard } from './types';
 import { renumberRow as planRenumber } from '../storage/planner';
 import { nameKey } from '../lib/text';
 import { bindersOf } from '../storage/binderDefs';
-import { arrangeAll, arrangePart, fillPockets, type ArrangeScope } from '../storage/binderSlots';
+import { arrangeAll, arrangePart, fillPockets, movePocket, type ArrangeScope } from '../storage/binderSlots';
 import type { SearchItem } from '../search/matcher';
 
 // ---------------------------------------------------------------- settings
@@ -536,6 +536,13 @@ export async function rearrangeBinder(binderId: string): Promise<number> {
   const all = arrangeAll(items, binder);
   for (const i of items) if (!all.has(i.entry.id)) all.set(i.entry.id, []);
   return savePockets(all, `Re-arrange ${binder.name}`);
+}
+
+/** Moves the card in one pocket to another (swapping when that pocket has a card). Undoable. */
+export async function moveBinderPocket(binderId: string, from: number, to: number): Promise<number> {
+  const binder = bindersOf(await getSettings()).find((b) => b.id === binderId);
+  if (!binder) return 0;
+  return savePockets(movePocket(await binderItems(binderId), binder, from, to), `Move a card in ${binder.name}`);
 }
 
 /** Lays out again one page or one section of a binder; every other card keeps its pocket. */

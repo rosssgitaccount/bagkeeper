@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useCollection, useSessionState } from '../../db/hooks';
 import type { BinderDef, BinderPlan, Settings } from '../../db/types';
-import { fillBinderPockets, rearrangeBinder, rearrangeBinderPart } from '../../db/repo';
+import { fillBinderPockets, moveBinderPocket, rearrangeBinder, rearrangeBinderPart } from '../../db/repo';
 import { undoLast } from '../../db/write';
 import { CardImage } from '../../components/CardImage';
 import { FoilMark } from '../../components/FoilMark';
@@ -31,16 +31,41 @@ function useWide(): boolean {
   return wide;
 }
 
-function PocketView({ pocket, cols, matched, dim, flagged, onOpen }: { pocket?: Pocket; cols: number; matched: boolean; dim: boolean; flagged: boolean; onOpen: () => void }) {
-  if (!pocket) return <div className={`aspect-[488/680] rounded-[4.75%] border border-dashed border-line/80 bg-surface/40 ${dim ? 'opacity-30' : ''}`} aria-label="Empty pocket" />;
+interface PocketDrag {
+  slot: number;
+  moveMode: boolean;
+  /** This pocket's card is the one picked up (tap-to-move) or being dragged. */
+  lifted: boolean;
+  /** A dragged card would land here. */
+  target: boolean;
+  onPointerDown: (e: React.PointerEvent<HTMLElement>, slot: number, filled: boolean) => void;
+  onTap: (slot: number, filled: boolean) => boolean;
+}
+
+function PocketView({ pocket, cols, matched, dim, flagged, onOpen, drag }: { pocket?: Pocket; cols: number; matched: boolean; dim: boolean; flagged: boolean; onOpen: () => void; drag: PocketDrag }) {
+  const targetRing = drag.target ? 'ring-4 ring-accent ring-offset-2 ring-offset-surface' : '';
+  if (!pocket) {
+    const cls = `block aspect-[488/680] w-full rounded-[4.75%] border border-dashed border-line/80 bg-surface/40 ${dim ? 'opacity-30' : ''} ${targetRing}`;
+    return drag.moveMode ? (
+      <button type="button" data-slot={drag.slot} className={cls} aria-label="Empty pocket: move the picked card here" onClick={() => drag.onTap(drag.slot, false)} style={{ touchAction: 'none' }} />
+    ) : (
+      <div data-slot={drag.slot} className={cls} aria-label="Empty pocket" />
+    );
+  }
   const i = pocket.item;
-  const ring = matched ? 'ring-4 ring-accent' : flagged ? 'ring-2 ring-warn' : '';
+  const ring = drag.target ? targetRing : drag.lifted ? 'ring-4 ring-accent' : matched ? 'ring-4 ring-accent' : flagged ? 'ring-2 ring-warn' : '';
   return (
     <button
       type="button"
-      onClick={onOpen}
-      aria-label={`Show ${i.name}`}
-      className={`relative block w-full rounded-[4.75%] text-left transition-opacity ${ring} ${dim ? 'opacity-30' : ''}`}
+      data-slot={drag.slot}
+      onPointerDown={(e) => drag.onPointerDown(e, drag.slot, true)}
+      onClick={() => {
+        if (!drag.onTap(drag.slot, true)) onOpen();
+      }}
+      onDragStart={(e) => e.preventDefault()}
+      aria-label={drag.moveMode ? `Pick up ${i.name}` : `Show ${i.name}`}
+      style={drag.moveMode ? { touchAction: 'none' } : undefined}
+      className={`relative block w-full select-none rounded-[4.75%] text-left transition-opacity ${ring} ${dim || drag.lifted ? 'opacity-40' : ''} ${drag.moveMode ? 'cursor-grab' : ''}`}
       title={`${i.name}${pocket.quantity > 1 ? ` ×${pocket.quantity}` : ''} · ${i.card?.set.toUpperCase()} #${i.card?.collector_number}${flagged ? ' · could leave the binder' : ''}`}
     >
       <CardImage card={i.card} name={i.name} size={cols <= 3 ? 'normal' : 'small'} lang={i.entry.language} />
@@ -103,7 +128,7 @@ function ViewerSlide({ v, binder, settings, onEdit }: { v: Viewed; binder: Binde
   );
 }
 
-function Page({ number, pockets, sections, binder, settings, query, flaggedIds, onOpen }: { number: number; pockets: (Pocket | undefined)[]; sections: string[]; binder: BinderDef; settings: Settings; query: string; flaggedIds: Set<string>; onOpen: (page: number, index: number) => void }) {
+function Page({ number, pockets, sections, binder, settings, query, flaggedIds, onOpen, dragFor }: { number: number; pockets: (Pocket | undefined)[]; sections: string[]; binder: BinderDef; settings: Settings; query: string; flaggedIds: Set<string>; onOpen: (page: number, index: number) => void; dragFor: (slot: number) => PocketDrag }) {
   const value = pockets.reduce((s, p) => s + (p ? (unitPrice(p.item.card, p.item.entry.finish, settings) ?? 0) * p.quantity : 0), 0);
   return (
     <div className="min-w-0 flex-1">
@@ -117,7 +142,8 @@ function Page({ number, pockets, sections, binder, settings, query, flaggedIds, 
       <div className="mx-auto grid gap-1.5 rounded-xl border border-line bg-raised/60 p-2" style={{ gridTemplateColumns: `repeat(${binder.cols}, minmax(0, 1fr))`, maxWidth: `${Math.max(binder.cols, 2) * 16}rem` }}>
         {pockets.map((p, k) => {
           const matched = Boolean(query && p && normalizeName(p.item.name).includes(query));
-          return <PocketView key={k} pocket={p} cols={binder.cols} matched={matched} dim={Boolean(query) && !matched} flagged={Boolean(p && flaggedIds.has(p.item.entry.id))} onOpen={() => onOpen(number, k)} />;
+          const slot = (number - 1) * pockets.length + k;
+          return <PocketView key={k} pocket={p} cols={binder.cols} matched={matched} dim={Boolean(query) && !matched} flagged={Boolean(p && flaggedIds.has(p.item.entry.id))} onOpen={() => onOpen(number, k)} drag={dragFor(slot)} />;
         })}
       </div>
     </div>
@@ -240,6 +266,14 @@ export function BinderPages({ binder, items, onEdit }: { binder: BinderDef; item
   const [arrangeSection, setArrangeSection] = useState('');
   const per = perPage(binder);
   const cap = capacityOf(binder);
+  // Moving cards by hand: drag with the mouse any time; with "Move cards" on, drag with a finger or
+  // tap a card and then tap where it goes. A card dropped on another swaps with it.
+  const [moveMode, setMoveMode] = useState(false);
+  const [picked, setPicked] = useState<number | null>(null);
+  const [drag, setDrag] = useState<{ from: number; x: number; y: number; over: number | null; flip: number } | null>(null);
+  const pending = useRef<{ from: number; x: number; y: number; id: number; active: boolean } | null>(null);
+  const suppressClick = useRef(false);
+  const flipTimer = useRef<number | null>(null);
 
   // Cards new to the binder (or stacks that changed size) get pockets; nothing else moves.
   const needsPockets = useMemo(() => fillPockets(items, binder).size > 0, [items, binder]);
@@ -249,7 +283,9 @@ export function BinderPages({ binder, items, onEdit }: { binder: BinderDef; item
 
   const layout = useMemo(() => pagesFromSlots(items, binder), [items, binder]);
   const { pages } = layout;
-  const pageCount = Math.max(1, pages.length);
+  // While moving cards in a ring binder, one more empty page at the end to move cards onto.
+  const extraPage = moveMode && binder.type !== 'fixed' && (!cap || (pages.length + 1) * per <= cap) ? 1 : 0;
+  const pageCount = Math.max(1, pages.length + extraPage);
   const filled = pages.reduce((s, p) => s + p.pockets.filter(Boolean).length, 0);
   // Every filled pocket in binder order, for the card viewer's Previous / Next.
   const viewList = useMemo<Viewed[]>(() => pages.flatMap((p, pi) => p.pockets.map((pocket, index) => (pocket ? { pocket, page: pi + 1, index } : null)).filter((x): x is Viewed => x !== null)), [pages]);
@@ -311,6 +347,106 @@ export function BinderPages({ binder, items, onEdit }: { binder: BinderDef; item
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  const cardAt = (slot: number) => pages[Math.floor(slot / per)]?.pockets[slot % per];
+  const moveCard = async (from: number, to: number) => {
+    if (from === to) return;
+    const card = cardAt(from);
+    const changed = await moveBinderPocket(binder.id, from, to);
+    if (!changed || !card) return;
+    const swapped = cardAt(to);
+    toast.show({
+      message: `${swapped ? `Swapped ${card.item.name} and ${swapped.item.name}` : `Moved ${card.item.name} to page ${Math.floor(to / per) + 1}, pocket ${(to % per) + 1}`}${binder.sort === 'custom' ? '' : '. Re-arrange would sort it back; for a layout of your own, pick Custom in Setup.'}`,
+      tone: 'success',
+      action: { label: 'Undo', onClick: async () => void (await undoLast()) },
+    });
+  };
+  const stopFlip = () => {
+    if (flipTimer.current !== null) window.clearTimeout(flipTimer.current);
+    flipTimer.current = null;
+  };
+  const onPocketPointerDown = (e: React.PointerEvent<HTMLElement>, slot: number, filled: boolean) => {
+    if (!filled) return;
+    // Mouse: drag any time. Finger or pen: only in "Move cards" (otherwise the page scrolls).
+    if (e.pointerType === 'mouse' ? e.button !== 0 : !moveMode) return;
+    pending.current = { from: slot, x: e.clientX, y: e.clientY, id: e.pointerId, active: false };
+  };
+  useEffect(() => {
+    const slotAt = (x: number, y: number) => {
+      const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-slot],[data-flip]');
+      return { slot: el?.dataset.slot !== undefined ? Number(el.dataset.slot) : null, flip: el?.dataset.flip ? Number(el.dataset.flip) : 0 };
+    };
+    const move = (e: PointerEvent) => {
+      const p = pending.current;
+      if (!p || e.pointerId !== p.id) return;
+      if (!p.active) {
+        if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < 6) return;
+        p.active = true;
+      }
+      e.preventDefault();
+      const { slot, flip } = slotAt(e.clientX, e.clientY);
+      // Held over the page arrows: turn the page (again every 0.7 s while held there).
+      if (flip) {
+        if (flipTimer.current === null) {
+          const turn = () => {
+            go(flip);
+            flipTimer.current = window.setTimeout(turn, 700);
+          };
+          flipTimer.current = window.setTimeout(turn, 500);
+        }
+      } else stopFlip();
+      setDrag({ from: p.from, x: e.clientX, y: e.clientY, over: slot, flip });
+    };
+    const up = (e: PointerEvent) => {
+      const p = pending.current;
+      if (!p || e.pointerId !== p.id) return;
+      pending.current = null;
+      stopFlip();
+      if (!p.active) return;
+      suppressClick.current = true;
+      window.setTimeout(() => (suppressClick.current = false), 0);
+      const { slot } = slotAt(e.clientX, e.clientY);
+      setDrag(null);
+      setPicked(null);
+      if (slot !== null && slot !== p.from) void moveCard(p.from, slot);
+    };
+    const cancel = (e: PointerEvent) => {
+      if (pending.current?.id !== e.pointerId) return;
+      pending.current = null;
+      stopFlip();
+      setDrag(null);
+    };
+    window.addEventListener('pointermove', move, { passive: false });
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
+    return () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancel);
+    };
+  });
+  /** Tap-to-move in "Move cards". Returns true when the tap was used (so the card viewer doesn't open). */
+  const onPocketTap = (slot: number, filled: boolean): boolean => {
+    if (suppressClick.current) return true;
+    if (!moveMode) return false;
+    if (picked === null) {
+      if (filled) setPicked(slot);
+    } else if (picked === slot) setPicked(null);
+    else {
+      void moveCard(picked, slot);
+      setPicked(null);
+    }
+    return true;
+  };
+  const dragFor = (slot: number): PocketDrag => ({
+    slot,
+    moveMode,
+    lifted: picked === slot || drag?.from === slot,
+    target: Boolean(drag && drag.over === slot && drag.from !== slot),
+    onPointerDown: onPocketPointerDown,
+    onTap: onPocketTap,
+  });
+  const dragged = drag ? cardAt(drag.from) : undefined;
+
   const arrangeScope: ArrangeScope | null = arrangeChoice.startsWith('page:') ? { page: Number(arrangeChoice.slice(5)) } : arrangeChoice === 'section' ? { section: arrangeSection } : null;
   const arrangeMoves = useMemo(() => {
     if (!confirmArrange) return 0;
@@ -371,6 +507,17 @@ export function BinderPages({ binder, items, onEdit }: { binder: BinderDef; item
             Pages per section
           </button>
         )}
+        <button
+          className={`btn btn-sm ${moveMode ? 'btn-primary' : ''}`}
+          disabled={!items.length}
+          aria-pressed={moveMode}
+          onClick={() => {
+            setMoveMode((m) => !m);
+            setPicked(null);
+          }}
+        >
+          <Icon name="move" size={16} /> {moveMode ? 'Done moving' : 'Move cards'}
+        </button>
         <button className="btn btn-sm" disabled={!items.length} onClick={openArrange}>
           <Icon name="sort" size={16} /> Re-arrange…
         </button>
@@ -406,10 +553,18 @@ export function BinderPages({ binder, items, onEdit }: { binder: BinderDef; item
         </div>
       )}
 
+      {moveMode && (
+        <div className="card mb-3 border-accent/60 bg-accent/10 p-3 text-sm" role="status">
+          {picked !== null && cardAt(picked)
+            ? `${cardAt(picked)!.item.name} picked up: tap the pocket it goes in (a card there swaps places with it), or tap it again to put it down.`
+            : 'Drag a card to another pocket, or tap a card and then tap where it goes. Dropping on a card swaps the two. Hold a card over ‹ › to turn the page.'}
+        </div>
+      )}
+
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <input className="input min-w-[10rem] flex-1" placeholder={`Find a card in ${binder.name}`} aria-label="Find a card in the binder" value={find} onChange={(e) => setFind(e.target.value)} />
         <div className="flex items-center gap-1">
-          <button className="icon-btn border border-line" aria-label={wide ? 'Previous pages' : 'Previous page'} disabled={atStart} onClick={() => go(-1)}>
+          <button data-flip="-1" className={`icon-btn border ${drag?.flip === -1 ? 'border-accent bg-accent/20' : 'border-line'}`} aria-label={wide ? 'Previous pages' : 'Previous page'} disabled={atStart} onClick={() => go(-1)}>
             <Icon name="back" />
           </button>
           <select className="select h-11" aria-label="Go to page" value={Math.min(page, pageCount)} onChange={(e) => setPage(Number(e.target.value))}>
@@ -419,7 +574,7 @@ export function BinderPages({ binder, items, onEdit }: { binder: BinderDef; item
               </option>
             ))}
           </select>
-          <button className="icon-btn border border-line" aria-label={wide ? 'Next pages' : 'Next page'} disabled={atEnd} onClick={() => go(1)}>
+          <button data-flip="1" className={`icon-btn border ${drag?.flip === 1 ? 'border-accent bg-accent/20' : 'border-line'}`} aria-label={wide ? 'Next pages' : 'Next page'} disabled={atEnd} onClick={() => go(1)}>
             <Icon name="next" />
           </button>
         </div>
@@ -458,15 +613,20 @@ export function BinderPages({ binder, items, onEdit }: { binder: BinderDef; item
         </div>
       )}
 
-      {pages.length === 0 ? (
+      {pages.length === 0 && !extraPage ? (
         <p className="card p-4 text-sm text-muted">This binder is empty. Move cards here from a card's page, search results or the To pull list.</p>
       ) : (
         <div className="flex gap-4">
           {wide && shownPages.length === 1 && shownPages[0] === 1 && <div className="hidden flex-1 lg:block" aria-hidden />}
           {shownPages.map((n) => (
-            <Page key={n} number={n} pockets={Array.from({ length: per }, (_, k) => pages[n - 1]?.pockets[k])} sections={pages[n - 1]?.sections ?? []} binder={binder} settings={settings} query={query} flaggedIds={flaggedIds} onOpen={openPocket} />
+            <Page key={n} number={n} pockets={Array.from({ length: per }, (_, k) => pages[n - 1]?.pockets[k])} sections={pages[n - 1]?.sections ?? []} binder={binder} settings={settings} query={query} flaggedIds={flaggedIds} onOpen={openPocket} dragFor={dragFor} />
           ))}
           {wide && shownPages.length === 1 && shownPages[0] !== 1 && <div className="hidden flex-1 lg:block" aria-hidden />}
+        </div>
+      )}
+      {drag && dragged && (
+        <div className="pointer-events-none fixed z-50 w-20 -translate-x-1/2 -translate-y-1/2 rotate-3 opacity-90 shadow-2xl" style={{ left: drag.x, top: drag.y }} aria-hidden>
+          <CardImage card={dragged.item.card} name={dragged.item.name} lang={dragged.item.entry.language} />
         </div>
       )}
       {flaggedIds.size > 0 && (

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BinderDef, CachedCard, Entry } from '../db/types';
 import type { SearchItem } from '../search/matcher';
 import { layoutBinder, planBinder, sortBinder, withSectionPages, type BinderLayoutInput } from './binderPages';
-import { arrangePart, fillPockets, pagesFromSlots } from './binderSlots';
+import { arrangeAll, arrangePart, fillPockets, movePocket, pagesFromSlots } from './binderSlots';
 
 function item(id: string, name: string, quantity: number, seq: number, usd: string, colors: string[] = [], type = 'Instant'): SearchItem {
   const card = { id, name, set: 'tst', set_name: 'T', collector_number: '1', rarity: 'rare', colors, color_identity: colors, cmc: 2, type_line: type, prices: { usd }, layout: 'normal', fetchedAt: 0 } as CachedCard;
@@ -200,5 +200,29 @@ describe('re-arranging one page or section', () => {
     // Doing it again changes nothing.
     const again = cards.map((c) => at(c, moves.get(c.entry.id) ?? c.entry.binderSlots!));
     expect(arrangePart(again, ring, { section: 'Blue' }).size).toBe(0);
+  });
+});
+
+describe('moving cards by hand', () => {
+  const b: BinderDef = { id: 'b', name: 'B', cols: 2, rows: 2, type: 'ring', sheets: 1, sort: 'custom', stackCopies: false, sectionPages: true, createdAt: 0 };
+  const at = (i: SearchItem, slots: number[]): SearchItem => ({ ...i, entry: { ...i.entry, binderSlots: slots } });
+  const bolt = at(item('x', 'Lightning Bolt', 2, 0, '1', ['R']), [0, 1]);
+  const opt = at(item('y', 'Opt', 1, 0, '1', ['U']), [2]);
+
+  it('moves a card to an empty pocket, or swaps with the card there', () => {
+    expect(movePocket([bolt, opt], b, 2, 5)).toEqual(new Map([['ey', [5]]]));
+    // One Bolt copy (pocket 1) swaps with Opt (pocket 2); the other copy stays put.
+    expect(movePocket([bolt, opt], b, 1, 2)).toEqual(new Map([['ex', [0, 2]], ['ey', [1]]]));
+    // Nothing to move, or off the end of the binder.
+    expect(movePocket([bolt, opt], b, 4, 0).size).toBe(0);
+    expect(movePocket([bolt, opt], b, 0, 8).size).toBe(0);
+  });
+
+  it('keeps your layout with the custom sort: Re-arrange only closes the gaps, new cards fill the first hole', () => {
+    const layout = [at(item('a', 'Zzz', 1, 0, '1'), [3]), at(item('c', 'Aaa', 1, 0, '1'), [1])];
+    const all = arrangeAll(layout, b);
+    expect([all.get('ec'), all.get('ea')]).toEqual([[0], [1]]);
+    const fresh = fillPockets([...layout, item('n', 'New', 1, 5, '1')], b);
+    expect(fresh.get('en')).toEqual([0]);
   });
 });

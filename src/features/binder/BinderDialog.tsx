@@ -183,7 +183,7 @@ export function BinderDialog({ binder, isNew, onClose, onDeleted }: { binder: Bi
           <input type="checkbox" className="h-5 w-5 accent-[rgb(var(--accent))]" checked={b.stackCopies} onChange={(e) => set({ stackCopies: e.target.checked })} />
           Put all copies of a card in one pocket
         </label>
-        {b.type === 'ring' && !['name', 'price', 'added'].includes(b.sort) && (
+        {b.type === 'ring' && !['name', 'price', 'added', 'custom'].includes(b.sort) && (
           <label className="flex min-h-[44px] items-center gap-2 text-sm">
             <input type="checkbox" className="h-5 w-5 accent-[rgb(var(--accent))]" checked={b.sectionPages} onChange={(e) => set({ sectionPages: e.target.checked })} />
             Start each section on a new page

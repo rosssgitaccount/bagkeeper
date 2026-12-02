@@ -246,7 +246,7 @@ export interface BinderPlan {
   at: number;
 }
 
-export type BinderSort = 'color' | 'color-cmc' | 'color-price' | 'type' | 'land' | 'rarity' | 'set' | 'name' | 'price' | 'added';
+export type BinderSort = 'color' | 'color-cmc' | 'color-price' | 'type' | 'land' | 'rarity' | 'set' | 'name' | 'price' | 'added' | 'custom';
 
 export type Currency = 'USD' | 'EUR' | 'CAD';
 

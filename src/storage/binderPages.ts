@@ -32,6 +32,7 @@ export const BINDER_SORTS: { value: BinderSort; label: string; hint: string }[] 
   { value: 'name', label: 'Name (A–Z)', hint: 'One alphabetical run, no sections.' },
   { value: 'price', label: 'Price (highest first)', hint: 'Most valuable cards at the front.' },
   { value: 'added', label: 'Order added', hint: 'Each new card takes the next empty pocket; nothing ever shifts.' },
+  { value: 'custom', label: 'Custom (your own layout)', hint: 'Drag cards wherever you like; nothing is ever sorted. New cards take the first empty pocket.' },
 ];
 
 const COLOR_NAMES: Record<string, string> = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
@@ -139,6 +140,12 @@ export function sortBinder(items: SearchItem[], sort: BinderSort, order?: string
     switch (sort) {
       case 'added':
         return (a.entry.bagSeq ?? 0) - (b.entry.bagSeq ?? 0) || a.entry.addedAt - b.entry.addedAt || byName(a, b);
+      case 'custom': {
+        // Your layout: where each card is now (cards without a pocket yet go after, in the order added).
+        const pa = Math.min(...(a.entry.binderSlots ?? []), Infinity);
+        const pb = Math.min(...(b.entry.binderSlots ?? []), Infinity);
+        return (pa === pb ? 0 : pa < pb ? -1 : 1) || (a.entry.bagSeq ?? 0) - (b.entry.bagSeq ?? 0) || byName(a, b);
+      }
       case 'price':
         return (usdPrice(b.card, b.entry.finish) ?? 0) - (usdPrice(a.card, a.entry.finish) ?? 0) || byName(a, b);
       case 'name':
@@ -184,7 +191,7 @@ export interface BinderLayoutResult {
   needsPlan: boolean;
 }
 
-const UNSECTIONED: BinderSort[] = ['name', 'price', 'added'];
+const UNSECTIONED: BinderSort[] = ['name', 'price', 'added', 'custom'];
 
 /** Every section a sort can have, in order (so a color with no cards yet still gets room in a fixed binder). */
 export function sectionsFor(sort: BinderSort, present: string[], order?: string[]): string[] {

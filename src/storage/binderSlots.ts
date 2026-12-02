@@ -168,6 +168,25 @@ export function arrangePart(items: SearchItem[], b: BinderDef, scope: ArrangeSco
   return result;
 }
 
+/**
+ * Moves the card in pocket `from` to pocket `to` (0-based). An empty target just takes it; a full one
+ * swaps the two cards. Returns the entries whose pockets change (empty when nothing moves).
+ */
+export function movePocket(items: SearchItem[], b: BinderDef, from: number, to: number): Map<string, number[]> {
+  const out = new Map<string, number[]>();
+  if (from === to || to < 0 || !Number.isInteger(to)) return out;
+  const cap = capacityOf(b);
+  if (cap && to >= cap) return out;
+  const slotsOf = (i: SearchItem) => (i.entry.binderSlots ?? []).slice(0, pocketsFor(i, b));
+  const mover = items.find((i) => slotsOf(i).includes(from));
+  if (!mover) return out;
+  const other = items.find((i) => i !== mover && slotsOf(i).includes(to));
+  const moved = slotsOf(mover).map((s) => (s === from ? to : s === to ? from : s));
+  out.set(mover.entry.id, moved);
+  if (other) out.set(other.entry.id, slotsOf(other).map((s) => (s === to ? from : s)));
+  return out;
+}
+
 export interface SlotLayout {
   pages: BinderPage[];
   /** Cards in pockets past the end of the binder (it's full). */
