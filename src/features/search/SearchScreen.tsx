@@ -1,4 +1,5 @@
 import { useDeferredValue, useMemo, useRef, useState } from 'react';
+import { ScryfallStatus, useQueryScryfall } from './ScryfallStatus';
 import { Link } from 'react-router-dom';
 import { useCollection, useSessionState } from '../../db/hooks';
 import { EMPTY_FILTERS, type SortKey } from '../../db/types';
@@ -63,10 +64,11 @@ export function SearchScreen() {
   const toast = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
 
+  const scry = useQueryScryfall(deferred);
   const result = useMemo(() => {
     const effectiveSort: SortKey = sort === 'relevance' && !deferred.trim() ? 'name' : sort;
-    return search(index, deferred, EMPTY_FILTERS, effectiveSort, sort === 'relevance' ? 'asc' : dir);
-  }, [index, deferred, sort, dir]);
+    return search(index, deferred, EMPTY_FILTERS, effectiveSort, sort === 'relevance' ? 'asc' : dir, scry.results);
+  }, [index, deferred, sort, dir, scry.results]);
   const flipItems = useMemo(() => (flipAt !== null ? flattenItems(result.groups) : []), [flipAt, result.groups]);
 
   const toggle = (id: string) =>
@@ -101,7 +103,7 @@ export function SearchScreen() {
             autoCorrect="off"
             spellCheck={false}
             className="input pl-10 pr-10"
-            placeholder='Search: "bolt" or c:r t:instant cmc<=2'
+            placeholder='Search: "bolt", c:r t:instant cmc<=2, otag:ramp'
             aria-label="Search your collection"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -133,11 +135,12 @@ export function SearchScreen() {
             <Icon name="check" />
           </button>
         </div>
-        {result.errors.length > 0 && (
+        {result.errors.filter((er) => !er.startsWith('Scryfall:')).length > 0 && (
           <p className="mt-1 text-xs text-warn" role="alert">
-            {result.errors.join(' · ')}
+            {result.errors.filter((er) => !er.startsWith('Scryfall:')).join(' · ')}
           </p>
         )}
+        <ScryfallStatus query={deferred} terms={scry.terms} results={scry.results} />
       </div>
 
       {!query && (

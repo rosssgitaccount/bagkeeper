@@ -167,6 +167,11 @@ Bare words match card names (case-, accent- and typo-tolerant: `lightnig bolt` f
 | `qty>=4` · `f:commander` · `cn:263` | Quantity, format legality, collector number |
 | `!"Lightning Bolt"` | Exact name |
 | `-t:land` · `t:artifact or t:enchantment` · `(c:u or c:b) t:legendary` | Negation, or, grouping |
+| `otag:ramp` · `otag:removal c:b` · `-otag:mana-rock` | **Scryfall tags** (function tags from Scryfall Tagger) |
+| `art:dragon` · `atag:cat` · `artist:"rebecca guay"` | Art tags and artist (match the exact printing you own) |
+| `pow>=5` · `tou<2` · `kw:flying` · `is:reprint` · `is:fullart` · `frame:1997` · `border:borderless` | Anything else in [Scryfall's syntax](https://scryfall.com/docs/syntax) |
+
+**Full Scryfall syntax**: any filter Bagkeeper doesn't know itself (Scryfall tags like `otag:`, art tags, `artist:`, `pow`/`tou`, `kw:`, `frame:`, `is:reprint`, …) is looked up on Scryfall, and the cards it finds are matched against yours, so it mixes freely with your own filters (`otag:ramp bag:B1*`, `t:creature -otag:mana-dork tag:trade`). Card-level filters match any printing you own; printing-level ones (artist, art, frame, border, full-art, …) the exact printing. Filters Scryfall also understands that sit next to it (color, type, text, mana value, rarity, set, format, price) go along with the lookup to keep it small and fast. A line under the search box shows each lookup (how many cards Scryfall found, or Scryfall's error), with **Open this search on Scryfall**. Lookups are remembered for half an hour and need a connection.
 
 Sort by relevance, name, price, mana value, color, set, date added or location (walking order). Browse adds filter chips and **saved views** ("Red instants", "Trade binder candidates").
 

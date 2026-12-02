@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { astToString, parseQuery } from './query';
+import { astToString, parseQuery, scryTerms } from './query';
+import type { ScryTermResult } from './scryfallTerms';
 import { buildIndex, search, type CollectionData } from './engine';
 import type { Bag, Box, CachedCard, Entry } from '../db/types';
 import { EMPTY_FILTERS } from '../db/types';
@@ -83,8 +84,14 @@ describe('query parser', () => {
     expect(astToString(parseQuery('!"Lightning Bolt"').ast)).toBe('!"Lightning Bolt"');
   });
 
-  it('reports unknown filters', () => {
-    expect(parseQuery('foo:bar').errors[0]).toMatch(/Unknown filter/);
+  it('hands filters it doesn\'t know to Scryfall (tags, art, power, unknown is: values, …)', () => {
+    expect(parseQuery('foo:bar').errors).toEqual([]);
+    // Filters Scryfall also understands (t:creature) go along with each lookup to narrow it.
+    expect(scryTerms(parseQuery('otag:ramp t:creature -is:fullart artist:"rebecca guay" pow>=4 is:foil').ast)).toEqual(['otag:ramp t:creature', 'is:fullart', 'artist:"rebecca guay" t:creature', 'pow>=4 t:creature']);
+    expect(scryTerms(parseQuery('otag:removal c:b -t:creature bag:B1*').ast)).toEqual(['otag:removal c:b -t:creature']);
+    expect(scryTerms(parseQuery('otag:ramp or c:g').ast)).toEqual(['otag:ramp']);
+    expect(astToString(parseQuery('-otag:removal').ast)).toBe('-scryfall(otag:removal)');
+    expect(astToString(parseQuery('not:reprint').ast)).toBe('-scryfall(is:reprint)');
   });
 });
 
@@ -206,7 +213,9 @@ describe('query matching', () => {
   it('reports errors for bad values', () => {
     expect(errs('cmc<=abc')[0]).toMatch(/needs a number/);
     expect(errs('c:purple')[0]).toMatch(/Unknown color/);
-    expect(errs('is:shiny')[0]).toMatch(/Unknown/);
+    // An is: value the app doesn't know is asked of Scryfall; its answer (here an error) is shown.
+    const scry = new Map([['is:shiny', { status: 'error' as const, level: 'card' as const, oracleIds: new Set<string>(), ids: new Set<string>(), count: 0, truncated: false, error: 'Unknown is: value' }]]);
+    expect(search(index, 'is:shiny', EMPTY_FILTERS, 'name', 'asc', scry).errors[0]).toMatch(/Scryfall: Unknown/);
   });
 
   it('sorts by price, cmc and location', () => {
@@ -249,5 +258,29 @@ describe('search performance', () => {
       expect(res.groups.length).toBeGreaterThan(0);
       expect(took).toBeLessThan(100);
     }
+  });
+});
+
+describe('Scryfall-only filters', () => {
+  const done = (level: 'card' | 'printing', oracleIds: string[], ids: string[] = []) => ({ status: 'done' as const, level, oracleIds: new Set(oracleIds), ids: new Set(ids), count: oracleIds.length + ids.length, truncated: false });
+  const names = (q: string, scry: Map<string, ScryTermResult>) => search(index, q, EMPTY_FILTERS, 'name', 'asc', scry).groups.map((g) => g.name);
+
+  it('matches your cards against what Scryfall found, mixed with your own filters', () => {
+    const burn = done('card', ['o-bolt', 'o-shock', 'o-helix']);
+    // With c:w next to it, the lookup is otag:burn c:w (Scryfall would answer with Helix only).
+    const scry = new Map([['otag:burn', burn], ['otag:burn c:w', done('card', ['o-helix'])]]);
+    expect(names('otag:burn', scry)).toEqual(['Lightning Bolt', 'Lightning Helix', 'Shock']);
+    expect(names('otag:burn c:w', scry)).toEqual(['Lightning Helix']);
+    expect(names('t:instant -otag:burn', scry)).toEqual([]);
+  });
+
+  it('matches the exact printing for printing-level filters (artist, art, frame, …)', () => {
+    const scry = new Map([['artist:somebody', done('printing', [], ['sol'])]]);
+    expect(names('artist:somebody', scry)).toEqual(['Sol Ring']);
+  });
+
+  it('matches nothing while the lookup is still running', () => {
+    const scry = new Map([['otag:burn', { ...done('card', ['o-bolt']), status: 'loading' as const }]]);
+    expect(names('otag:burn', scry)).toEqual([]);
   });
 });

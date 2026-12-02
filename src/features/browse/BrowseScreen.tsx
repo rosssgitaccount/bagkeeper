@@ -1,4 +1,5 @@
 import { useDeferredValue, useMemo, useState } from 'react';
+import { ScryfallStatus, useQueryScryfall } from '../search/ScryfallStatus';
 import { sharedLanguage } from '../../lib/languages';
 import { Link } from 'react-router-dom';
 import { useCollection, useSessionState } from '../../db/hooks';
@@ -67,7 +68,8 @@ export default function BrowseScreen() {
   const dq = useDeferredValue(query);
   const df = useDeferredValue(filters);
 
-  const result = useMemo(() => search(index, dq, df, sort, dir), [index, dq, df, sort, dir]);
+  const scry = useQueryScryfall(dq);
+  const result = useMemo(() => search(index, dq, df, sort, dir, scry.results), [index, dq, df, sort, dir, scry.results]);
   const flipItems = useMemo(() => (flipAt !== null ? flattenItems(result.groups) : []), [flipAt, result.groups]);
 
   const { sets, tags } = useMemo(() => {
@@ -133,7 +135,8 @@ export default function BrowseScreen() {
 
       {showFilters && (
         <div className="card mb-3 flex flex-col gap-3 p-3">
-          <input className="input" type="search" placeholder="Refine with search syntax, e.g. cmc<=3 o:draw" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Refine with a query" />
+          <input className="input" type="search" placeholder="Refine with search syntax, e.g. cmc<=3 o:draw otag:ramp" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Refine with a query" />
+          {scry.terms.length > 0 && <ScryfallStatus query={dq} terms={scry.terms} results={scry.results} />}
           <div>
             <div className="section-title mb-1.5">Color</div>
             <FilterChips

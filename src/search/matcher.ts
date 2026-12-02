@@ -1,4 +1,5 @@
 import type { Bag, Box, CachedCard, Condition, Entry } from '../db/types';
+import type { ScryTermResult } from './scryfallTerms';
 import { normalizeName } from '../lib/text';
 import { usdPrice, unitPrice } from '../lib/format';
 import { NameVocabulary } from './fuzzy';
@@ -22,6 +23,8 @@ export interface SearchItem {
 
 export interface MatchContext {
   vocabulary: NameVocabulary;
+  /** Results of Scryfall-only terms (otag:, art:, …), looked up beforehand. Missing or still loading: no match yet. */
+  scry?: Map<string, ScryTermResult>;
 }
 
 const COLOR_WORDS: Record<string, string> = {
@@ -140,6 +143,14 @@ export function compileNode(node: QueryNode, ctx: MatchContext, errors: string[]
       return compileName(node.value, node.exact, ctx);
     case 'term':
       return compileTerm(node.field, node.op, node.value, ctx, errors);
+    case 'scry': {
+      const r = ctx.scry?.get(node.query);
+      if (!r || r.status !== 'done') {
+        if (r?.status === 'error') errors.push(`Scryfall: ${r.error}`);
+        return () => false;
+      }
+      return r.level === 'printing' ? (item) => r.ids.has(item.entry.scryfallId) : (item) => Boolean(item.card?.oracle_id && r.oracleIds.has(item.card.oracle_id)) || r.ids.has(item.entry.scryfallId);
+    }
   }
 }
 

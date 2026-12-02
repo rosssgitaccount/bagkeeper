@@ -5,6 +5,7 @@ import { normalizeName } from '../lib/text';
 import { usdPrice } from '../lib/format';
 import { NameVocabulary } from './fuzzy';
 import { compileQuery, type SearchItem } from './matcher';
+import type { ScryTermResult } from './scryfallTerms';
 
 export interface CollectionData {
   entries: Entry[];
@@ -156,9 +157,9 @@ export interface SearchResult {
   tookMs: number;
 }
 
-export function search(index: CollectionIndex, query: string, filters: BrowseFilters, sort: SortKey, dir: 'asc' | 'desc' = 'asc'): SearchResult {
+export function search(index: CollectionIndex, query: string, filters: BrowseFilters, sort: SortKey, dir: 'asc' | 'desc' = 'asc', scry?: Map<string, ScryTermResult>): SearchResult {
   const t0 = performance.now();
-  const compiled = compileQuery(query, { vocabulary: index.vocabulary });
+  const compiled = compileQuery(query, { vocabulary: index.vocabulary, scry });
   const fp = filterPredicate(filters);
   const groups = new Map<string, ResultGroup>();
   const text = normalizeName(compiled.nameText);

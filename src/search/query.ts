@@ -8,6 +8,8 @@ export type QueryNode =
   | { kind: 'not'; item: QueryNode }
   | { kind: 'term'; field: string; op: Op; value: string }
   | { kind: 'name'; value: string; exact: boolean }
+  /** A filter only Scryfall knows (otag:ramp, art:dragon, pow>=4, is:fullart, …): looked up on Scryfall. */
+  | { kind: 'scry'; query: string }
   | { kind: 'all' };
 
 export interface ParsedQuery {
@@ -73,6 +75,14 @@ const FIELD_ALIASES: Record<string, string> = {
 };
 
 export const KNOWN_FIELDS = new Set(Object.values(FIELD_ALIASES));
+
+/** is: values answered from your own data (anything else is asked of Scryfall). */
+export const LOCAL_IS = new Set(['foil', 'nonfoil', 'etched', 'dfc', 'doublefaced', 'mdfc', 'transform', 'split', 'multicolor', 'multi', 'colorless', 'commander', 'inbox', 'binder', 'out', 'pulled', 'bagged', 'tagged', 'unresolved']);
+
+/** A Scryfall search term, quoting the value when it has spaces. */
+function scryTerm(key: string, op: string, value: string): string {
+  return `${key}${op}${/[\s()]/.test(value) ? `"${value}"` : value}`;
+}
 
 const TERM_RE = /^([a-zA-Z]+)(!=|<=|>=|:|=|<|>)(.*)$/s;
 
@@ -192,16 +202,21 @@ export function parseQuery(input: string): ParsedQuery {
       const m = tok.quoted && !TERM_RE.test(tok.raw) ? null : tok.raw.match(TERM_RE);
       if (m && !tok.exact) {
         const field = FIELD_ALIASES[m[1].toLowerCase()];
+        const value = m[3].trim();
+        if (!value) {
+          errors.push(`Missing value for ${m[1]}${m[2]}`);
+          return { kind: 'all' };
+        }
         if (field) {
-          const value = m[3].trim();
-          if (!value) {
-            errors.push(`Missing value for ${m[1]}${m[2]}`);
-            return { kind: 'all' };
+          // is:/not: values the app doesn't know (is:fullart, is:reprint, …) are Scryfall's.
+          if ((field === 'is' || field === 'not') && !LOCAL_IS.has(value.toLowerCase())) {
+            const node: QueryNode = { kind: 'scry', query: `is:${value.toLowerCase()}` };
+            return (field === 'not') !== (m[2] === '!=') ? { kind: 'not', item: node } : node;
           }
           return { kind: 'term', field, op: m[2] as Op, value };
         }
-        errors.push(`Unknown filter "${m[1]}${m[2]}"`);
-        return { kind: 'all' };
+        // Any other filter is Scryfall syntax: otag:, art:, artist:, pow>=, kw:, frame:, …
+        return { kind: 'scry', query: scryTerm(m[1].toLowerCase(), m[2], value) };
       }
     }
     nameWords.push(tok.raw);
@@ -219,6 +234,7 @@ export function parseQuery(input: string): ParsedQuery {
       ast = { kind: 'and', items: [ast, rest] };
     }
   }
+  narrowScry(ast);
   return { ast, errors, nameText: nameWords.join(' ') };
 }
 
@@ -229,6 +245,8 @@ export function astToString(node: QueryNode): string {
       return '*';
     case 'name':
       return node.exact ? `!"${node.value}"` : `name("${node.value}")`;
+    case 'scry':
+      return `scryfall(${node.query})`;
     case 'term':
       return `${node.field}${node.op}${node.value}`;
     case 'not':
@@ -238,4 +256,37 @@ export function astToString(node: QueryNode): string {
     case 'or':
       return `(${node.items.map(astToString).join(' OR ')})`;
   }
+}
+
+/** The Scryfall-only terms in a query, in order, without repeats. */
+export function scryTerms(node: QueryNode, out: string[] = []): string[] {
+  if (node.kind === 'scry') {
+    if (!out.includes(node.query)) out.push(node.query);
+  } else if (node.kind === 'and' || node.kind === 'or') node.items.forEach((n) => scryTerms(n, out));
+  else if (node.kind === 'not') scryTerms(node.item, out);
+  return out;
+}
+
+/** Local filters Scryfall understands the same way (so they can narrow a Scryfall lookup). */
+const SCRYFALL_SAME: Record<string, string> = { c: 'c', id: 'id', t: 't', o: 'o', cmc: 'mv', r: 'r', s: 's', f: 'f', usd: 'usd' };
+
+/**
+ * A Scryfall term next to filters Scryfall also understands (otag:removal c:b) is looked up together
+ * with them: the answer is the same for your cards, and Scryfall returns far fewer cards.
+ */
+function narrowScry(node: QueryNode) {
+  if (node.kind === 'or') return node.items.forEach(narrowScry);
+  if (node.kind === 'not') return narrowScry(node.item);
+  if (node.kind !== 'and') return;
+  node.items.forEach(narrowScry);
+  const extra = node.items
+    .map((n) => {
+      const t = n.kind === 'not' ? n.item : n;
+      if (t.kind !== 'term' || !SCRYFALL_SAME[t.field]) return '';
+      const term = `${SCRYFALL_SAME[t.field]}${t.op}${/[\s()]/.test(t.value) ? `"${t.value}"` : t.value}`;
+      return n.kind === 'not' ? `-${term}` : term;
+    })
+    .filter(Boolean);
+  if (!extra.length) return;
+  for (const n of node.items) if (n.kind === 'scry') n.query = `${n.query} ${extra.join(' ')}`;
 }
