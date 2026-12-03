@@ -269,6 +269,7 @@ describe('backup', () => {
   it('rejects files that are not backups', () => {
     expect(() => parseBackup('{"hello":1}')).toThrow(/not a Bagkeeper backup/);
     expect(() => parseBackup('nope')).toThrow(/not valid JSON/);
+    expect(() => parseBackup('{"app":"bagkeeper","schemaVersion":1,"tables":{"entries":[{"id":"a","updatedAt":1},{"quantity":2}]}}')).toThrow(/damaged row \(number 2\)/);
   });
 
   it('merge keeps local rows and renumbers clashing boxes', async () => {
@@ -565,6 +566,18 @@ describe('move tasks', () => {
     expect((await entriesAt('bag', bag.id))[0].pendingMove).toBeUndefined();
     await moveEntries([{ entryId: stack.id }], 'out', deck.id);
     expect((await entriesAt('out', deck.id))[0]).toMatchObject({ originLocationType: 'bag', originLocationId: bag.id });
+  });
+
+  it('deleting a deck also drops the tasks to move cards into it', async () => {
+    await db.cardCache.put(card('a', 'Sol Ring'));
+    const box = await createBox({ type: 'monster3200' });
+    const bag = await createBag({ boxId: box.id, row: 1 });
+    await write((w) => addToLocation(w, { scryfallId: 'a', finish: 'nonfoil', condition: 'NM', language: 'en' }, 1, 'bag', bag.id));
+    const [stack] = await entriesAt('bag', bag.id);
+    const deck = await createDeck({ name: 'D', decklist: '', cards: [], building: true });
+    await planMoves([{ entryId: stack.id }], 'out', deck.id);
+    await deletePullList(deck.id);
+    expect((await entriesAt('bag', bag.id))[0].pendingMove).toBeUndefined();
   });
 });
 

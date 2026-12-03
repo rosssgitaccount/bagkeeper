@@ -1,8 +1,9 @@
 // Your physical binders. They live in Settings (synced); the main one keeps the id 'binder' so cards
 // from older versions (and valuable cards from imports) stay in it.
 import { db } from '../db/db';
-import { getSettings, updateSettings } from '../db/repo';
-import { BINDER_ID, type BinderDef } from '../db/types';
+import { clearTasksInto, getSettings, updateSettings } from '../db/repo';
+import { write } from '../db/write';
+import { BINDER_ID, SETTINGS_ID, WISHLIST_ID, type BinderDef, type Entry } from '../db/types';
 import { bindersOf } from './binderDefs';
 
 export { bindersOf, binderName } from './binderDefs';
@@ -25,5 +26,14 @@ export async function deleteBinder(id: string): Promise<void> {
   const n = await db.entries.where('[locationType+locationId]').equals(['binder', id]).count();
   if (n) throw new Error('Move the cards out of this binder first');
   const settings = await getSettings();
-  await updateSettings({ binders: bindersOf(settings).filter((b) => b.id !== id) });
+  const wishes = await db.entries.where('[locationType+locationId]').equals(['wish', id]).toArray();
+  await write(
+    async (w) => {
+      // Cards wanted for this binder stay on the wishlist; tasks to move cards into it are dropped.
+      for (const e of wishes) await w.put<Entry>('entries', { ...e, locationId: WISHLIST_ID });
+      await clearTasksInto(w, 'binder', [id]);
+      await w.put('settings', { ...settings, binders: bindersOf(settings).filter((b) => b.id !== id), id: SETTINGS_ID });
+    },
+    { label: 'Delete binder', kind: 'delete' },
+  );
 }

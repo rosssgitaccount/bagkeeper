@@ -69,6 +69,9 @@ export function parseBackup(text: string): BackupFile {
   for (const key of ['boxes', 'bags', 'entries', 'cardCache', 'importBatches', 'pullLists', 'settings', 'history'] as const) {
     if (tables[key] !== undefined && !Array.isArray(tables[key])) throw new Error(`Backup table "${key}" is malformed.`);
     if (!tables[key]) (tables as Record<string, unknown[]>)[key] = [];
+    const bad = (tables[key] as unknown[]).findIndex((r) => !r || typeof r !== 'object' || typeof (r as { id?: unknown }).id !== 'string' || !(r as { id: string }).id);
+    if (bad >= 0) throw new Error(`Backup table "${key}" has a damaged row (number ${bad + 1}). Nothing was restored.`);
+    if (key !== 'cardCache') for (const r of tables[key] as { updatedAt?: unknown }[]) if (typeof r.updatedAt !== 'number' || !Number.isFinite(r.updatedAt)) r.updatedAt = 0;
   }
   return b as BackupFile;
 }

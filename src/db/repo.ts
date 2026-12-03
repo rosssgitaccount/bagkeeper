@@ -88,6 +88,17 @@ export async function updateBox(id: string, patch: Partial<Box>): Promise<void> 
   }, { label: 'Edit box', kind: 'box' });
 }
 
+/** Drops the tasks to move cards into places that are being deleted (they'd have nowhere to go). */
+export async function clearTasksInto(w: WriteContext, destType: LocationType, destIds: string[]): Promise<void> {
+  if (!destIds.length) return;
+  const ids = new Set(destIds);
+  const tasked = await db.entries.filter((e) => e.pendingMove?.destType === destType && ids.has(e.pendingMove.destId)).toArray();
+  for (const e of tasked) {
+    const cur = await w.get<Entry>('entries', e.id);
+    if (cur) await w.put('entries', { ...cur, pendingMove: undefined });
+  }
+}
+
 /** Deletes a box and its bags; cards in those bags go to the Inbox. */
 export async function deleteBox(id: string): Promise<void> {
   const box = await db.boxes.get(id);
@@ -95,6 +106,7 @@ export async function deleteBox(id: string): Promise<void> {
   await write(async (w) => {
     const bags = await db.bags.where('boxId').equals(id).toArray();
     for (const bag of bags) await emptyBagInto(w, bag.id, 'inbox', INBOX_ID);
+    await clearTasksInto(w, 'bag', bags.map((b) => b.id));
     await w.bulkRemove('bags', bags.map((b) => b.id));
     await w.remove('boxes', id);
   }, { label: `Delete ${box.name}`, kind: 'delete' });
@@ -298,6 +310,7 @@ export async function deleteBag(id: string, cards: 'inbox' | 'delete' = 'inbox')
         const reserved = await db.entries.where('originLocationId').equals(id).toArray();
         for (const e of reserved) await w.put('entries', { ...e, originLocationType: 'inbox', originLocationId: INBOX_ID });
       }
+      await clearTasksInto(w, 'bag', [id]);
       await w.remove('bags', id);
     }, { label: `Delete bag ${label}`, kind: 'delete' }),
   );
@@ -1348,6 +1361,7 @@ export async function deletePullList(listId: string): Promise<void> {
   const planned = await db.entries.where('[locationType+locationId]').equals(['wish', listId]).toArray();
   await write(async (w) => {
     for (const p of planned) await w.remove('entries', p.id);
+    await clearTasksInto(w, 'out', [listId]);
     await w.remove('pullLists', listId);
   }, { label: `Delete ${list.kind === 'deck' ? 'deck' : 'pull list'} ${list.name}`, kind: 'delete' });
 }
@@ -1484,7 +1498,7 @@ export async function addCardsToDeck(deckId: string, cards: DeckCardInput[]): Pr
 export async function pullIntoDeck(deckId: string, entryId: string, quantity: number): Promise<void> {
   const deck = await db.pullLists.get(deckId);
   const e = await db.entries.get(entryId);
-  if (!deck || !e || e.locationType === 'out') return;
+  if (!deck || !e || e.locationType === 'out' || e.locationType === 'wish') return;
   const touched = await bagsOfEntries([entryId]);
   await withHealthCheck(touched, () =>
     write(async (w) => {
