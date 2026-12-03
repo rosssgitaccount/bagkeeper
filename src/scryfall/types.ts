@@ -71,10 +71,3 @@ export interface ScryfallSet {
   digital?: boolean;
   parent_set_code?: string;
 }
-
-export interface ScryfallErrorBody {
-  object: 'error';
-  code: string;
-  status: number;
-  details: string;
-}

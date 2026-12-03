@@ -12,7 +12,7 @@ Judgment calls made while building Bagkeeper from `PROMPT.md`, grouped by area.
 
 ## Data model and storage
 
-- **All synced rows use UUIDs and an `updatedAt` (ms epoch)** stamp. The single settings row uses a fixed UUID (`00000000-0000-4000-8000-000000000001`) so it syncs as one row. Because that id is a primary key in Supabase too, two *different* accounts on the same Supabase project would collide on the settings row; the app is single-user by design, so this is accepted.
+- **All synced rows use UUIDs and an `updatedAt` (ms epoch)** stamp. The single settings row uses a fixed UUID (`00000000-0000-4000-8000-000000000001`) so it syncs as one row. In the cloud that row is stored under the account's own id, and since 003_multi_user.sql every table is keyed by (user_id, id), so accounts never collide.
 - **Device-local state** (onboarding done, last used bag, sync cursors, backup reminder counters, Scryfall set list) lives in a non-synced `meta` table; the theme lives in `localStorage` so it applies before React loads.
 - **Write layer** (`src/db/write.ts`): every change goes through `write()`, a single Dexie transaction that stamps `updatedAt`, queues the row in the `outbox` (keyed `table:id`, so repeated edits collapse), records tombstones for deletes, and captures each row's before-state for undo. History keeps the last 50 actions; undo restores the before-states (and is itself a normal, synced write).
 - **Merge rule** key: card + finish + condition + language + location. For cards that are *out*, the original bag is part of the key so returns go to the right bag.
@@ -24,7 +24,7 @@ Judgment calls made while building Bagkeeper from `PROMPT.md`, grouped by area.
 
 ## Scryfall
 
-- The client serializes all requests through one queue with ≥100 ms spacing, sends `Accept: application/json`, and retries 429/5xx/network errors with exponential backoff (honoring `Retry-After`), up to 4 retries.
+- The client starts requests at least 100 ms apart (they may overlap, so a slow answer doesn't hold up the rest), sends `Accept: application/json`, and retries 429/5xx/network errors with exponential backoff (honoring `Retry-After`), up to 4 retries.
 - **Double-faced names**: Scryfall's `/cards/collection` does not find `"A // B"` names (verified against the live API), so name identifiers always use the **front face**. Matching results back to rows is done by keys (id, set+number, front-face name+set), not by position.
 - Resolution order per row: Scryfall ID → set + collector number → name (+ set) → retry by bare name if the printing wasn't found → `/cards/named?fuzzy=`. Cached cards are used without network calls.
 - **Match status**: ✓ exact for id/printing/name matches; rows matched by name only are ✓ but marked "any printing" (the fixer is available, but they aren't flagged as problems, otherwise every pasted decklist would be all "~"). `~` is reserved for fuzzy name matches; ✗ for unresolved.
@@ -74,7 +74,7 @@ Judgment calls made while building Bagkeeper from `PROMPT.md`, grouped by area.
 - Local deletes leave a local tombstone so an older remote update can't resurrect a row; remote tombstones delete local rows only if they're newer.
 - Realtime events just trigger a debounced pull (300 ms) rather than applying payloads directly — one code path for all incoming changes.
 - **First sign-in choices**: *Upload* re-stamps all local rows and tombstones cloud-only rows (the cloud becomes this device); *Replace* makes this device a copy of the cloud; *Merge* is a union with newer-wins. A device that only has the untouched onboarding box isn't asked: it takes the cloud data if the cloud has boxes, otherwise uploads. After a merge, duplicate box numbers (two "Box 1"s) are renumbered (the newer box moves).
-- Auth uses magic links with the **PKCE flow** (the redirect comes back as `?code=`, which doesn't collide with hash routing) plus optional 6-digit code entry for when the link opens in a different browser.
+- Auth uses magic links with the **PKCE flow** (the redirect comes back as `?code=`, which doesn't collide with hash routing), so the link must be opened in the same browser that asked for it. Email + password is the main sign-in.
 - supabase-js is loaded lazily, only when sync is configured.
 - "Clear all data" while signed in either signs out and keeps the cloud copy (default) or, if ticked, pushes tombstones for everything first.
 - Restoring a backup while signed in re-stamps restored rows so they win over older cloud copies; signed out, timestamps are kept exactly (so export → restore produces an identical database).

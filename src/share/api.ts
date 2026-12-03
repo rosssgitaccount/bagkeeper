@@ -1,6 +1,6 @@
 // Share links stored in Supabase (table `shares`, see supabase/migrations/002_shares.sql).
 import { getSession, getSupabase, syncConfigured, SUPABASE_URL } from '../sync/supabase';
-import { newShareToken, type ShareData } from './snapshot';
+import { cleanShareData, newShareToken, type ShareData } from './snapshot';
 
 export interface ShareRow {
   id: string;
@@ -87,6 +87,7 @@ export async function fetchShare(token: string): Promise<{ data: ShareData; upda
   const { data, error } = await client.rpc('bagkeeper_get_share', { share_token: token });
   if (isSetupError(error)) throw new ShareSetupNeeded();
   if (error) throw new Error(error.message);
-  const row = (data as { data: ShareData; updated_at: string }[] | null)?.[0];
-  return row ? { data: row.data, updatedAt: row.updated_at } : null;
+  const row = (data as { data: unknown; updated_at: string }[] | null)?.[0];
+  const clean = row ? cleanShareData(row.data) : null;
+  return clean ? { data: clean, updatedAt: row!.updated_at } : null;
 }

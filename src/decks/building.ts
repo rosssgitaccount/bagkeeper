@@ -19,14 +19,6 @@ export function cardKey(card: CachedCard | undefined, fallback = ''): string {
   return `n:${nameKey(card?.name ?? fallback)}`;
 }
 
-export function isDeckWish(e: Entry, deckIds: Set<string>): boolean {
-  return e.locationType === 'wish' && deckIds.has(e.locationId);
-}
-
-export function deckIdsOf(pullLists: PullList[]): Set<string> {
-  return new Set(pullLists.filter((p) => p.kind === 'deck').map((p) => p.id));
-}
-
 /**
  * How each planned deck card is covered. Spare copies go to planned cards in deck order (oldest deck
  * first), so two decks wanting the same card don't both count the one copy you have.

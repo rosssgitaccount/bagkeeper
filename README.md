@@ -353,7 +353,7 @@ Sync keeps your phone and computer showing the same collection. The app stays lo
 2. **Run the migration**: in the Supabase dashboard open **SQL Editor → New query**, paste the contents of [`supabase/migrations/001_init.sql`](supabase/migrations/001_init.sql) and click **Run**. It creates one table per synced store (`boxes`, `bags`, `entries`, `pull_lists`, `import_batches`, `settings`, `history`) with Row Level Security so each user can only read and write their own rows, indexes on `(user_id, updated_at)`, a last-write-wins guard trigger, and Realtime publication.
 3. **Email sign-in** is enabled by default (**Authentication → Sign In / Providers → Email**). The app signs in with **email + password** (works the same in every browser and in an installed home-screen app) or, alternatively, an email link.
 4. **Add your site URL to the redirect list**: **Authentication → URL Configuration** — set **Site URL** to your deployed URL (e.g. `https://you.github.io/bagkeeper/`) and add it (plus `http://localhost:5173/` for development) to **Redirect URLs**.
-5. *(Optional)* Email templates can only be edited after setting up custom SMTP. With it, adding `{{ .Token }}` to the **Magic link or OTP** template lets the email-link option show a 6-digit code too. Password sign-in doesn't need any of this.
+5. **Run `supabase/migrations/003_multi_user.sql`** the same way (after `002_shares.sql`). It keys every row by account, adds **Delete my account** (Settings → Cloud sync) and limits share links to 100 per account. Safe to run again. For other people to sign up, set up custom SMTP (**Authentication → Emails**): Supabase's built-in email only sends a few emails an hour.
 6. **Copy the keys**: **Project Settings → API** (or **Connect**) → copy the **Project URL** and the **anon / publishable key**.
 7. Put them in a `.env` file in the project root (copy `.env.example`):
 
@@ -397,7 +397,7 @@ src/
   features/    screens: search, browse, card, import, storage, bag, labels, pull, stats, settings, onboarding
   components/  shared UI (CardImage, BagLabel, FilterChips, Carousel, VirtualList, Dialog, Toast, …)
   lib/         ids, labels, formatting, text helpers, downloads
-supabase/migrations/001_init.sql
+supabase/migrations/001_init.sql, 002_shares.sql, 003_multi_user.sql
 ```
 
 See [DECISIONS.md](DECISIONS.md) for the judgment calls made while building.

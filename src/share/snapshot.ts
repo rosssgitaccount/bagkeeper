@@ -91,6 +91,44 @@ export function collectionSnapshot(items: SearchItem[], opts: { title: string; n
   return { v: 1, kind: 'collection', title: opts.title, note: opts.note || undefined, cards, source: 'collection', opts: { prices: opts.prices, includeDecks: opts.includeDecks } };
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const str = (v: unknown, max = 300): string => (typeof v === 'string' ? v.slice(0, max) : '');
+const int = (v: unknown, min: number, max: number, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : fallback);
+
+/**
+ * A share as read from the cloud, checked field by field: anyone can make a share, so a viewer never
+ * trusts its shape (a bad or hand-made one shows what's valid instead of breaking the page).
+ */
+export function cleanShareData(raw: unknown): ShareData | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const d = raw as Record<string, unknown>;
+  const kind = d.kind === 'binder' ? 'binder' : d.kind === 'collection' ? 'collection' : null;
+  if (!kind || !Array.isArray(d.cards)) return null;
+  const cards: ShareCard[] = [];
+  for (const r of d.cards.slice(0, 50000) as Record<string, unknown>[]) {
+    if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !UUID.test(r.id)) continue;
+    const c: ShareCard = { id: r.id.toLowerCase(), n: str(r.n, 200) || 'Card', s: str(r.s, 10), c: str(r.c, 12), q: int(r.q, 1, 9999, 1) };
+    if (r.f === 'foil' || r.f === 'etched') c.f = r.f;
+    if (str(r.l, 5)) c.l = str(r.l, 5);
+    if (typeof r.p === 'number' && Number.isFinite(r.p) && r.p >= 0) c.p = r.p;
+    if (str(r.t)) c.t = str(r.t);
+    if (str(r.k, 5)) c.k = str(r.k, 5).replace(/[^WUBRG]/g, '');
+    if (str(r.r, 12)) c.r = str(r.r, 12);
+    if (Array.isArray(r.slots)) c.slots = r.slots.filter((s): s is number => Number.isInteger(s) && s >= 0 && s < 20000).slice(0, 200);
+    if (str(r.sec, 80)) c.sec = str(r.sec, 80);
+    cards.push(c);
+  }
+  const out: ShareData = { v: 1, kind, title: str(d.title, 120) || 'Shared cards', cards };
+  if (str(d.note, 2000)) out.note = str(d.note, 2000);
+  if (kind === 'binder') {
+    const b = (d.binder ?? {}) as Record<string, unknown>;
+    out.binder = { cols: int(b.cols, 1, 6, 3), rows: int(b.rows, 1, 6, 3), sheets: int(b.sheets, 0, 500, 0), type: b.type === 'fixed' ? 'fixed' : 'ring', stack: b.stack === true };
+  }
+  const o = (d.opts ?? {}) as Record<string, unknown>;
+  out.opts = { prices: o.prices !== false, includeDecks: o.includeDecks === true };
+  return out;
+}
+
 /** Scryfall picture for a card id (the URL pattern Scryfall documents for its image CDN). */
 export function scryfallImage(id: string, size: 'small' | 'normal' = 'normal'): string {
   return `https://cards.scryfall.io/${size}/front/${id[0]}/${id[1]}/${id}.jpg`;

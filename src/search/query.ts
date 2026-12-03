@@ -74,8 +74,6 @@ const FIELD_ALIASES: Record<string, string> = {
   number: 'cn',
 };
 
-export const KNOWN_FIELDS = new Set(Object.values(FIELD_ALIASES));
-
 /** is: values answered from your own data (anything else is asked of Scryfall). */
 export const LOCAL_IS = new Set(['foil', 'nonfoil', 'etched', 'dfc', 'doublefaced', 'mdfc', 'transform', 'split', 'multicolor', 'multi', 'colorless', 'commander', 'inbox', 'binder', 'out', 'pulled', 'bagged', 'tagged', 'unresolved']);
 

@@ -22,7 +22,7 @@ function money(n: number): string {
 }
 
 function scryfallPage(c: ShareCard): string {
-  return c.s && c.c ? `https://scryfall.com/card/${c.s}/${encodeURIComponent(c.c)}` : `https://scryfall.com/search?q=${encodeURIComponent(`!"${c.n}"`)}`;
+  return c.s && c.c ? `https://scryfall.com/card/${encodeURIComponent(c.s)}/${encodeURIComponent(c.c)}` : `https://scryfall.com/search?q=${encodeURIComponent(`!"${c.n}"`)}`;
 }
 
 function CardPic({ c, quantity, dim }: { c: ShareCard; quantity: number; dim?: boolean }) {
@@ -52,7 +52,7 @@ function BinderView({ data, query }: { data: ShareData; query: string }) {
     for (const c of data.cards) for (const s of c.slots ?? []) m.set(s, c);
     return m;
   }, [data]);
-  const last = Math.max(-1, ...bySlot.keys());
+  const last = [...bySlot.keys()].reduce((m, s) => Math.max(m, s), -1);
   const pageCount = Math.max(1, b.type === 'fixed' && b.sheets ? b.sheets * 2 : 0, Math.ceil((last + 1) / per));
   const [page, setPage] = useState(1);
   const pagesWithMatch = useMemo(() => {

@@ -49,11 +49,22 @@ export function localRows(table: SyncedTable, rows: RemoteRow[], userId: string)
     .map((r) => ({ ...r, id: SETTINGS_ID, data: r.data ? { ...r.data, id: SETTINGS_ID } : r.data }));
 }
 
+/**
+ * The cloud tables' key: (user_id, id) once supabase/migrations/003_multi_user.sql has run, id alone
+ * before. Postgres answers 42P10 when the conflict target isn't the table's key; then the other one is used
+ * (and remembered for this session).
+ */
+let conflictTarget: 'user_id,id' | 'id' = 'user_id,id';
+
 export function supabaseAdapter(client: SupabaseClient, userId: string): RemoteAdapter {
   return {
     async upsert(table: SyncedTable, rows: RemoteRow[]) {
       const payload = rows.map((r) => ({ id: remoteRowId(table, r.id, userId), user_id: userId, data: r.data, updated_at: r.updated_at, deleted: r.deleted }));
-      const { error } = await client.from(REMOTE_TABLE[table]).upsert(payload, { onConflict: 'id' });
+      let { error } = await client.from(REMOTE_TABLE[table]).upsert(payload, { onConflict: conflictTarget });
+      if (error?.code === '42P10') {
+        conflictTarget = conflictTarget === 'id' ? 'user_id,id' : 'id';
+        ({ error } = await client.from(REMOTE_TABLE[table]).upsert(payload, { onConflict: conflictTarget }));
+      }
       if (error) throw new Error(`Push ${table} failed: ${error.message}`);
     },
     async pullSince(table: SyncedTable, since: string | null, limit: number) {
@@ -93,13 +104,6 @@ export function authRedirectUrl(): string {
 export async function sendMagicLink(email: string): Promise<void> {
   const client = await getSupabase();
   const { error } = await client.auth.signInWithOtp({ email, options: { emailRedirectTo: authRedirectUrl(), shouldCreateUser: true } });
-  if (error) throw new Error(error.message);
-}
-
-/** Sign in with the 6-digit code from the email (works when the link opens in another browser). */
-export async function verifyEmailCode(email: string, token: string): Promise<void> {
-  const client = await getSupabase();
-  const { error } = await client.auth.verifyOtp({ email, token: token.trim(), type: 'email' });
   if (error) throw new Error(error.message);
 }
 
@@ -158,6 +162,23 @@ export async function sendPasswordReset(email: string): Promise<void> {
   const client = await getSupabase();
   const { error } = await client.auth.resetPasswordForEmail(email, { redirectTo: `${authRedirectUrl()}?recovery=1` });
   if (error) throw new Error(error.message);
+}
+
+/**
+ * Deletes the signed-in account and everything it has in the cloud (cards, settings, share links).
+ * Needs supabase/migrations/003_multi_user.sql.
+ */
+export async function deleteAccount(): Promise<void> {
+  const client = await getSupabase();
+  const { error } = await client.rpc('bagkeeper_delete_account');
+  if (error) {
+    if (error.code === 'PGRST202' || /could not find the function/i.test(error.message)) {
+      throw new Error("Account deletion isn't set up on the server yet: run supabase/migrations/003_multi_user.sql in the Supabase SQL editor (see README, Set up sync).");
+    }
+    throw new Error(error.message);
+  }
+  // The account is gone; drop this device's session too (the server may already refuse it).
+  await client.auth.signOut({ scope: 'local' }).catch(() => undefined);
 }
 
 export async function signOutSupabase(): Promise<void> {

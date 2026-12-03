@@ -16,8 +16,8 @@ import { PasswordInput } from '../../components/PasswordInput';
 import { PasswordSettings } from './PasswordSettings';
 import { useToast } from '../../components/Toast';
 import { loadDemoData } from './demo';
-import { syncConfigured, sendMagicLink, sendPasswordReset, signInWithPassword, signUpWithPassword, verifyEmailCode } from '../../sync/supabase';
-import { signOut, syncAfterSignIn, syncEngine } from '../../sync';
+import { syncConfigured, sendMagicLink, sendPasswordReset, signInWithPassword, signUpWithPassword } from '../../sync/supabase';
+import { deleteAccountAndSignOut, signOut, syncAfterSignIn, syncEngine } from '../../sync';
 import { useSyncState } from '../../components/SyncPill';
 import { formatDateTime, timeAgo } from '../../lib/format';
 import { write } from '../../db/write';
@@ -59,10 +59,82 @@ function NumberSetting({ label, value, onSave, min, max, step = 1, suffix }: { l
   );
 }
 
+const PHASE_LABEL: Record<string, string> = {
+  disabled: 'off',
+  signedOut: 'signed out',
+  needsChoice: 'waiting for your choice',
+  idle: 'synced',
+  syncing: 'syncing…',
+  offline: 'offline',
+  error: 'error',
+};
+
+/** Deletes the cloud account and everything in it, after typing the email to confirm. */
+function DeleteAccountDialog({ email, pending, onClose }: { email: string; pending: number; onClose: () => void }) {
+  const [typed, setTyped] = useState('');
+  const [removeHere, setRemoveHere] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
+  const ok = typed.trim().toLowerCase() === email.toLowerCase();
+  return (
+    <Dialog
+      open
+      onClose={busy ? () => undefined : onClose}
+      title="Delete my account"
+      footer={
+        <>
+          <button className="btn" onClick={onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button
+            className="btn btn-danger flex-1"
+            disabled={!ok || busy}
+            onClick={async () => {
+              setBusy(true);
+              setError(null);
+              try {
+                await deleteAccountAndSignOut(removeHere);
+                toast.show({ message: removeHere ? 'Your account and its cloud data are deleted, and this device is cleared.' : 'Your account and its cloud data are deleted. Your collection stays on this device, signed out.', duration: 8000 });
+                onClose();
+                if (removeHere) {
+                  window.location.hash = '#/';
+                  window.location.reload();
+                }
+              } catch (err) {
+                setError((err as Error).message);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {busy ? <Spinner /> : null} Delete my account
+          </button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3 text-sm">
+        <p>
+          This deletes the account <b>{email}</b> and everything it has in the cloud: your cards, bags, decks, settings and share links (they stop working). Your other devices stop syncing. This can't be undone.
+        </p>
+        <p className="text-muted">Want a copy? Download a backup first (Settings → Backup).{pending ? ` ${pending} changes on this device haven't been uploaded yet.` : ''}</p>
+        <label className="flex items-start gap-2">
+          <input type="checkbox" className="mt-1" checked={removeHere} onChange={(e) => setRemoveHere(e.target.checked)} />
+          <span>Also remove the collection from this device (otherwise it stays here, signed out)</span>
+        </label>
+        <label className="flex flex-col gap-1">
+          Type your email to confirm
+          <input className="input" type="email" autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} aria-label="Type your email to confirm" />
+        </label>
+        {error && <p className="text-danger">{error}</p>}
+      </div>
+    </Dialog>
+  );
+}
+
 function SyncSection() {
   const s = useSyncState();
   const [email, setEmail] = useState('');
-  const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
   const [method, setMethod] = useState<'password' | 'link'>('password');
   const [notice, setNotice] = useState<string | null>(null);
@@ -70,6 +142,7 @@ function SyncSection() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const toast = useToast();
   if (!syncConfigured) {
     return (
@@ -88,7 +161,7 @@ function SyncSection() {
           Signed in as <strong>{s.email}</strong>
         </p>
         <p className="text-sm text-muted">
-          Status: {s.phase}
+          Status: {PHASE_LABEL[s.phase]}
           {s.pending ? ` · ${s.pending} changes pending` : ''} · last synced {s.lastSyncedAt ? `${timeAgo(s.lastSyncedAt)} (${formatDateTime(s.lastSyncedAt)})` : 'never'}
         </p>
         {s.error && <p className="text-sm text-danger">{s.error}</p>}
@@ -101,6 +174,10 @@ function SyncSection() {
           </button>
         </div>
         {s.email && <PasswordSettings email={s.email} />}
+        <button className="w-fit text-left text-sm text-danger underline" onClick={() => setDeleting(true)}>
+          Delete my account…
+        </button>
+        {deleting && <DeleteAccountDialog email={s.email ?? ''} pending={s.pending} onClose={() => setDeleting(false)} />}
         <Dialog
           open={signingOut}
           onClose={() => setSigningOut(false)}
@@ -254,32 +331,7 @@ function SyncSection() {
             {busy ? <Spinner /> : null} Email me a sign-in link
           </button>
         </form>
-        {sent && (
-          <form
-            className="flex flex-col gap-2"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              setBusy(true);
-              setError(null);
-              try {
-                await verifyEmailCode(email.trim(), code);
-                await syncAfterSignIn();
-              } catch (err) {
-                setError((err as Error).message);
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            <p className="text-sm">Check your email and tap the link (open it in this browser). If your email shows a 6-digit code, you can enter it here instead:</p>
-            <div className="flex gap-2">
-              <input className="input" inputMode="numeric" autoComplete="one-time-code" placeholder="123456" value={code} onChange={(e) => setCode(e.target.value)} aria-label="Sign-in code" />
-              <button className="btn" disabled={busy || code.trim().length < 6}>
-                Verify
-              </button>
-            </div>
-          </form>
-        )}
+        {sent && <p className="text-sm text-ok">Sign-in link sent to {email.trim()}. Open it on this device, in this same browser (the link only works where it was asked for). Nothing there? Check spam, or wait a minute and send another.</p>}
         </>
       )}
       {notice && <p className="text-sm text-ok">{notice}</p>}
@@ -637,6 +689,13 @@ export default function SettingsScreen() {
                   for (const t of SYNCED_TABLES) await w.bulkRemove(t, (await db.syncedTable(t).toCollection().primaryKeys()) as string[]);
                 });
                 await syncEngine.syncNow();
+                const left = await db.outbox.count();
+                if (left) {
+                  // Clearing now would drop the deletions before they reach the cloud, and the cards would come back.
+                  window.alert(`Couldn't reach the cloud to delete your data there (${left} changes still waiting). Nothing was cleared on this device yet: your cards are marked deleted and will be removed everywhere the next time you sync. Check your connection and try Clear all data again.`);
+                  setClearOpen(false);
+                  return;
+                }
               } else if (sync.userId) {
                 await signOut();
               }

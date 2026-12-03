@@ -39,10 +39,6 @@ export function formatMoney(n: number | null | undefined, currency: Currency): s
   return `${sym}${n.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
 }
 
-export function currencyNote(currency: Currency): string {
-  return currency === 'CAD' ? 'CAD is an estimate (USD × multiplier)' : '';
-}
-
 export function formatDate(ts: number | undefined): string {
   if (!ts) return '—';
   return new Date(ts).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });

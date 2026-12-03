@@ -1,5 +1,6 @@
-import { SyncEngine } from './engine';
-import { getSupabase, supabaseAdapter, syncConfigured, signOutSupabase } from './supabase';
+import { db } from '../db/db';
+import { DEVICE_OWNER_KEY, SyncEngine } from './engine';
+import { deleteAccount, getSupabase, supabaseAdapter, syncConfigured, signOutSupabase } from './supabase';
 
 export const syncEngine = new SyncEngine(syncConfigured);
 
@@ -88,6 +89,24 @@ export async function syncAfterSignIn(): Promise<void> {
   const { data } = await client.auth.getSession();
   if (!data.session) throw new Error("The sign-in didn't stick on this device. Try again; if it keeps happening, this browser may be blocking site storage.");
   await startFor(data.session.user.id, data.session.user.email);
+}
+
+/**
+ * Deletes the signed-in account and its cloud data. This device's collection is removed too, or kept as a
+ * plain local collection that belongs to no account (a later sign-in asks what to do with it as usual).
+ */
+export async function deleteAccountAndSignOut(removeFromDevice: boolean): Promise<void> {
+  const userId = syncEngine.getState().userId;
+  await deleteAccount();
+  syncEngine.signOut();
+  if (removeFromDevice) {
+    const { clearLocalDatabase } = await import('../db/backup');
+    await clearLocalDatabase();
+    return;
+  }
+  const keys = (await db.meta.toCollection().primaryKeys()) as string[];
+  const mine = keys.filter((k) => k === DEVICE_OWNER_KEY || (userId && k.includes(userId)));
+  await db.meta.bulkDelete(mine);
 }
 
 export async function signOut(): Promise<void> {

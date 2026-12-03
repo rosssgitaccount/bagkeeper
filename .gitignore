@@ -17,3 +17,6 @@ START-BUILD.bat
 public/decks/
 public/prices/
 public/tags/
+
+# TypeScript build cache
+*.tsbuildinfo
