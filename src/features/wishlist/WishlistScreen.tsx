@@ -16,6 +16,7 @@ import { normalizeName } from '../../lib/text';
 import { bindersOf } from '../../storage/binders';
 import { describeSlot } from '../../storage/binderSlots';
 import { AddWishDialog } from './AddWishDialog';
+import { deckPath } from '../../decks/cube';
 
 /** Cards you're looking for: the wishlist, plus wanted cards planned in binder pockets. Handy in a store. */
 export default function WishlistScreen() {
@@ -102,7 +103,7 @@ export default function WishlistScreen() {
             <section key={g.key} className="mb-4">
               {g.title && (
                 <h2 className="section-title mb-1.5">
-                  <Link to={`/my-decks/${g.deckId}`} className="hover:underline">
+                  <Link to={g.deckId && decks.get(g.deckId) ? deckPath(decks.get(g.deckId)!) : "/my-decks"} className="hover:underline">
                     {g.title}
                   </Link>{' '}
                   · {g.rows.reduce((t, r) => t + r.want, 0)}

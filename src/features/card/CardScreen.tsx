@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AddWishDialog } from '../wishlist/AddWishDialog';
+import { deckPath } from '../../decks/cube';
 import { languageName, sharedLanguage } from '../../lib/languages';
 import { useLocalizedImages } from '../../scryfall/localized';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -225,7 +226,7 @@ export default function CardScreen() {
                 <p key={w.id} className="mb-2 text-sm">
                   <Icon name="deck" size={14} className="-mt-0.5 mr-1 inline text-accent" />
                   Planned for{' '}
-                  <Link className="font-medium text-accent underline" to={`/my-decks/${deck.id}`}>
+                  <Link className="font-medium text-accent underline" to={deckPath(deck)}>
                     {deck.name}
                   </Link>
                   {w.quantity > 1 ? ` (×${w.quantity})` : ''}.

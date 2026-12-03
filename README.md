@@ -30,7 +30,7 @@ Everything is in a few sections:
 | **Collection** | Search · Browse · Wishlist |
 | **Add cards** | Import · Quick add · Import history |
 | **Storage** | Bags · Inbox · Binders · Tasks · Consolidate · Labels |
-| **Decks** | My decks · Pull lists · Deck ideas · Precons & sets |
+| **Decks** | My decks · Cubes · Pull lists · Deck ideas · Precons & sets |
 | **Insights** | Overview (collection value, totals, colors, top cards) · Price changes |
 | **Social** | Share links (friends will go here) |
 | Settings | Settings · Undo history |
@@ -208,6 +208,10 @@ Tasks are saved on the card itself, so they sync to your other devices. Cards mo
 - **Take apart** returns every card to its bag (the rest to the Inbox); an empty deck can be deleted. **Copy list** gives the decklist with set and number.
 - A pull list you have pulled can become a deck with **Keep as deck**.
 - **Suggested upgrades** (Commander decks): cards you already own, in your bags, binders or Inbox, that EDHREC recommends for the deck's commander and that aren't in the deck yet. They're ranked by how many of that commander's decks play them plus how specific they are to it (synergy), with where each copy is and its price. **Take now** moves a copy into the deck; **Add as task** saves the move for later (Storage → Tasks). The commander comes from the decklist's `Commander` section; pick another legendary creature from the deck with the Commander menu.
+
+## Cubes
+
+**Decks → Cubes** keeps your cubes apart from your decks. **Add cube** works like Add deck (*A cube I already have*, or *A cube I'm building* with planned cards and the wishlist), plus **From CubeCobra**: paste a cubecobra.com link or the cube's ID and **Load list** fills in its card list (one card per line, no counts needed). A cube lists its cards by color like CubeCobra (White, Blue, Black, Red, Green, Multicolor, Colorless, Land), by mana value, with its value and this week's change; New cards, From my bags, Plan cards, Copy list and Take apart work as for decks.
 
 ## Price changes
 

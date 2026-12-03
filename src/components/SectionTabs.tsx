@@ -11,7 +11,8 @@ export function useNavCounts(): Record<NonNullable<NavItem['count']>, number> {
     bags: bags.length,
     inbox: entries.reduce((s, e) => s + (e.locationType === 'inbox' ? e.quantity : 0), 0),
     binder: entries.reduce((s, e) => s + (e.locationType === 'binder' ? e.quantity : 0), 0),
-    decks: pullLists.filter((p) => p.kind === 'deck' && p.status === 'active').length,
+    decks: pullLists.filter((p) => p.kind === 'deck' && p.format !== 'Cube' && p.status === 'active').length,
+    cubes: pullLists.filter((p) => p.kind === 'deck' && p.format === 'Cube').length,
     tasks: entries.filter((e) => e.pendingMove).length,
     wishes: wantedCount(wishes, coverage),
   };

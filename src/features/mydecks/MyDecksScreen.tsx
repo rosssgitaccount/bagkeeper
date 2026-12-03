@@ -10,15 +10,43 @@ import { readFileText } from '../../lib/download';
 import { formatMoney, unitPrice } from '../../lib/format';
 import { resolveDecklist } from '../../decks/resolve';
 import { priceChanges } from '../../prices/changes';
+import { cubeCobraId, deckPath, isCube } from '../../decks/cube';
+export { cubeCobraId, deckPath, isCube };
 
-export const DECK_FORMATS = ['Commander', 'Standard', 'Pioneer', 'Modern', 'Legacy', 'Vintage', 'Pauper', 'Brawl', 'Casual'];
+export const DECK_FORMATS = ['Commander', 'Standard', 'Pioneer', 'Modern', 'Legacy', 'Vintage', 'Pauper', 'Brawl', 'Casual', 'Cube'];
 
-function AddDeckForm({ onCancel }: { onCancel?: () => void }) {
+async function fetchCubeCobra(id: string): Promise<string> {
+  const res = await fetch(`https://cubecobra.com/cube/api/cubelist/${encodeURIComponent(id)}`);
+  if (!res.ok) throw new Error(res.status === 404 ? 'CubeCobra has no cube with that ID' : `CubeCobra answered ${res.status}`);
+  const text = await res.text();
+  if (!text.trim() || /<html/i.test(text)) throw new Error('CubeCobra has no cube with that ID');
+  return text;
+}
+
+function AddDeckForm({ onCancel, cube }: { onCancel?: () => void; cube?: boolean }) {
   const navigate = useNavigate();
   const toast = useToast();
   const online = useOnline();
   const [name, setName] = useState('');
-  const [format, setFormat] = useState('Commander');
+  const [format, setFormat] = useState(cube ? 'Cube' : 'Commander');
+  const [cubeLink, setCubeLink] = useState('');
+  const [cubeLoading, setCubeLoading] = useState(false);
+  const kind = cube ? 'cube' : 'deck';
+  const loadCube = async () => {
+    const id = cubeCobraId(cubeLink);
+    if (!id) return setError('That doesn’t look like a CubeCobra link or cube ID.');
+    setError('');
+    setCubeLoading(true);
+    try {
+      const text = await fetchCubeCobra(id);
+      setDecklist(text);
+      if (!name.trim()) setName(id);
+    } catch (e) {
+      setError(`Couldn't load it from CubeCobra: ${(e as Error).message}`);
+    } finally {
+      setCubeLoading(false);
+    }
+  };
   const [decklist, setDecklist] = useState('');
   const [building, setBuilding] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -28,7 +56,7 @@ function AddDeckForm({ onCancel }: { onCancel?: () => void }) {
     setError('');
     if (building && !decklist.trim()) {
       const deck = await createDeck({ name, format, decklist: '', cards: [], building: true });
-      navigate(`/my-decks/${deck.id}`);
+      navigate(deckPath(deck));
       return;
     }
     setProgress({ done: 0, total: 0 });
@@ -45,7 +73,7 @@ function AddDeckForm({ onCancel }: { onCancel?: () => void }) {
         tone: r.unresolved.length ? 'warn' : 'success',
         duration: r.unresolved.length ? 12000 : 5000,
       });
-      navigate(`/my-decks/${deck.id}`);
+      navigate(deckPath(deck));
     } catch (e) {
       setError(`Couldn't reach Scryfall: ${(e as Error).message}`);
     } finally {
@@ -55,14 +83,14 @@ function AddDeckForm({ onCancel }: { onCancel?: () => void }) {
 
   return (
     <div className="card mb-4 flex flex-col gap-3 p-4">
-      <h2 className="font-semibold">Add a deck</h2>
+      <h2 className="font-semibold">Add a {kind}</h2>
       <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="What kind of deck">
         <button type="button" role="radio" aria-checked={!building} className={`card p-3 text-left text-sm ${!building ? 'border-accent bg-accent/10' : ''}`} onClick={() => setBuilding(false)}>
-          <div className="font-semibold">A deck I already have</div>
-          <div className="mt-0.5 text-muted">A built paper deck. Its cards are added to your collection as being in this deck.</div>
+          <div className="font-semibold">A {kind} I already have</div>
+          <div className="mt-0.5 text-muted">Built in paper. Its cards are added to your collection as being in this {kind}.</div>
         </button>
         <button type="button" role="radio" aria-checked={building} className={`card p-3 text-left text-sm ${building ? 'border-accent bg-accent/10' : ''}`} onClick={() => setBuilding(true)}>
-          <div className="font-semibold">A deck I'm building</div>
+          <div className="font-semibold">A {kind} I'm building</div>
           <div className="mt-0.5 text-muted">A plan: any cards, owned or not. Ones you own show where they are; the rest go on your wishlist.</div>
         </button>
       </div>
@@ -71,27 +99,41 @@ function AddDeckForm({ onCancel }: { onCancel?: () => void }) {
           <>Paste the list you're working towards, or leave it empty and add cards as you go.</>
         ) : (
           <>
-            Paste its list (from Moxfield, Archidekt, MTGO, Arena or plain text). Search shows its cards as <span className="font-mono">Deck: {name || 'name'}</span>. To build a deck from cards in your bags, use a pull list and then <b>Keep as deck</b>.
+            Paste its list ({cube ? 'from CubeCobra or plain text, one card per line' : 'from Moxfield, Archidekt, MTGO, Arena or plain text'}). Search shows its cards as <span className="font-mono">Deck: {name || 'name'}</span>.{!cube && <> To build a deck from cards in your bags, use a pull list and then <b>Keep as deck</b>.</>}
           </>
         )}
       </p>
-      <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+      <div className={`grid gap-3 ${cube ? '' : 'sm:grid-cols-[1fr_auto]'}`}>
         <label className="flex flex-col gap-1 text-sm font-medium">
-          Deck name
-          <input className="input" placeholder="e.g. Edgar vampires" value={name} onChange={(e) => setName(e.target.value)} />
+          {cube ? 'Cube name' : 'Deck name'}
+          <input className="input" placeholder={cube ? 'e.g. Pauper cube' : 'e.g. Edgar vampires'} value={name} onChange={(e) => setName(e.target.value)} />
         </label>
-        <label className="flex flex-col gap-1 text-sm font-medium">
-          Format
-          <select className="select" value={format} onChange={(e) => setFormat(e.target.value)}>
-            {DECK_FORMATS.map((f) => (
-              <option key={f}>{f}</option>
-            ))}
-          </select>
-        </label>
+        {!cube && (
+          <label className="flex flex-col gap-1 text-sm font-medium">
+            Format
+            <select className="select" value={format} onChange={(e) => setFormat(e.target.value)}>
+              {DECK_FORMATS.filter((f) => f !== 'Cube').map((f) => (
+                <option key={f}>{f}</option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
+      {cube && (
+        <div className="flex flex-col gap-1 text-sm font-medium">
+          <label htmlFor="cubecobra">From CubeCobra</label>
+          <div className="flex gap-2">
+            <input id="cubecobra" className="input" placeholder="cubecobra.com/cube/list/… or the cube ID" value={cubeLink} onChange={(e) => setCubeLink(e.target.value)} />
+            <button type="button" className="btn shrink-0" disabled={!cubeLink.trim() || cubeLoading} onClick={loadCube}>
+              {cubeLoading ? <Spinner /> : <Icon name="import" size={16} />} Load list
+            </button>
+          </div>
+          <span className="text-xs font-normal text-muted">Fills in the list below; you can still edit it before adding.</span>
+        </div>
+      )}
       <label className="flex flex-col gap-1 text-sm font-medium">
-        Decklist
-        <textarea className="input min-h-[200px] py-2 font-mono text-sm" placeholder={'1 Edgar Markov\n1 Sol Ring\n1 Blood Crypt (RNA) 245 *F*'} value={decklist} onChange={(e) => setDecklist(e.target.value)} />
+        {cube ? `Card list${decklist.trim() ? ` (${decklist.trim().split(/\n+/).length} lines)` : ''}` : 'Decklist'}
+        <textarea className="input min-h-[200px] py-2 font-mono text-sm" placeholder={cube ? 'Black Lotus\nLightning Bolt\nSwords to Plowshares' : '1 Edgar Markov\n1 Sol Ring\n1 Blood Crypt (RNA) 245 *F*'} value={decklist} onChange={(e) => setDecklist(e.target.value)} />
       </label>
       <label className="btn btn-sm w-fit cursor-pointer">
         <Icon name="import" size={16} /> Load .txt file
@@ -107,16 +149,16 @@ function AddDeckForm({ onCancel }: { onCancel?: () => void }) {
           </button>
         )}
         <button className="btn btn-primary" disabled={!!progress || (!decklist.trim() && !(building && name.trim()))} onClick={add}>
-          {progress ? <Spinner /> : null} {building ? 'Start building' : 'Add deck'}
+          {progress ? <Spinner /> : null} {building ? 'Start building' : `Add ${kind}`}
         </button>
       </div>
     </div>
   );
 }
 
-export default function MyDecksScreen() {
+export default function MyDecksScreen({ cubes }: { cubes?: boolean }) {
   const { pullLists, index, settings, wishes, coverage } = useCollection();
-  const decks = useMemo(() => pullLists.filter((p) => p.kind === 'deck').sort((a, b) => Number(a.status === 'returned') - Number(b.status === 'returned') || a.name.localeCompare(b.name)), [pullLists]);
+  const decks = useMemo(() => pullLists.filter((p) => p.kind === 'deck' && isCube(p) === !!cubes).sort((a, b) => Number(a.status === 'returned') - Number(b.status === 'returned') || a.name.localeCompare(b.name)), [pullLists, cubes]);
   const [showForm, setShowForm] = useState(false);
 
   const stats = useMemo(() => {
@@ -134,14 +176,14 @@ export default function MyDecksScreen() {
 
   return (
     <div>
-      <PageHeader title="My decks">
+      <PageHeader title={cubes ? 'Cubes' : 'My decks'}>
         {!showForm && decks.length > 0 && (
           <button className="btn btn-sm btn-primary" onClick={() => setShowForm(true)}>
-            <Icon name="plus" size={16} /> Add deck
+            <Icon name="plus" size={16} /> {cubes ? 'Add cube' : 'Add deck'}
           </button>
         )}
       </PageHeader>
-      {(showForm || decks.length === 0) && <AddDeckForm onCancel={decks.length ? () => setShowForm(false) : undefined} />}
+      {(showForm || decks.length === 0) && <AddDeckForm key={cubes ? 'cube' : 'deck'} cube={cubes} onCancel={decks.length ? () => setShowForm(false) : undefined} />}
       <ul className="flex flex-col gap-2">
         {decks.map((d) => {
           const s = stats.get(d.id);
@@ -150,7 +192,7 @@ export default function MyDecksScreen() {
           const toGet = plan.reduce((t, w) => t + (coverage.get(w.id)?.short ?? w.quantity), 0);
           return (
             <li key={d.id}>
-              <Link to={`/my-decks/${d.id}`} className="card flex items-center gap-3 p-3 hover:bg-raised">
+              <Link to={deckPath(d)} className="card flex items-center gap-3 p-3 hover:bg-raised">
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-raised text-muted">
                   <Icon name="deck" />
                 </span>
@@ -158,7 +200,7 @@ export default function MyDecksScreen() {
                   <div className="truncate font-semibold">{d.name}</div>
                   <div className="truncate text-xs text-muted">
                     {[
-                      d.format,
+                      cubes ? '' : d.format,
                       planned ? `Building: ${s?.cards ?? 0} of ${(s?.cards ?? 0) + planned} cards${toGet ? `, ${toGet} to get` : ''}` : d.status === 'returned' ? 'taken apart' : `${s?.cards ?? 0} cards`,
                       formatMoney(s?.value ?? 0, settings.currency),
                     ]

@@ -21,10 +21,21 @@ import { PlanCardsForm, PlannedCards } from './PlannedCards';
 import { resolveDecklist } from '../../decks/resolve';
 import { priceChanges } from '../../prices/changes';
 import type { SearchItem } from '../../search/matcher';
-import { DECK_FORMATS } from './MyDecksScreen';
+import { DECK_FORMATS, isCube } from './MyDecksScreen';
 import { binderName } from '../../storage/binders';
 
 const TYPE_ORDER = ['Commander', 'Creature', 'Planeswalker', 'Battle', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Land', 'Other'];
+
+const COLOR_ORDER = ['White', 'Blue', 'Black', 'Red', 'Green', 'Multicolor', 'Colorless', 'Land'];
+const COLOR_NAME: Record<string, string> = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
+
+/** Cube sections, by color like CubeCobra: one color, multicolor, colorless, lands. */
+function colorGroup(item: SearchItem): string {
+  const colors = item.card?.colors ?? [];
+  if (colors.length > 1) return 'Multicolor';
+  if (colors.length === 1) return COLOR_NAME[colors[0]] ?? 'Colorless';
+  return /Land/.test(item.card?.type_line ?? '') ? 'Land' : 'Colorless';
+}
 
 function mainType(item: SearchItem): string {
   const t = item.card?.card_faces?.[0]?.type_line ?? item.card?.type_line ?? '';
@@ -163,7 +174,14 @@ export default function DeckDetailScreen() {
     );
     return [...new Set(items.filter((i) => listed.has(nameKey(i.name))).map((i) => frontFace(i.name)))];
   }, [deck?.commander, deck?.decklist, items]);
+  const cube = deck ? isCube(deck) : false;
+  const back = cube ? '/cubes' : '/my-decks';
   const groups = useMemo(() => {
+    if (cube) {
+      const map = new Map<string, SearchItem[]>();
+      for (const i of items) map.set(colorGroup(i), [...(map.get(colorGroup(i)) ?? []), i]);
+      return COLOR_ORDER.filter((t) => map.has(t)).map((t) => ({ type: t, items: map.get(t)!.sort((a, b) => (a.card?.cmc ?? 0) - (b.card?.cmc ?? 0) || a.name.localeCompare(b.name)) }));
+    }
     const commanders = new Set(commanderNames.map(nameKey));
     const map = new Map<string, SearchItem[]>();
     for (const i of items) {
@@ -171,12 +189,12 @@ export default function DeckDetailScreen() {
       map.set(t, [...(map.get(t) ?? []), i]);
     }
     return TYPE_ORDER.filter((t) => map.has(t)).map((t) => ({ type: t, items: map.get(t)!.sort((a, b) => a.name.localeCompare(b.name)) }));
-  }, [items, commanderNames]);
+  }, [items, commanderNames, cube]);
 
   if (!deck) {
     return (
       <div>
-        <PageHeader title="Deck" back={() => navigate('/my-decks')} />
+        <PageHeader title="Deck" back={() => navigate(-1)} />
         <EmptyState icon="deck" title="Deck not found" />
       </div>
     );
@@ -199,7 +217,7 @@ export default function DeckDetailScreen() {
 
   return (
     <div>
-      <PageHeader title={deck.name} back={() => navigate('/my-decks')}>
+      <PageHeader title={deck.name} back={() => navigate(back)}>
         <button
           className="btn btn-sm"
           onClick={() => {
@@ -255,7 +273,7 @@ export default function DeckDetailScreen() {
               className="btn btn-sm btn-danger"
               onClick={async () => {
                 await deletePullList(deck.id);
-                navigate('/my-decks');
+                navigate(back);
               }}
             >
               <Icon name="trash" size={16} /> Delete deck
@@ -284,7 +302,7 @@ export default function DeckDetailScreen() {
 
       <PlannedCards deck={deck} planned={planned} />
 
-      <SuggestedUpgrades deck={deck} deckItems={items} plannedNames={plannedNames} defaultCommanders={commanderNames} />
+      {!cube && <SuggestedUpgrades deck={deck} deckItems={items} plannedNames={plannedNames} defaultCommanders={commanderNames} />}
 
       {deck.missing.length > 0 && (
         <div className="card mb-3 border-warn/50 p-3 text-sm">

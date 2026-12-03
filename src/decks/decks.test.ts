@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { cubeCobraId } from './cube';
 import type { CachedCard, Entry } from '../db/types';
 import { decksWithCard, ownedByName, scoreDeck } from './owned';
 import { deckToText, edhrecSlug, parseEdhrecAverage, type PopularDeck } from './popular';
@@ -92,5 +93,14 @@ describe('deck data', () => {
   it('writes a decklist for pull lists', () => {
     expect(deckToText({ commander: ['Edgar Markov'], main: [[1, 'Sol Ring']], side: [[2, 'Duress']] })).toBe('Commander\n1 Edgar Markov\n\nDeck\n1 Sol Ring\n\nSideboard\n2 Duress');
     expect(deckToText({ main: [[1, 'Sol Ring']], side: [[2, 'Duress']] }, { sideboard: false })).toBe('Deck\n1 Sol Ring');
+  });
+});
+
+describe('CubeCobra links', () => {
+  it('reads the cube ID from a link or a bare ID', () => {
+    expect(cubeCobraId('https://cubecobra.com/cube/list/vintage')).toBe('vintage');
+    expect(cubeCobraId('cubecobra.com/cube/overview/abc-123')).toBe('abc-123');
+    expect(cubeCobraId('  my_cube ')).toBe('my_cube');
+    expect(cubeCobraId('1 Sol Ring')).toBeNull();
   });
 });

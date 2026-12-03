@@ -10,7 +10,7 @@ export interface NavItem {
   /** Paths that belong to this page (prefixes; '=' at the start means exactly). */
   match: string[];
   /** Small count shown next to it (see useNavCounts). */
-  count?: 'bags' | 'inbox' | 'binder' | 'decks' | 'tasks' | 'wishes';
+  count?: 'bags' | 'inbox' | 'binder' | 'decks' | 'cubes' | 'tasks' | 'wishes';
 }
 
 export interface NavSection {
@@ -60,6 +60,7 @@ export const NAV: NavSection[] = [
     icon: 'deck',
     items: [
       { to: '/my-decks', label: 'My decks', icon: 'deck', hint: 'Decks you’ve built and the cards in them', match: ['/my-decks'], count: 'decks' },
+      { to: '/cubes', label: 'Cubes', icon: 'grid', hint: 'Your cubes, by color', match: ['/cubes'], count: 'cubes' },
       { to: '/pull', label: 'Pull lists', icon: 'pull', hint: 'Paste a decklist, get a pick list by bag', match: ['/pull'] },
       { to: '/decks', label: 'Deck ideas', icon: 'layers', hint: 'Popular decks by how much you own', match: ['/decks'] },
       { to: '/complete', label: 'Precons & sets', icon: 'check', hint: 'How close you are to a precon or a set', match: ['/complete'] },

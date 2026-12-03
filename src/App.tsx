@@ -93,6 +93,8 @@ function Shell() {
           <Route path="/share" element={<ShareScreen />} />
           <Route path="/my-decks" element={<MyDecksScreen />} />
           <Route path="/my-decks/:id" element={<DeckDetailScreen />} />
+          <Route path="/cubes" element={<MyDecksScreen cubes />} />
+          <Route path="/cubes/:id" element={<DeckDetailScreen />} />
           <Route path="/decks" element={<DecksScreen />} />
           <Route path="/decks/:format/:id" element={<DeckScreen />} />
           <Route path="/complete" element={<CompletionScreen />} />
