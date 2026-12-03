@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Dialog } from '../../components/Dialog';
 import { CardImage } from '../../components/CardImage';
 import { FoilMark } from '../../components/FoilMark';
@@ -12,6 +12,7 @@ import { LanguageSelect } from '../../components/LanguagePicker';
 import { FINISH_LABEL, formatMoney, unitPrice } from '../../lib/format';
 import type { SearchItem } from '../../search/matcher';
 import { PrintingPicker } from '../import/CardSearch';
+import { scryfall } from '../../scryfall/client';
 
 /** Edit one stack in a bag or binder: version (printing), foil, condition, language and quantity. */
 export function EntryEditDialog({ item, onClose }: { item: SearchItem; onClose: () => void }) {
@@ -25,6 +26,11 @@ export function EntryEditDialog({ item, onClose }: { item: SearchItem; onClose: 
   const [quantity, setQuantity] = useState(item.entry.quantity);
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Start fetching the other versions right away, so they're usually there by the time you ask.
+  const printsName = item.card?.name;
+  useEffect(() => {
+    if (online && printsName) scryfall.printsCached(printsName).catch(() => undefined);
+  }, [online, printsName]);
   const place = item.entry.locationType === 'binder' ? 'binder' : item.entry.locationType === 'inbox' ? 'Inbox' : 'bag';
 
   const changed =

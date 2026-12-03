@@ -71,6 +71,26 @@ describe('ScryfallClient', () => {
     for (let i = 1; i < starts.length; i++) expect(starts[i] - starts[i - 1]).toBeGreaterThanOrEqual(95);
   });
 
+  it("doesn't hold later requests behind a slow answer, and remembers printings", async () => {
+    let release: () => void = () => {};
+    const done: string[] = [];
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes('slow')) await new Promise<void>((r) => (release = r));
+      done.push(url);
+      return jsonResponse(url.includes('/cards/search') ? { object: 'list', has_more: false, data: [fakeCard('p1', 'Opt')] } : { data: [] });
+    });
+    const client = new ScryfallClient({ fetch: fetchMock as unknown as typeof fetch, sleep: async () => {}, minIntervalMs: 0 });
+    const slow = client.autocomplete('slow');
+    await client.autocomplete('fast');
+    expect(done.some((u) => u.includes('fast'))).toBe(true);
+    release();
+    await slow;
+    const [a, b] = await Promise.all([client.printsCached('Opt'), client.printsCached('Opt')]);
+    expect(a[0].id).toBe('p1');
+    expect(b).toBe(a);
+    expect(fetchMock.mock.calls.filter(([u]) => String(u).includes('/cards/search'))).toHaveLength(1);
+  });
+
   it('returns null for 404 on fuzzy named lookups', async () => {
     const fetchMock = vi.fn(async () => jsonResponse({ object: 'error', status: 404, details: 'No card' }, 404));
     const client = new ScryfallClient({ fetch: fetchMock as unknown as typeof fetch, sleep: async () => {} });

@@ -109,12 +109,15 @@ export function PrintingPicker({
   const [sets, setSets] = useState<ScryfallSet[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState(initialFilter);
+  const [slow, setSlow] = useState(false);
   useEffect(() => {
     let cancelled = false;
     setPrints(null);
     setError(null);
+    setSlow(false);
+    const timer = window.setTimeout(() => !cancelled && setSlow(true), 4000);
     scryfall
-      .prints(name)
+      .printsCached(name)
       .then((p) => !cancelled && setPrints(p))
       .catch((e) => !cancelled && setError((e as Error).message));
     getSets()
@@ -122,13 +125,17 @@ export function PrintingPicker({
       .catch(() => undefined);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
   }, [name]);
   if (error) return <p className="text-sm text-danger">Couldn't load printings: {error}</p>;
   if (!prints)
     return (
-      <div className="flex items-center gap-2 text-sm text-muted">
-        <Spinner /> Loading printings of {name}…
+      <div className="text-sm text-muted">
+        <div className="flex items-center gap-2">
+          <Spinner /> Loading printings of {name}…
+        </div>
+        {slow && <p className="mt-1 text-xs">Scryfall is slow to answer right now (it can take up to half a minute). Everything else still works meanwhile.</p>}
       </div>
     );
   if (!prints.length) return <p className="text-sm text-muted">No printings found for “{name}”.</p>;

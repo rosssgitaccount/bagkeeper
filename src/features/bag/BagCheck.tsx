@@ -237,7 +237,7 @@ export function BagCheck({
     setBusy(true);
     try {
       const cached = printsCache.current.get(current.name);
-      const prints = cached ?? (await scryfall.prints(current.name));
+      const prints = cached ?? (await scryfall.printsCached(current.name));
       if (!cached) printsCache.current.set(current.name, prints);
       const match = matchPrinting(spoken, prints, { strict: implicit, preferSet: current.set });
       // A code said without "version" that matches nothing is just ignored (it may be other speech).

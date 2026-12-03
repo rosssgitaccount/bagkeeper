@@ -33,8 +33,8 @@ export function chunk<T>(items: T[], size: number): T[][] {
 }
 
 /**
- * Rate-limited Scryfall API client. All requests go through one queue with at least
- * `minIntervalMs` between them, and 429/5xx/network errors are retried with exponential backoff.
+ * Rate-limited Scryfall API client. Requests start at least `minIntervalMs` apart (one slow answer
+ * doesn't hold up the ones after it), and 429/5xx/network errors are retried with exponential backoff.
  */
 export class ScryfallClient {
   private readonly fetchImpl: typeof fetch;
@@ -45,6 +45,9 @@ export class ScryfallClient {
   private readonly base: string;
   private queue: Promise<unknown> = Promise.resolve();
   private lastStart = 0;
+  /** After a 429, nothing starts before this time. */
+  private pausedUntil = 0;
+  private printsMemo = new Map<string, { at: number; list: Promise<ScryfallCard[]> }>();
   /** Number of requests sent (including retries); useful for tests and diagnostics. */
   requestCount = 0;
 
@@ -57,24 +60,24 @@ export class ScryfallClient {
     this.base = opts.baseUrl ?? SCRYFALL_API;
   }
 
-  /** Queue a request so that calls never overlap and are spaced by minInterval. */
-  private enqueue<T>(task: () => Promise<T>): Promise<T> {
-    const run = this.queue.then(task, task);
-    this.queue = run.catch(() => undefined);
-    return run;
+  /** Waits for this request's turn to start: starts are spaced by minInterval, in order. */
+  private slot(): Promise<void> {
+    const turn = this.queue.then(() => this.throttle());
+    this.queue = turn.catch(() => undefined);
+    return turn;
   }
 
   private async throttle() {
-    const wait = this.lastStart + this.minInterval - Date.now();
+    const wait = Math.max(this.lastStart + this.minInterval, this.pausedUntil) - Date.now();
     if (wait > 0) await this.sleep(wait);
     this.lastStart = Date.now();
   }
 
   async request<T>(path: string, init: RequestInit = {}, opts: { allow404?: boolean } = {}): Promise<T | null> {
-    return this.enqueue(async () => {
+    {
       let attempt = 0;
       for (;;) {
-        await this.throttle();
+        await this.slot();
         this.requestCount++;
         let res: Response;
         try {
@@ -92,7 +95,9 @@ export class ScryfallClient {
         if (res.status === 429 || res.status >= 500) {
           if (attempt >= this.maxRetries) throw new ScryfallError(`Scryfall error ${res.status}`, res.status);
           const retryAfter = Number(res.headers.get('Retry-After'));
-          await this.sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : this.backoff * 2 ** attempt);
+          const wait = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : this.backoff * 2 ** attempt;
+          if (res.status === 429) this.pausedUntil = Math.max(this.pausedUntil, Date.now() + wait);
+          await this.sleep(wait);
           attempt++;
           continue;
         }
@@ -109,7 +114,7 @@ export class ScryfallClient {
         }
         return (await res.json()) as T;
       }
-    });
+    }
   }
 
   /** POST /cards/collection in batches of 75 identifiers. */
@@ -143,6 +148,16 @@ export class ScryfallClient {
 
   async cardById(id: string): Promise<ScryfallCard | null> {
     return this.request<ScryfallCard>(`/cards/${encodeURIComponent(id)}`, {}, { allow404: true });
+  }
+
+  /** prints(), remembered for half an hour (callers asking at the same time share one request). */
+  printsCached(name: string): Promise<ScryfallCard[]> {
+    const hit = this.printsMemo.get(name);
+    if (hit && Date.now() - hit.at < 30 * 60_000) return hit.list;
+    const list = this.prints(name);
+    this.printsMemo.set(name, { at: Date.now(), list });
+    list.catch(() => this.printsMemo.delete(name));
+    return list;
   }
 
   /** All printings of a card (by exact name), newest first. */

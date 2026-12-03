@@ -43,6 +43,8 @@ interface PocketDrag {
   onTap: (slot: number, filled: boolean) => boolean;
   /** Outside "Move cards": tap an empty pocket to plan a (wanted) card there. */
   onPlan: (slot: number) => void;
+  /** The pocket under the mouse (or focused), for the zoom key. */
+  onHover: (slot: number | null) => void;
 }
 
 function PocketView({ pocket, cols, matched, dim, flagged, onOpen, drag }: { pocket?: Pocket; cols: number; matched: boolean; dim: boolean; flagged: boolean; onOpen: () => void; drag: PocketDrag }) {
@@ -65,6 +67,10 @@ function PocketView({ pocket, cols, matched, dim, flagged, onOpen, drag }: { poc
       type="button"
       data-slot={drag.slot}
       onPointerDown={(e) => drag.onPointerDown(e, drag.slot, true)}
+      onPointerEnter={(e) => e.pointerType === 'mouse' && drag.onHover(drag.slot)}
+      onPointerLeave={() => drag.onHover(null)}
+      onFocus={() => drag.onHover(drag.slot)}
+      onBlur={() => drag.onHover(null)}
       onClick={() => {
         if (!drag.onTap(drag.slot, true)) onOpen();
       }}
@@ -135,10 +141,10 @@ function ViewerSlide({ v, binder, settings, onEdit }: { v: Viewed; binder: Binde
   );
 }
 
-function Page({ number, pockets, sections, binder, settings, query, flaggedIds, onOpen, dragFor }: { number: number; pockets: (Pocket | undefined)[]; sections: string[]; binder: BinderDef; settings: Settings; query: string; flaggedIds: Set<string>; onOpen: (page: number, index: number) => void; dragFor: (slot: number) => PocketDrag }) {
+function Page({ number, pockets, sections, binder, settings, query, flaggedIds, onOpen, dragFor, fit }: { number: number; pockets: (Pocket | undefined)[]; sections: string[]; binder: BinderDef; settings: Settings; query: string; flaggedIds: Set<string>; onOpen: (page: number, index: number) => void; dragFor: (slot: number) => PocketDrag; fit?: string }) {
   const value = pockets.reduce((s, p) => s + (p && p.item.entry.locationType !== 'wish' ? (unitPrice(p.item.card, p.item.entry.finish, settings) ?? 0) * p.quantity : 0), 0);
   return (
-    <div className="min-w-0 flex-1">
+    <div className={`min-w-0 ${fit ? '' : 'flex-1'}`} style={fit ? { width: fit } : undefined}>
       <div className="mb-1.5 flex items-baseline justify-between gap-2 text-xs text-muted">
         <span className="min-w-0 truncate">
           <span className="font-semibold text-ink">Page {number}</span>
@@ -146,7 +152,7 @@ function Page({ number, pockets, sections, binder, settings, query, flaggedIds, 
         </span>
         <span className="tabular-nums">{formatMoney(value, settings.currency)}</span>
       </div>
-      <div className="mx-auto grid gap-1.5 rounded-xl border border-line bg-raised/60 p-2" style={{ gridTemplateColumns: `repeat(${binder.cols}, minmax(0, 1fr))`, maxWidth: `${Math.max(binder.cols, 2) * 16}rem` }}>
+      <div className="mx-auto grid gap-1.5 rounded-xl border border-line bg-raised/60 p-2" style={{ gridTemplateColumns: `repeat(${binder.cols}, minmax(0, 1fr))`, maxWidth: fit ? undefined : `${Math.max(binder.cols, 2) * 16}rem` }}>
         {pockets.map((p, k) => {
           const matched = Boolean(query && p && normalizeName(p.item.name).includes(query));
           const slot = (number - 1) * pockets.length + k;
@@ -374,6 +380,47 @@ export function BinderPages({ binder, items: owned, onEdit }: { binder: BinderDe
   const [viewAt, setViewAt] = useState<number | null>(null);
   // Editing a card from the viewer: the viewer closes for the dialog and opens again on the same pocket.
   const [editing, setEditing] = useState<Viewed | null>(null);
+  // Full screen (F): just the pages, as big as the screen allows. Z blows up the card under the mouse.
+  const [full, setFull] = useState(false);
+  const nativeFull = useRef(false);
+  const hovered = useRef<number | null>(null);
+  const [zoom, setZoom] = useState<number | null>(null);
+  const enterFull = () => {
+    setFull(true);
+    const el = document.documentElement;
+    if (el.requestFullscreen && !document.fullscreenElement)
+      el.requestFullscreen()
+        .then(() => (nativeFull.current = true))
+        .catch(() => {});
+  };
+  const exitFull = () => {
+    setFull(false);
+    if (nativeFull.current && document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    nativeFull.current = false;
+  };
+  useEffect(() => {
+    // The browser's own Esc (or swipe) out of full screen closes ours too.
+    const on = () => {
+      if (!document.fullscreenElement && nativeFull.current) {
+        nativeFull.current = false;
+        setFull(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', on);
+    return () => {
+      document.removeEventListener('fullscreenchange', on);
+      if (nativeFull.current && document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    };
+  }, []);
+  useEffect(() => {
+    if (!full) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [full]);
+  const swipe = useRef<{ x: number; y: number } | null>(null);
   const openPocket = (page: number, index: number) => {
     const pocket = pages[page - 1]?.pockets[index];
     if (pocket?.item.entry.locationType === 'wish') return setWishAt(pocket.item);
@@ -424,6 +471,39 @@ export function BinderPages({ binder, items: owned, onEdit }: { binder: BinderDe
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.closest('input, textarea, select')) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const k = e.key.toLowerCase();
+      if (zoom !== null) {
+        // Blown-up card: ← → go to the previous / next card, Z or Esc puts it back.
+        if (k === 'z' || e.key === 'Escape' || e.key === ' ') {
+          e.preventDefault();
+          setZoom(null);
+        } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+          e.preventDefault();
+          const next = filledSlots[filledSlots.indexOf(zoom) + (e.key === 'ArrowRight' ? 1 : -1)];
+          if (next !== undefined) {
+            setZoom(next);
+            setPage(Math.floor(next / per) + 1);
+          }
+        }
+        return;
+      }
+      if (viewAt !== null || editing || confirmArrange || planAt !== null || wishAt) return;
+      if (k === 'z') {
+        const slot = hovered.current;
+        if (slot !== null && cardAt(slot)) {
+          e.preventDefault();
+          setZoom(slot);
+        }
+        return;
+      }
+      if (k === 'f') {
+        e.preventDefault();
+        if (full) exitFull();
+        else enterFull();
+        return;
+      }
+      if (e.key === 'Escape' && full) return exitFull();
       if (e.key === 'ArrowRight') go(1);
       if (e.key === 'ArrowLeft') go(-1);
     };
@@ -432,6 +512,7 @@ export function BinderPages({ binder, items: owned, onEdit }: { binder: BinderDe
   });
 
   const cardAt = (slot: number) => pages[Math.floor(slot / per)]?.pockets[slot % per];
+  const filledSlots = useMemo(() => pages.flatMap((p, pi) => p.pockets.map((k, i) => (k ? pi * per + i : -1))).filter((x) => x >= 0), [pages, per]);
   const moveCard = async (from: number, to: number) => {
     if (from === to) return;
     const card = cardAt(from);
@@ -529,6 +610,7 @@ export function BinderPages({ binder, items: owned, onEdit }: { binder: BinderDe
     onPointerDown: onPocketPointerDown,
     onTap: onPocketTap,
     onPlan: (slot) => setPlanAt(slot),
+    onHover: (slot) => (hovered.current = slot),
   });
   const dragged = drag ? cardAt(drag.from) : undefined;
 
@@ -577,6 +659,190 @@ export function BinderPages({ binder, items: owned, onEdit }: { binder: BinderDe
     );
   }
 
+  const nav = (
+    <div className="flex items-center gap-1">
+      <button data-flip="-1" className={`icon-btn border ${drag?.flip === -1 ? 'border-accent bg-accent/20' : 'border-line'}`} aria-label={wide ? 'Previous pages' : 'Previous page'} disabled={atStart} onClick={() => go(-1)}>
+        <Icon name="back" />
+      </button>
+      <select className="select h-11" aria-label="Go to page" value={Math.min(page, pageCount)} onChange={(e) => setPage(Number(e.target.value))}>
+        {Array.from({ length: pageCount }, (_, k) => (
+          <option key={k} value={k + 1}>
+            Page {k + 1}
+          </option>
+        ))}
+      </select>
+      <button data-flip="1" className={`icon-btn border ${drag?.flip === 1 ? 'border-accent bg-accent/20' : 'border-line'}`} aria-label={wide ? 'Next pages' : 'Next page'} disabled={atEnd} onClick={() => go(1)}>
+        <Icon name="next" />
+      </button>
+    </div>
+  );
+  const pagesView = (fit?: string) =>
+    pages.length === 0 && !extraPage ? (
+        <p className="card p-4 text-sm text-muted">This binder is empty. Move cards here from a card's page, search results or the To pull list.</p>
+      ) : (
+        <div className={`flex gap-4 ${fit ? 'justify-center' : ''}`}>
+          {wide && shownPages.length === 1 && shownPages[0] === 1 && <div className={fit ? 'min-w-0' : 'hidden flex-1 lg:block'} style={fit ? { width: fit } : undefined} aria-hidden />}
+          {shownPages.map((n) => (
+            <Page key={n} number={n} pockets={Array.from({ length: per }, (_, k) => pages[n - 1]?.pockets[k])} sections={pages[n - 1]?.sections ?? []} binder={binder} settings={settings} query={query} flaggedIds={flaggedIds} onOpen={openPocket} dragFor={dragFor} fit={fit} />
+          ))}
+          {wide && shownPages.length === 1 && shownPages[0] !== 1 && <div className={fit ? 'min-w-0' : 'hidden flex-1 lg:block'} style={fit ? { width: fit } : undefined} aria-hidden />}
+        </div>
+    );
+
+  const overlays = (
+    <>
+        {drag && dragged && (
+          <div className="pointer-events-none fixed z-50 w-20 -translate-x-1/2 -translate-y-1/2 rotate-3 opacity-90 shadow-2xl" style={{ left: drag.x, top: drag.y }} aria-hidden>
+            <CardImage card={dragged.item.card} name={dragged.item.name} lang={dragged.item.entry.language} />
+          </div>
+        )}
+
+        {viewAt !== null && (
+          <Carousel
+            items={viewList}
+            startIndex={viewAt}
+            title={binder.name}
+            getKey={(v) => `${v.page}-${v.index}`}
+            onClose={() => setViewAt(null)}
+            renderSlide={(v) => (
+              <ViewerSlide
+                v={v}
+                binder={binder}
+                settings={settings}
+                onEdit={() => {
+                  setEditing(v);
+                  setViewAt(null);
+                }}
+              />
+            )}
+          />
+        )}
+        {planAt !== null && <AddWishDialog binderId={binder.id} slot={planAt} where={`${binder.name}, ${describeSlot(planAt, binder)}`} onClose={() => setPlanAt(null)} />}
+        {wishAt && <WantedDialog item={wishAt} binder={binder} onClose={() => setWishAt(null)} />}
+        {editing && (
+          <EntryEditDialog
+            item={editing.pocket.item}
+            onClose={() => {
+              const at = viewList.findIndex((v) => v.page === editing.page && v.index === editing.index);
+              setEditing(null);
+              if (at >= 0) setViewAt(at);
+            }}
+          />
+        )}
+
+        <Dialog
+          open={confirmArrange}
+          onClose={() => setConfirmArrange(false)}
+          title="Re-arrange"
+          footer={
+            <>
+              <button className="btn" onClick={() => setConfirmArrange(false)}>
+                Cancel
+              </button>
+              <button className="btn btn-primary" disabled={arrangeMoves === 0} onClick={doArrange}>
+                Re-arrange
+              </button>
+            </>
+          }
+        >
+          <div className="flex flex-col gap-2 text-sm" role="radiogroup" aria-label="What to re-arrange">
+            {shownPages.map((n) => (
+              <ArrangeOption key={n} checked={arrangeChoice === `page:${n}`} onSelect={() => setArrangeChoice(`page:${n}`)} title={`Just page ${n}`}>
+                Sorts the cards on this page; its empty pockets end up at the end of the page. Nothing else moves.
+              </ArrangeOption>
+            ))}
+            {sections.length > 0 && (
+              <ArrangeOption checked={arrangeChoice === 'section'} onSelect={() => setArrangeChoice('section')} title="Just one section">
+                <select
+                  className="select mt-1 h-10 w-full"
+                  aria-label="Section to re-arrange"
+                  value={arrangeSection}
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) => {
+                    setArrangeSection(e.target.value);
+                    setArrangeChoice('section');
+                  }}
+                >
+                  {sections.map((sct) => (
+                    <option key={sct.label} value={sct.label}>
+                      {sct.label}
+                    </option>
+                  ))}
+                </select>
+                <span className="mt-1 block">
+                  Sorts that section's cards within {planned ? 'its pages' : 'the pages it is on'}, closing up its gaps. Other sections stay as they are.
+                </span>
+              </ArrangeOption>
+            )}
+            <ArrangeOption checked={arrangeChoice === 'all'} onSelect={() => setArrangeChoice('all')} title={`The whole binder`}>
+              Every card is laid out again from the first pocket, {sortInfo.label.replace(' (recommended)', '').toLowerCase()}
+              {planned ? ', each section in its own pages' : ''}. Most cards will change pockets.
+            </ArrangeOption>
+            <p className="text-xs text-muted">
+              {arrangeMoves > 0
+                ? `${arrangeMoves} card${arrangeMoves === 1 ? '' : 's'} will change pockets; move them in the real binder to match.`
+                : arrangeMoves === 0
+                  ? 'Already in order: nothing would move.'
+                  : 'Normally you never need this: cards keep their pockets and new ones fill the gaps.'}
+            </p>
+          </div>
+        </Dialog>
+        {zoom !== null && cardAt(zoom) && (() => {
+          const z = cardAt(zoom)!;
+          const faces = z.item.card?.card_faces?.[1]?.image_uris ? [0, 1] : [0];
+          return (
+            <div className="fixed inset-0 z-[55] flex flex-col items-center justify-center gap-3 bg-black/85 p-3" role="dialog" aria-modal="true" aria-label={`${z.item.name}, blown up`} onClick={() => setZoom(null)}>
+              <div className="flex justify-center gap-3">
+                {faces.map((face) => (
+                  <div key={face} style={{ width: `min(${faces.length > 1 ? 46 : 94}vw, calc((100dvh - 5rem) * 488 / 680))` }}>
+                    <CardImage card={z.item.card} face={face} name={z.item.name} size="large" eager lang={z.item.entry.language} />
+                  </div>
+                ))}
+              </div>
+              <div className="text-center text-sm text-white/90">
+                <b>{z.item.name}</b>
+                {z.quantity > 1 ? ` ×${z.quantity}` : ''} · Page {Math.floor(zoom / per) + 1}, pocket {(zoom % per) + 1}
+                {z.item.entry.locationType === 'wish' ? ' · wanted' : ''}
+                <span className="ml-2 hidden text-white/60 sm:inline">← → next card · Z or Esc to close</span>
+              </div>
+            </div>
+          );
+        })()}
+    </>
+  );
+  const fitWidth = `calc((100dvh - ${7.5 + (binder.rows - 1) * 0.375 + 1}rem - 2px) * ${(binder.cols * 488) / (binder.rows * 680)} + ${(binder.cols - 1) * 0.375 + 1}rem + 2px)`;
+
+  if (full)
+    return (
+      <>
+        <div className="fixed inset-0 z-40 flex flex-col bg-bg" role="dialog" aria-label={`${binder.name}, full screen`}>
+          <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-3 py-2">
+            <span className="min-w-0 flex-1 truncate font-semibold">{binder.name}</span>
+            {wide && <span className="text-xs text-muted">Z blows up the card under the mouse</span>}
+            {nav}
+            <button className="btn btn-sm" onClick={exitFull} aria-label="Exit full screen" title="Exit full screen (F or Esc)">
+              <Icon name="shrink" size={16} /> <span className="hidden sm:inline">Exit full screen</span>
+            </button>
+          </div>
+          <div
+            className="flex min-h-0 flex-1 items-center overflow-auto p-3"
+            onTouchStart={(e) => (swipe.current = { x: e.touches[0].clientX, y: e.touches[0].clientY })}
+            onTouchEnd={(e) => {
+              const st = swipe.current;
+              swipe.current = null;
+              if (!st || moveMode) return;
+              const dx = e.changedTouches[0].clientX - st.x;
+              const dy = e.changedTouches[0].clientY - st.y;
+              if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? 1 : -1);
+            }}
+          >
+            <div className="w-full">{pagesView(fitWidth)}</div>
+          </div>
+        </div>
+        {overlays}
+      </>
+    );
+
   const showPlanEditor = binder.type === 'fixed' && binder.sheets > 0 && (editingPlan || !planned);
 
   return (
@@ -607,9 +873,13 @@ export function BinderPages({ binder, items: owned, onEdit }: { binder: BinderDe
         <button className="btn btn-sm" disabled={!items.length} onClick={openArrange}>
           <Icon name="sort" size={16} /> Re-arrange…
         </button>
+        <button className="btn btn-sm" onClick={enterFull} title="Full screen (F)">
+          <Icon name="expand" size={16} /> Full screen
+        </button>
         <button className="btn btn-sm" onClick={onEdit}>
           <Icon name="settings" size={16} /> Setup
         </button>
+        {wide && <span className="basis-full text-xs text-muted">Keys: ← → turn pages · F full screen · Z blows up the card under the mouse (← → for the next card)</span>}
       </div>
 
       {binder.type === 'fixed' && !binder.sheets && (
@@ -649,21 +919,7 @@ export function BinderPages({ binder, items: owned, onEdit }: { binder: BinderDe
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <input className="input min-w-[10rem] flex-1" placeholder={`Find a card in ${binder.name}`} aria-label="Find a card in the binder" value={find} onChange={(e) => setFind(e.target.value)} />
-        <div className="flex items-center gap-1">
-          <button data-flip="-1" className={`icon-btn border ${drag?.flip === -1 ? 'border-accent bg-accent/20' : 'border-line'}`} aria-label={wide ? 'Previous pages' : 'Previous page'} disabled={atStart} onClick={() => go(-1)}>
-            <Icon name="back" />
-          </button>
-          <select className="select h-11" aria-label="Go to page" value={Math.min(page, pageCount)} onChange={(e) => setPage(Number(e.target.value))}>
-            {Array.from({ length: pageCount }, (_, k) => (
-              <option key={k} value={k + 1}>
-                Page {k + 1}
-              </option>
-            ))}
-          </select>
-          <button data-flip="1" className={`icon-btn border ${drag?.flip === 1 ? 'border-accent bg-accent/20' : 'border-line'}`} aria-label={wide ? 'Next pages' : 'Next page'} disabled={atEnd} onClick={() => go(1)}>
-            <Icon name="next" />
-          </button>
-        </div>
+        {nav}
       </div>
 
       {sections.length > 1 && (
@@ -699,118 +955,13 @@ export function BinderPages({ binder, items: owned, onEdit }: { binder: BinderDe
         </div>
       )}
 
-      {pages.length === 0 && !extraPage ? (
-        <p className="card p-4 text-sm text-muted">This binder is empty. Move cards here from a card's page, search results or the To pull list.</p>
-      ) : (
-        <div className="flex gap-4">
-          {wide && shownPages.length === 1 && shownPages[0] === 1 && <div className="hidden flex-1 lg:block" aria-hidden />}
-          {shownPages.map((n) => (
-            <Page key={n} number={n} pockets={Array.from({ length: per }, (_, k) => pages[n - 1]?.pockets[k])} sections={pages[n - 1]?.sections ?? []} binder={binder} settings={settings} query={query} flaggedIds={flaggedIds} onOpen={openPocket} dragFor={dragFor} />
-          ))}
-          {wide && shownPages.length === 1 && shownPages[0] !== 1 && <div className="hidden flex-1 lg:block" aria-hidden />}
-        </div>
-      )}
-      {drag && dragged && (
-        <div className="pointer-events-none fixed z-50 w-20 -translate-x-1/2 -translate-y-1/2 rotate-3 opacity-90 shadow-2xl" style={{ left: drag.x, top: drag.y }} aria-hidden>
-          <CardImage card={dragged.item.card} name={dragged.item.name} lang={dragged.item.entry.language} />
-        </div>
-      )}
+      {pagesView()}
       {flaggedIds.size > 0 && (
         <p className="mt-3 text-xs text-muted">
           <span className="inline-block h-2.5 w-2.5 rounded-sm ring-2 ring-warn" /> Orange outline: now worth ${threshold.toFixed(2)} or less, so it could leave the binder.
         </p>
       )}
-
-      {viewAt !== null && (
-        <Carousel
-          items={viewList}
-          startIndex={viewAt}
-          title={binder.name}
-          getKey={(v) => `${v.page}-${v.index}`}
-          onClose={() => setViewAt(null)}
-          renderSlide={(v) => (
-            <ViewerSlide
-              v={v}
-              binder={binder}
-              settings={settings}
-              onEdit={() => {
-                setEditing(v);
-                setViewAt(null);
-              }}
-            />
-          )}
-        />
-      )}
-      {planAt !== null && <AddWishDialog binderId={binder.id} slot={planAt} where={`${binder.name}, ${describeSlot(planAt, binder)}`} onClose={() => setPlanAt(null)} />}
-      {wishAt && <WantedDialog item={wishAt} binder={binder} onClose={() => setWishAt(null)} />}
-      {editing && (
-        <EntryEditDialog
-          item={editing.pocket.item}
-          onClose={() => {
-            const at = viewList.findIndex((v) => v.page === editing.page && v.index === editing.index);
-            setEditing(null);
-            if (at >= 0) setViewAt(at);
-          }}
-        />
-      )}
-
-      <Dialog
-        open={confirmArrange}
-        onClose={() => setConfirmArrange(false)}
-        title="Re-arrange"
-        footer={
-          <>
-            <button className="btn" onClick={() => setConfirmArrange(false)}>
-              Cancel
-            </button>
-            <button className="btn btn-primary" disabled={arrangeMoves === 0} onClick={doArrange}>
-              Re-arrange
-            </button>
-          </>
-        }
-      >
-        <div className="flex flex-col gap-2 text-sm" role="radiogroup" aria-label="What to re-arrange">
-          {shownPages.map((n) => (
-            <ArrangeOption key={n} checked={arrangeChoice === `page:${n}`} onSelect={() => setArrangeChoice(`page:${n}`)} title={`Just page ${n}`}>
-              Sorts the cards on this page; its empty pockets end up at the end of the page. Nothing else moves.
-            </ArrangeOption>
-          ))}
-          {sections.length > 0 && (
-            <ArrangeOption checked={arrangeChoice === 'section'} onSelect={() => setArrangeChoice('section')} title="Just one section">
-              <select
-                className="select mt-1 h-10 w-full"
-                aria-label="Section to re-arrange"
-                value={arrangeSection}
-                onClick={(e) => e.stopPropagation()}
-                onChange={(e) => {
-                  setArrangeSection(e.target.value);
-                  setArrangeChoice('section');
-                }}
-              >
-                {sections.map((sct) => (
-                  <option key={sct.label} value={sct.label}>
-                    {sct.label}
-                  </option>
-                ))}
-              </select>
-              <span className="mt-1 block">
-                Sorts that section's cards within {planned ? 'its pages' : 'the pages it is on'}, closing up its gaps. Other sections stay as they are.
-              </span>
-            </ArrangeOption>
-          )}
-          <ArrangeOption checked={arrangeChoice === 'all'} onSelect={() => setArrangeChoice('all')} title={`The whole binder`}>
-            Every card is laid out again from the first pocket, {sortInfo.label.replace(' (recommended)', '').toLowerCase()}
-            {planned ? ', each section in its own pages' : ''}. Most cards will change pockets.
-          </ArrangeOption>
-          <p className="text-xs text-muted">
-            {arrangeMoves > 0
-              ? `${arrangeMoves} card${arrangeMoves === 1 ? '' : 's'} will change pockets; move them in the real binder to match.`
-              : arrangeMoves === 0
-                ? 'Already in order: nothing would move.'
-                : 'Normally you never need this: cards keep their pockets and new ones fill the gaps.'}
-          </p>
-        </div>
-      </Dialog>
+      {overlays}
     </div>
   );
 }

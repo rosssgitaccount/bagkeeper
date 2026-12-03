@@ -18,7 +18,8 @@ export function CardImage({
   lang,
 }: {
   card?: CachedCard;
-  size?: 'small' | 'normal';
+  /** 'large' is Scryfall's bigger picture, for blowing a card up. */
+  size?: 'small' | 'normal' | 'large';
   face?: number;
   className?: string;
   name?: string;
@@ -32,7 +33,7 @@ export function CardImage({
   const localized = useLocalizedImages(card, lang);
   const englishUris = (face > 0 ? faceData?.image_uris : undefined) ?? card?.image_uris ?? card?.card_faces?.[0]?.image_uris;
   const uris = (localized && (face > 0 ? localized.faces?.[face] : localized.front)) || englishUris;
-  const src = uris?.[size] ?? uris?.normal ?? uris?.small;
+  const src = size === 'large' ? (uris?.normal?.replace('/normal/', '/large/') ?? uris?.small) : (uris?.[size] ?? uris?.normal ?? uris?.small);
   const title = faceData?.name ?? card?.name ?? name ?? 'Unknown card';
   const cost = faceData?.mana_cost ?? card?.mana_cost;
   const type = faceData?.type_line ?? card?.type_line;
@@ -49,6 +50,8 @@ export function CardImage({
           <div className="mt-auto line-clamp-2 text-[10px] leading-tight text-muted">{type}</div>
         </div>
       )}
+      {/* A big picture shows the usual one (usually already loaded) until it arrives. */}
+      {size === 'large' && uris?.normal && !loaded && <img src={uris.normal} alt="" crossOrigin="anonymous" referrerPolicy="no-referrer" className="absolute inset-0 h-full w-full object-cover" />}
       {src && !failed && (
         <img
           src={src}
