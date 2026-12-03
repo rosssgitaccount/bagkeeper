@@ -4,6 +4,7 @@ import { write } from './write';
 import type { Bag, Box, CachedCard, Entry, HistoryItem, ImportBatch, PullList, Settings, SyncedTable } from './types';
 import { formatLabel } from '../lib/labels';
 import { getSettings } from './repo';
+import { setSearchExclude } from '../search/scope';
 
 export interface BackupTables {
   boxes: Box[];
@@ -209,8 +210,20 @@ export async function exportManaBoxCsv(): Promise<string> {
 }
 
 /** Wipes every local table. */
+/**
+ * Removes the collection from this device: the database, plus what the app keeps in the browser about it
+ * (a Quick Add list in progress, searches, which places to search, view choices). The theme stays.
+ */
 export async function clearLocalDatabase(): Promise<void> {
   await db.transaction('rw', db.tables, async () => {
     for (const table of db.tables) await table.clear();
   });
+  for (const store of [globalThis.localStorage, globalThis.sessionStorage]) {
+    try {
+      for (const k of Object.keys(store)) if (k.startsWith('bk:') || k === 'nav.open') store.removeItem(k);
+    } catch {
+      /* storage blocked */
+    }
+  }
+  setSearchExclude([]);
 }
