@@ -603,7 +603,7 @@ export async function moveBinderPocket(binderId: string, from: number, to: numbe
 // ---------------------------------------------------------------- wishlist
 
 /** Adds a card you want: to the wishlist, or planned in a binder pocket. */
-export async function addWish(input: { scryfallId: string; quantity?: number; finish?: Entry['finish']; language?: string; binderId?: string; slot?: number; notes?: string; deckId?: string }): Promise<Entry> {
+export async function addWish(input: { scryfallId: string; quantity?: number; finish?: Entry['finish']; language?: string; binderId?: string; slot?: number; notes?: string; deckId?: string; anyPrinting?: boolean }): Promise<Entry> {
   const now = Date.now();
   const entry: Entry = {
     id: uuid(),
@@ -619,6 +619,7 @@ export async function addWish(input: { scryfallId: string; quantity?: number; fi
     updatedAt: now,
     notes: input.notes,
     binderSlots: input.binderId && input.slot !== undefined ? [input.slot] : undefined,
+    anyPrinting: input.anyPrinting || undefined,
   };
   return write((w) => w.put('entries', entry), { label: input.deckId ? 'Plan a card for a deck' : input.binderId ? 'Plan a card in a binder' : 'Add to wishlist', kind: 'add' });
 }
@@ -630,11 +631,27 @@ export async function removeWish(id: string): Promise<void> {
   }, { label: 'Remove from wishlist', kind: 'delete' });
 }
 
-export async function updateWish(id: string, patch: Partial<Pick<Entry, 'quantity' | 'finish' | 'language' | 'notes' | 'scryfallId'>>): Promise<void> {
+export async function updateWish(id: string, patch: Partial<Pick<Entry, 'quantity' | 'finish' | 'language' | 'notes' | 'scryfallId' | 'anyPrinting'>> & { deckId?: string | null }): Promise<void> {
   await write(async (w) => {
     const e = await w.get<Entry>('entries', id);
-    if (e?.locationType === 'wish') await w.put('entries', { ...e, ...patch });
+    if (e?.locationType !== 'wish') return;
+    const { deckId, ...rest } = patch;
+    const next: Entry = { ...e, ...rest, quantity: Math.max(1, rest.quantity ?? e.quantity) };
+    // Moving a wish between the wishlist and a deck you're building (binder plans keep their pocket).
+    if (deckId !== undefined && !e.binderSlots?.length) next.locationId = deckId || WISHLIST_ID;
+    if (!next.anyPrinting) delete next.anyPrinting;
+    await w.put('entries', next);
   }, { label: 'Edit wishlist card', kind: 'edit' });
+}
+
+/** Removes several wishes at once (one undo step). */
+export async function removeWishes(ids: string[]): Promise<void> {
+  await write(async (w) => {
+    for (const id of ids) {
+      const e = await w.get<Entry>('entries', id);
+      if (e?.locationType === 'wish') await w.remove('entries', id);
+    }
+  }, { label: `Remove ${ids.length} from the wishlist`, kind: 'delete' });
 }
 
 /**
@@ -658,7 +675,8 @@ export async function fulfillWish(id: string, quantity?: number): Promise<'binde
   const dest = toBinder ? e.locationId : INBOX_ID;
   const seq = await nextBagSeq(dest, toBinder ? 'binder' : 'inbox');
   await write(async (w) => {
-    await w.put('entries', { ...e, locationType: toBinder ? 'binder' : 'inbox', locationId: dest, addedAt: w.now, bagSeq: seq, binderSlots: toBinder ? e.binderSlots : undefined });
+    const { anyPrinting: _any, ...owned } = e;
+    await w.put('entries', { ...owned, locationType: toBinder ? 'binder' : 'inbox', locationId: dest, addedAt: w.now, bagSeq: seq, binderSlots: toBinder ? e.binderSlots : undefined });
   }, { label: 'Got a wishlist card', kind: 'add' });
   return toBinder ? 'binder' : 'inbox';
 }

@@ -238,7 +238,11 @@ While the app is open and online, Bagkeeper updates the prices of every card you
 
 ## Wishlist
 
-**Wishlist** (sidebar, or More) keeps the cards you're looking for (plus, grouped by deck, the cards still to get for decks you're building), handy at a store: tap **Add a card**, pick the printing, finish, language and how many (and a note, like a price limit), or tap **Want** on any card's page. The list shows today's prices and the total, can be searched, and **Copy list** copies it as text. Wanted cards are never counted as yours: they stay out of search, bags, stats, values, exports and pull lists.
+**Wishlist** (sidebar, or More) keeps the cards you're looking for (plus, grouped by deck, the cards still to get for decks you're building), handy at a store: tap **Add a card**, pick the printing, finish, language and how many (and a note, like a price limit), or tap **Want** on any card's page. The list shows today's prices and the total, can be searched, and **Copy list** copies it as text (**Export .txt** saves it as a file).
+
+- **Edit** on any wanted card changes its printing, finish, language, how many, the note, and whether it's for your wishlist or a deck you're building.
+- **Any printing will do**: tick it (when adding or editing, or tap **Any printing will do** instead of picking a printing). The card shows as *Any printing* (the printing kept is just an example, for the price), your copied or exported list says just the card name, and **Got it** asks which printing and finish you got.
+- **Select**: tick cards (or **All**), then **Copy**, **Export (.txt)** or **Remove** just those. Lines look like `1 Lightning Bolt (M10) 146 *F*`, or `1 Lightning Bolt` for any printing, which Moxfield, Archidekt, CubeCobra and stores' buylist tools all read. Wanted cards are never counted as yours: they stay out of search, bags, stats, values, exports and pull lists.
 
 - **Plan a binder with cards you don't have yet**: on a binder page, tap an empty pocket and pick any card. It sits in that pocket faded, with a **Wanted** tag, so you can lay out a page the way you want it; you can drag it like any card. The binder shows e.g. "18 cards + 3 wanted"; wanted cards don't count towards its value.
 - **Got it**: tap a wanted card (or Got it on the wishlist) when you have it. A card planned in a binder becomes yours in that pocket; anything else goes to your Inbox to be bagged. Adding the same card to that binder any other way (moving it in, an import) also drops it straight into its planned pocket.

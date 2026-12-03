@@ -14,6 +14,8 @@ import {
   reverseBagOrder,
   moveStackNextTo,
   addWish,
+  updateWish,
+  removeWishes,
   fulfillWish,
   setStackOrder,
   backfillBagOrder,
@@ -743,6 +745,29 @@ describe('keeping the same card together in a bag', () => {
     expect(findTwin(await ordered(), ids[0])).toBeNull();
     await undoLast();
     expect((await ordered()).map((i) => i.entry.scryfallId)).toEqual(['sol1', 'opt', 'bolt', 'sol2']);
+  });
+});
+
+describe('editing wishes', () => {
+  it('changes the printing, any printing, the deck it is for, and removes several at once', async () => {
+    await db.cardCache.bulkPut([card('bolt1', 'Lightning Bolt'), card('bolt2', 'Lightning Bolt')]);
+    const deck = await createDeck({ name: 'Brew', decklist: '', cards: [], building: true });
+    const w = await addWish({ scryfallId: 'bolt1', quantity: 2, anyPrinting: true });
+    await updateWish(w.id, { scryfallId: 'bolt2', finish: 'foil', quantity: 3, deckId: deck.id });
+    let e = (await db.entries.get(w.id))!;
+    expect([e.scryfallId, e.finish, e.quantity, e.locationId, e.anyPrinting]).toEqual(['bolt2', 'foil', 3, deck.id, true]);
+    await updateWish(w.id, { anyPrinting: false, deckId: '' });
+    e = (await db.entries.get(w.id))!;
+    expect([e.locationId, 'anyPrinting' in e]).toEqual(['wishlist', false]);
+    await updateWish(w.id, { anyPrinting: true });
+    expect(await fulfillWish(w.id)).toBe('inbox');
+    expect('anyPrinting' in (await db.entries.get(w.id))!).toBe(false);
+    const a = await addWish({ scryfallId: 'bolt1' });
+    const b = await addWish({ scryfallId: 'bolt2' });
+    await removeWishes([a.id, b.id]);
+    expect(await db.entries.where('locationType').equals('wish').count()).toBe(0);
+    await undoLast();
+    expect(await db.entries.where('locationType').equals('wish').count()).toBe(2);
   });
 });
 

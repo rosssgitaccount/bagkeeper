@@ -85,6 +85,8 @@ export interface Entry {
   binderSlots?: number[];
   /** A move you still have to do by hand (a task); applied when you confirm the card has been moved. */
   pendingMove?: PendingMove;
+  /** For a wish: any printing will do (the printing saved is just an example). */
+  anyPrinting?: boolean;
 }
 
 export interface PendingMove {

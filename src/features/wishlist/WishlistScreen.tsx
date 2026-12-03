@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useCollection } from '../../db/hooks';
-import { fulfillWish, removeWish, updateWish } from '../../db/repo';
+import { fulfillWish, removeWish, removeWishes, updateWish } from '../../db/repo';
 import { undoLast } from '../../db/write';
-import { WISHLIST_ID, type Entry } from '../../db/types';
+import { WISHLIST_ID, type CachedCard, type Entry, type Finish } from '../../db/types';
 import { EmptyState, PageHeader } from '../../components/EmptyState';
 import { CardImage } from '../../components/CardImage';
 import { FoilMark } from '../../components/FoilMark';
@@ -11,18 +11,92 @@ import { LangMark } from '../../components/LanguagePicker';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import { copyText } from '../../lib/clipboard';
-import { formatMoney, unitPrice } from '../../lib/format';
+import { FINISH_LABEL, formatMoney, unitPrice } from '../../lib/format';
+import { dateStamp, downloadText } from '../../lib/download';
+import { Dialog } from '../../components/Dialog';
+import { PrintingPicker } from '../import/CardSearch';
 import { normalizeName } from '../../lib/text';
 import { bindersOf } from '../../storage/binders';
 import { describeSlot } from '../../storage/binderSlots';
 import { AddWishDialog } from './AddWishDialog';
 import { deckPath } from '../../decks/cube';
 
+/** A list line: "2 Lightning Bolt (M10) 146 *F*", or just "2 Lightning Bolt" when any printing will do. */
+function listLine(want: number, e: Entry, card?: CachedCard): string {
+  if (e.anyPrinting || !card) return `${want} ${card?.name ?? '?'}`;
+  return `${want} ${card.name} (${card.set.toUpperCase()}) ${card.collector_number}${e.finish !== 'nonfoil' ? ` *${e.finish === 'foil' ? 'F' : 'E'}*` : ''}`;
+}
+
+/** Got a card where any printing would do: say which printing (and finish) it is. */
+function GotWhichDialog({ e, card, onClose, onConfirm }: { e: Entry; card?: CachedCard; onClose: () => void; onConfirm: (scryfallId: string, finish: Finish) => void }) {
+  const [chosen, setChosen] = useState<CachedCard | undefined>(card);
+  const [finish, setFinish] = useState<Finish>(e.finish);
+  const [picking, setPicking] = useState(false);
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      wide
+      title={`Which ${card?.name ?? 'printing'} did you get?`}
+      footer={
+        <>
+          <button className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn btn-primary flex-1" disabled={!chosen} onClick={() => chosen && onConfirm(chosen.id, finish)}>
+            <Icon name="check" size={18} /> Got it
+          </button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3 text-sm">
+        {chosen && (
+          <div className="card flex items-center gap-3 p-2">
+            <div className="w-16">
+              <CardImage card={chosen} lang={e.language} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="font-semibold">{chosen.name}</div>
+              <div className="text-muted">
+                {chosen.set_name} · <span className="uppercase">{chosen.set}</span> #{chosen.collector_number}
+              </div>
+            </div>
+            <button className="btn btn-sm" onClick={() => setPicking((p) => !p)}>
+              {picking ? 'Hide printings' : 'Another printing'}
+            </button>
+          </div>
+        )}
+        {picking && card && (
+          <PrintingPicker
+            name={card.name}
+            selectedId={chosen?.id}
+            onPick={(c) => {
+              setChosen(c);
+              setPicking(false);
+            }}
+          />
+        )}
+        <div className="flex gap-2" role="radiogroup" aria-label="Finish">
+          {(['nonfoil', 'foil', 'etched'] as Finish[]).map((f) => (
+            <button key={f} role="radio" aria-checked={finish === f} className={`btn btn-sm flex-1 ${finish === f ? 'btn-primary' : ''}`} onClick={() => setFinish(f)}>
+              {FINISH_LABEL[f]}
+            </button>
+          ))}
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
 /** Cards you're looking for: the wishlist, plus wanted cards planned in binder pockets. Handy in a store. */
 export default function WishlistScreen() {
   const { wishes, cards, settings, pullLists, coverage } = useCollection();
   const toast = useToast();
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Entry | null>(null);
+  const [gotWhich, setGotWhich] = useState<Entry | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState('');
   const binders = useMemo(() => bindersOf(settings), [settings]);
 
@@ -57,7 +131,9 @@ export default function WishlistScreen() {
     return { name: b.name, to: `/binder/${b.id}`, pocket: slot !== undefined ? describeSlot(slot, b) : '' };
   };
 
-  const gotIt = async (e: Entry, name: string) => {
+  const gotIt = async (e: Entry, name: string, picked?: { scryfallId: string; finish: Finish }) => {
+    if (e.anyPrinting && !picked) return setGotWhich(e);
+    if (picked) await updateWish(e.id, { scryfallId: picked.scryfallId, finish: picked.finish });
     const deck = decks.get(e.locationId);
     const dest = await fulfillWish(e.id, deck ? 1 : undefined);
     if (!dest) return;
@@ -68,10 +144,29 @@ export default function WishlistScreen() {
     });
   };
 
+  // Copy / export: the cards you ticked, or the whole list when none are.
+  const chosenRows = selecting && selected.size ? rows.filter((r) => selected.has(r.e.id)) : rows;
+  const listText = () => chosenRows.map((r) => listLine(r.want, r.e, r.card)).join('\n');
   const copyList = async () => {
-    const text = rows.map((r) => `${r.want} ${r.card?.name ?? '?'}${r.card ? ` (${r.card.set.toUpperCase()}) ${r.card.collector_number}` : ''}${r.e.finish !== 'nonfoil' ? ` *${r.e.finish === 'foil' ? 'F' : 'E'}*` : ''}`).join('\n');
-    const ok = await copyText(text);
-    toast.show({ message: ok ? `Copied ${rows.length} cards` : "Couldn't copy", tone: ok ? 'success' : 'error' });
+    const ok = await copyText(listText());
+    toast.show({ message: ok ? `Copied ${chosenRows.length} card${chosenRows.length === 1 ? '' : 's'}` : "Couldn't copy", tone: ok ? 'success' : 'error' });
+  };
+  const exportList = () => {
+    downloadText(`wishlist-${dateStamp()}.txt`, listText() + '\n');
+    toast.show({ message: `Saved ${chosenRows.length} card${chosenRows.length === 1 ? '' : 's'} as a .txt file`, tone: 'success' });
+  };
+  const toggle = (id: string) =>
+    setSelected((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  const removeSelected = async () => {
+    const ids = [...selected].filter((id) => rows.some((r) => r.e.id === id));
+    await removeWishes(ids);
+    setSelected(new Set());
+    toast.show({ message: `Removed ${ids.length} card${ids.length === 1 ? '' : 's'}`, action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
   };
 
   return (
@@ -93,10 +188,39 @@ export default function WishlistScreen() {
               <b>{count}</b> card{count === 1 ? '' : 's'} wanted · about <b>{formatMoney(total, settings.currency)}</b> at today's prices
             </span>
             <span className="flex-1" />
-            <button className="btn btn-sm" onClick={copyList}>
-              <Icon name="copy" size={16} /> Copy list
+            <button
+              className={`btn btn-sm ${selecting ? 'btn-primary' : ''}`}
+              aria-pressed={selecting}
+              onClick={() => {
+                setSelecting((v) => !v);
+                setSelected(new Set());
+              }}
+            >
+              <Icon name="check" size={16} /> {selecting ? 'Done selecting' : 'Select'}
+            </button>
+            <button className="btn btn-sm" onClick={copyList} disabled={selecting && !selected.size}>
+              <Icon name="copy" size={16} /> {selecting ? `Copy ${selected.size}` : 'Copy list'}
+            </button>
+            <button className="btn btn-sm" onClick={exportList} disabled={selecting && !selected.size}>
+              <Icon name="import" size={16} className="rotate-180" /> {selecting ? `Export ${selected.size} (.txt)` : 'Export .txt'}
             </button>
           </div>
+          {selecting && (
+            <div className="card mb-3 flex flex-wrap items-center gap-2 border-accent/60 bg-accent/10 p-2 text-sm" role="status">
+              <span className="flex-1">
+                <b>{selected.size}</b> of {rows.length} selected: tick cards, then copy or export them.
+              </span>
+              <button className="btn btn-sm" onClick={() => setSelected(new Set(rows.map((r) => r.e.id)))}>
+                All
+              </button>
+              <button className="btn btn-sm" disabled={!selected.size} onClick={() => setSelected(new Set())}>
+                None
+              </button>
+              <button className="btn btn-sm btn-danger" disabled={!selected.size} onClick={removeSelected}>
+                <Icon name="trash" size={16} /> Remove
+              </button>
+            </div>
+          )}
           <input className="input mb-3 w-full" placeholder="Find on your wishlist" aria-label="Find on your wishlist" value={query} onChange={(e) => setQuery(e.target.value)} />
           {ownedForDecks > 0 && <p className="mb-3 text-xs text-muted">{ownedForDecks} more card{ownedForDecks === 1 ? '' : 's'} planned for your decks are already in your collection, so they aren't listed here (see each deck).</p>}
           {groups.map((g) => (
@@ -115,7 +239,8 @@ export default function WishlistScreen() {
               const price = unitPrice(card, e.finish, settings);
               const name = card?.name ?? 'Loading…';
               return (
-                <li key={e.id} className="flex items-start gap-3 px-3 py-2.5">
+                <li key={e.id} className={`flex items-start gap-3 px-3 py-2.5 ${selecting && selected.has(e.id) ? 'bg-accent/10' : ''}`}>
+                  {selecting && <input type="checkbox" className="mt-3 h-5 w-5 shrink-0 accent-[rgb(var(--accent))]" aria-label={`Select ${name}`} checked={selected.has(e.id)} onChange={() => toggle(e.id)} />}
                   <Link to={card ? `/card/${card.id}` : '#'} className="w-12 shrink-0" aria-label={`Open ${name}`}>
                     <CardImage card={card} name={name} lang={e.language} />
                   </Link>
@@ -126,7 +251,15 @@ export default function WishlistScreen() {
                       <LangMark language={e.language} />
                     </div>
                     <div className="truncate text-xs text-muted">
-                      {card?.set_name} · <span className="uppercase">{card?.set}</span> #{card?.collector_number} · {formatMoney(price, settings.currency)}
+                      {e.anyPrinting ? (
+                        <>
+                          <span className="font-semibold text-ink">Any printing</span> · about {formatMoney(price, settings.currency)}
+                        </>
+                      ) : (
+                        <>
+                          {card?.set_name} · <span className="uppercase">{card?.set}</span> #{card?.collector_number} · {formatMoney(price, settings.currency)}
+                        </>
+                      )}
                       {want > 1 ? ` × ${want}` : ''}
                       {deck && want < e.quantity ? ` (${e.quantity - want} of ${e.quantity} you own)` : ''}
                     </div>
@@ -153,6 +286,9 @@ export default function WishlistScreen() {
                         </div>
                       )}
                       <span className="flex-1" />
+                      <button className="btn btn-sm" onClick={() => setEditing(e)} aria-label={`Edit ${name}`}>
+                        <Icon name="settings" size={16} /> Edit
+                      </button>
                       <button
                         className="btn btn-sm btn-danger"
                         aria-label={deck ? `Drop ${name} from the plan for ${deck.name}` : `Remove ${name} from the wishlist`}
@@ -176,6 +312,19 @@ export default function WishlistScreen() {
         </>
       )}
       {adding && <AddWishDialog onClose={() => setAdding(false)} />}
+      {editing && <AddWishDialog key={editing.id} edit={editing} onClose={() => setEditing(null)} />}
+      {gotWhich && (
+        <GotWhichDialog
+          e={gotWhich}
+          card={cards.get(gotWhich.scryfallId)}
+          onClose={() => setGotWhich(null)}
+          onConfirm={async (scryfallId, finish) => {
+            const e = gotWhich;
+            setGotWhich(null);
+            await gotIt(e, cards.get(scryfallId)?.name ?? '', { scryfallId, finish });
+          }}
+        />
+      )}
     </div>
   );
 }
