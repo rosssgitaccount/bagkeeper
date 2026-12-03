@@ -48,7 +48,7 @@ function AddDeckForm({ onCancel, cube }: { onCancel?: () => void; cube?: boolean
     }
   };
   const [decklist, setDecklist] = useState('');
-  const [building, setBuilding] = useState(false);
+  const [building, setBuilding] = useState(true);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [error, setError] = useState('');
 
@@ -84,19 +84,19 @@ function AddDeckForm({ onCancel, cube }: { onCancel?: () => void; cube?: boolean
   return (
     <div className="card mb-4 flex flex-col gap-3 p-4">
       <h2 className="font-semibold">Add a {kind}</h2>
-      <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="What kind of deck">
-        <button type="button" role="radio" aria-checked={!building} className={`card p-3 text-left text-sm ${!building ? 'border-accent bg-accent/10' : ''}`} onClick={() => setBuilding(false)}>
-          <div className="font-semibold">A {kind} I already have</div>
-          <div className="mt-0.5 text-muted">Built in paper. Its cards are added to your collection as being in this {kind}.</div>
-        </button>
+      <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Where its cards come from">
         <button type="button" role="radio" aria-checked={building} className={`card p-3 text-left text-sm ${building ? 'border-accent bg-accent/10' : ''}`} onClick={() => setBuilding(true)}>
-          <div className="font-semibold">A {kind} I'm building</div>
-          <div className="mt-0.5 text-muted">A plan: any cards, owned or not. Ones you own show where they are; the rest go on your wishlist.</div>
+          <div className="font-semibold">From cards I own (or want)</div>
+          <div className="mt-0.5 text-muted">The list can be incomplete or include cards you don't have. Your copies are found in your bags and binders (<b>Use my copies</b> pulls them in); the rest go on your wishlist.</div>
+        </button>
+        <button type="button" role="radio" aria-checked={!building} className={`card p-3 text-left text-sm ${!building ? 'border-accent bg-accent/10' : ''}`} onClick={() => setBuilding(false)}>
+          <div className="font-semibold">New cards, not in Bagkeeper yet</div>
+          <div className="mt-0.5 text-muted">A {kind} you have in paper whose cards aren't in your collection: they're added to it, as being in this {kind}.</div>
         </button>
       </div>
       <p className="text-sm text-muted">
         {building ? (
-          <>Paste the list you're working towards, or leave it empty and add cards as you go.</>
+          <>Paste the list (or load it{cube ? ' from CubeCobra' : ''}), or leave it empty and add cards as you go. Nothing moves until you say so.</>
         ) : (
           <>
             Paste its list ({cube ? 'from CubeCobra or plain text, one card per line' : 'from Moxfield, Archidekt, MTGO, Arena or plain text'}). Search shows its cards as <span className="font-mono">Deck: {name || 'name'}</span>.{!cube && <> To build a deck from cards in your bags, use a pull list and then <b>Keep as deck</b>.</>}

@@ -104,3 +104,23 @@ describe('CubeCobra links', () => {
     expect(cubeCobraId('1 Sol Ring')).toBeNull();
   });
 });
+
+describe('Use my copies', () => {
+  it('takes the cheapest spare copies from the chosen places, your pick first, never more than you have', async () => {
+    const { copyChoices, pickCopies } = await import('./useCopies');
+    const card = (id: string, usd: string, foil?: string) => ({ id, oracle_id: 'o-bolt', name: 'Lightning Bolt', set: id, set_name: id, collector_number: '1', prices: { usd, usd_foil: foil } }) as never;
+    const cards = new Map([['m10', card('m10', '2.00', '9.00')], ['2x2', card('2x2', '0.50')]]);
+    const e = (id: string, scryfallId: string, locationType: string, quantity = 1, finish = 'nonfoil') => ({ id, scryfallId, locationType, locationId: 'x', quantity, finish, language: 'en' }) as never;
+    const wish = { id: 'w', scryfallId: 'm10', finish: 'nonfoil', quantity: 2, locationType: 'wish', locationId: 'cube' } as never;
+    const spares = [e('a', 'm10', 'bag'), e('b', '2x2', 'bag', 3), e('c', 'm10', 'binder', 1, 'foil')];
+    const coverage = new Map([['w', { covered: 2, short: 0, spares }]]);
+    const cheap = copyChoices([wish], coverage as never, cards as never, 'cube', ['bag', 'inbox', 'binder'], 'cheapest');
+    expect(cheap[0].candidates.map((x) => (x as { id: string }).id)).toEqual(['b', 'a', 'c']);
+    expect(pickCopies(cheap)).toEqual([{ entryId: 'b', quantity: 2 }]);
+    const listed = copyChoices([wish], coverage as never, cards as never, 'cube', ['bag', 'inbox', 'binder'], 'listed');
+    expect(pickCopies(listed)).toEqual([{ entryId: 'a', quantity: 1 }, { entryId: 'b', quantity: 1 }]);
+    expect(pickCopies(cheap, new Map([['w', 'c']]))).toEqual([{ entryId: 'c', quantity: 1 }, { entryId: 'b', quantity: 1 }]);
+    const noBinder = copyChoices([wish], coverage as never, cards as never, 'cube', ['bag'], 'nicest');
+    expect(noBinder[0].candidates.map((x) => (x as { id: string }).id)).toEqual(['a', 'b']);
+  });
+});

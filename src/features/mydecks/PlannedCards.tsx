@@ -112,7 +112,7 @@ export function PlannedCards({ deck, planned }: { deck: PullList; planned: Entry
           return (
             <li key={e.id} className="flex items-start gap-3 px-3 py-2">
               <span className="w-6 shrink-0 pt-1 text-right font-semibold tabular-nums">{e.quantity}</span>
-              <Link to={card ? `/card/${card.id}` : '#'} className="w-9 shrink-0 opacity-70" aria-label={`Open ${name}`}>
+              <Link to={card ? `/card/${card.id}` : '#'} className={`w-9 shrink-0 ${cov.covered ? '' : 'opacity-60'}`} aria-label={`Open ${name}`}>
                 <CardImage card={card} name={name} lang={e.language} />
               </Link>
               <div className="min-w-0 flex-1">

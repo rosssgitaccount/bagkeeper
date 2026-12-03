@@ -1477,6 +1477,28 @@ export async function pullIntoDeck(deckId: string, entryId: string, quantity: nu
   );
 }
 
+/** Moves several of your copies into a deck at once ("Use my copies", pulling them now). One undo step. */
+export async function pullManyIntoDeck(deckId: string, moves: { entryId: string; quantity: number }[]): Promise<number> {
+  const deck = await db.pullLists.get(deckId);
+  if (!deck || !moves.length) return 0;
+  const touched = await bagsOfEntries(moves.map((m) => m.entryId));
+  let n = 0;
+  await withHealthCheck(touched, () =>
+    write(async (w) => {
+      for (const m of moves) {
+        const cur = await w.get<Entry>('entries', m.entryId);
+        if (!cur || cur.locationType === 'out' || cur.locationType === 'wish') continue;
+        const q = Math.min(m.quantity, cur.quantity);
+        if (q <= 0) continue;
+        await moveQuantity(w, cur, q, 'out', deckId, { type: cur.locationType, id: cur.locationId });
+        n += q;
+      }
+      if (deck.status !== 'active') await w.put('pullLists', { ...deck, status: 'active' as const });
+    }, { label: `Move ${moves.reduce((t, m) => t + m.quantity, 0)} of your cards into ${deck.name}`, kind: 'move' }),
+  );
+  return n;
+}
+
 /** Takes copies out of a deck: back where they came from, to the Inbox, or out of the collection. */
 export async function removeFromDeck(entryId: string, quantity: number, dest: 'original' | 'inbox' | 'delete'): Promise<void> {
   const e = await db.entries.get(entryId);

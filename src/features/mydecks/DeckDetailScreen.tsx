@@ -19,7 +19,8 @@ import { frontFace, nameKey, normalizeName } from '../../lib/text';
 import { SuggestedUpgrades } from './SuggestedUpgrades';
 import { PlanCardsForm, PlannedCards } from './PlannedCards';
 import { cubeCards, SamplePackDialog, useCubeItems } from './CubeDraft';
-import { CubeGrid, GRID_SIZES, useDeviceState, type GridSize } from './CubeGrid';
+import { CubeGrid, GRID_SIZES, useDeviceState, type GridSize, type PlanInfo } from './CubeGrid';
+import { UseCopiesDialog } from './UseCopiesDialog';
 import { resolveDecklist } from '../../decks/resolve';
 import { priceChanges } from '../../prices/changes';
 import type { SearchItem } from '../../search/matcher';
@@ -162,6 +163,7 @@ export default function DeckDetailScreen() {
   const [editing, setEditing] = useState(false);
   const [apart, setApart] = useState(false);
   const [sampling, setSampling] = useState(false);
+  const [usingCopies, setUsingCopies] = useState(false);
   const [name, setName] = useState('');
   const [format, setFormat] = useState('');
 
@@ -185,6 +187,20 @@ export default function DeckDetailScreen() {
   const [cubeView, setCubeView] = useDeviceState<'grid' | 'list'>('cube.view', () => (window.matchMedia?.('(min-width: 1024px)').matches ? 'grid' : 'list'));
   const [gridSize, setGridSize] = useDeviceState<GridSize>('cube.gridSize', () => 'L');
   const grid = cube && cubeView === 'grid';
+  const itemById = useMemo(() => new Map(index.items.map((i) => [i.entry.id, i])), [index]);
+  const planInfo: PlanInfo = (wish) => {
+    const cov = coverage.get(wish.id);
+    const tasked = !!cov?.spares.some((s) => s.pendingMove?.destType === 'out' && s.pendingMove.destId === id);
+    const spare = cov?.spares.find((s) => !s.pendingMove) ?? cov?.spares[0];
+    return { yours: cov?.covered ?? 0, where: spare ? itemById.get(spare.id)?.locationLabel : undefined, tasked };
+  };
+  // Your own copies that could go in now (not already waiting in Tasks).
+  const usable = planned.reduce((t, w) => {
+    const cov = coverage.get(w.id);
+    if (!cov?.covered) return t;
+    const tasked = cov.spares.filter((s) => s.pendingMove?.destType === 'out' && s.pendingMove.destId === id).reduce((u, s) => u + s.pendingMove!.quantity, 0);
+    return t + Math.max(0, cov.covered - tasked);
+  }, 0);
   const groups = useMemo(() => {
     if (cube) {
       const map = new Map<string, SearchItem[]>();
@@ -253,10 +269,17 @@ export default function DeckDetailScreen() {
         </div>
         {plannedCount > 0 && (
           <div className="mt-2">
-            <ProgressBar value={cards} max={cards + plannedCount} label={`Building: ${cards} of ${cards + plannedCount} cards in the deck`} />
-            <p className="mt-1 text-xs text-muted">
-              {plannedCount} planned: {plannedCount - toGet} in your collection, {toGet} to get.
-            </p>
+            <ProgressBar value={cards} max={cards + plannedCount} label={`Building: ${cards} of ${cards + plannedCount} cards in the ${cube ? 'cube' : 'deck'}`} />
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <p className="flex-1 text-xs text-muted">
+                {plannedCount} planned: {plannedCount - toGet} in your collection, {toGet} to get.
+              </p>
+              {usable > 0 && (
+                <button className="btn btn-sm btn-primary" onClick={() => setUsingCopies(true)}>
+                  <Icon name="pull" size={16} /> Use my copies ({usable})
+                </button>
+              )}
+            </div>
           </div>
         )}
         {fromBags > 0 && <p className="mt-1 text-xs text-muted">{fromBags} of these came from your bags or Binder and remember where they go back.</p>}
@@ -296,7 +319,7 @@ export default function DeckDetailScreen() {
                 navigate(back);
               }}
             >
-              <Icon name="trash" size={16} /> Delete deck
+              <Icon name="trash" size={16} /> Delete {cube ? 'cube' : 'deck'}
             </button>
           )}
         </div>
@@ -345,7 +368,7 @@ export default function DeckDetailScreen() {
         </div>
       )}
 
-      {grid && <CubeGrid items={cubeItems} size={gridSize} />}
+      {grid && <CubeGrid items={cubeItems} size={gridSize} planInfo={planInfo} />}
 
       {!grid && <PlannedCards deck={deck} planned={planned} />}
 
@@ -406,6 +429,7 @@ export default function DeckDetailScreen() {
         </EmptyState>
       )}
 
+      {usingCopies && <UseCopiesDialog deck={deck} planned={planned} onClose={() => setUsingCopies(false)} />}
       {sampling && <SamplePackDialog cube={draftable} onClose={() => setSampling(false)} />}
       {removing && <RemoveDialog item={removing} deck={deck} onClose={() => setRemoving(null)} />}
 

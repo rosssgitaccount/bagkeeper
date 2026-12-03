@@ -4,7 +4,11 @@ import { CardImage } from '../../components/CardImage';
 import { CardZoom, useCardZoom } from '../../components/CardZoom';
 import { FoilMark } from '../../components/FoilMark';
 import type { SearchItem } from '../../search/matcher';
+import type { Entry } from '../../db/types';
 import { SECTIONS, sectionOf } from '../../decks/draft';
+
+/** For a planned card: how many of your own copies cover it, where one is, and whether it's waiting in Tasks. */
+export type PlanInfo = (wish: Entry) => { yours: number; where?: string; tasked: boolean };
 
 export type GridSize = 'S' | 'M' | 'L' | 'XL';
 export const GRID_SIZES: { value: GridSize; label: string; px: number }[] = [
@@ -23,8 +27,16 @@ export function useDeviceState<T extends string>(key: string, initial: () => T):
 
 const sectionKey = (i: SearchItem) => sectionOf({ colors: i.card?.colors ?? [], typeLine: i.card?.card_faces?.[0]?.type_line ?? i.card?.type_line ?? '' });
 
-/** The cube as pictures, by color like CubeCobra, in a size you choose. Planned cards are faded. */
-export function CubeGrid({ items, size }: { items: SearchItem[]; size: GridSize }) {
+/** The cube as pictures, by color like CubeCobra, in a size you choose. Planned cards you own are tagged with where they are; ones still to get are faded. */
+export function CubeGrid({ items, size, planInfo }: { items: SearchItem[]; size: GridSize; planInfo?: PlanInfo }) {
+  const status = (i: SearchItem) => {
+    if (i.entry.locationType !== 'wish') return null;
+    const p = planInfo?.(i.entry) ?? { yours: 0, tasked: false };
+    const q = i.entry.quantity;
+    if (!p.yours) return { faded: true, text: 'To get', title: 'Not in your collection yet (on your wishlist)' };
+    const text = p.tasked ? 'In Tasks' : p.yours >= q ? `Yours${p.where ? ` · ${p.where}` : ''}` : `${p.yours} of ${q} yours`;
+    return { faded: false, text, title: p.tasked ? `Yours, waiting in Tasks to move in${p.where ? ` from ${p.where}` : ''}` : `Yours${p.where ? `, in ${p.where}` : ''}: not moved into the cube yet` };
+  };
   const sections = useMemo(() => {
     const map = new Map<string, SearchItem[]>();
     for (const i of items) map.set(sectionKey(i), [...(map.get(sectionKey(i)) ?? []), i]);
@@ -45,29 +57,29 @@ export function CubeGrid({ items, size }: { items: SearchItem[]; size: GridSize 
           <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${px}px, 45%), 1fr))` }}>
             {s.items.map((i) => {
               const at = n++;
-              const planned = i.entry.locationType === 'wish';
+              const st = status(i);
               return (
                 <Link
                   key={i.entry.id}
                   to={i.card ? `/card/${i.card.id}` : '#'}
                   className="relative block rounded-[4.75%] hover:ring-2 hover:ring-accent/60"
-                  title={`${i.name}${planned ? ' (planned: not in the cube yet)' : ''}`}
-                  aria-label={`${i.name}${planned ? ', planned' : ''}`}
+                  title={`${i.name}${st ? ` (${st.title})` : ''}`}
+                  aria-label={`${i.name}${st ? `, ${st.text}` : ''}`}
                   {...zoom.hover(at)}
                 >
-                  <CardImage card={i.card} name={i.name} size={px >= 150 ? 'normal' : 'small'} lang={i.entry.language} className={planned ? 'opacity-45 grayscale-[60%]' : ''} />
+                  <CardImage card={i.card} name={i.name} size={px >= 150 ? 'normal' : 'small'} lang={i.entry.language} className={st?.faded ? 'opacity-45 grayscale-[60%]' : ''} />
                   <span className="absolute left-1 top-1">
                     <FoilMark finish={i.entry.finish} />
                   </span>
                   {i.entry.quantity > 1 && <span className="absolute bottom-1 right-1 rounded bg-black/75 px-1.5 text-xs font-bold text-white">×{i.entry.quantity}</span>}
-                  {planned && <span className="absolute inset-x-1 bottom-1 rounded bg-black/80 px-1 py-0.5 text-center text-[10px] font-bold uppercase tracking-wide text-white">Planned</span>}
+                  {st && <span className={`absolute inset-x-1 bottom-1 truncate rounded px-1 py-0.5 text-center text-[10px] font-bold uppercase tracking-wide ${st.faded ? 'bg-black/80 text-white' : 'bg-ok/90 text-black'}`}>{st.text}</span>}
                 </Link>
               );
             })}
           </div>
         </section>
       ))}
-      {z && <CardZoom card={z.card} name={z.name} lang={z.entry.language} caption={` · ${sectionKey(z)}${z.entry.locationType === 'wish' ? ' · planned' : ''}`} onClose={zoom.close} />}
+      {z && <CardZoom card={z.card} name={z.name} lang={z.entry.language} caption={` · ${sectionKey(z)}${status(z) ? ` · ${status(z)!.title}` : ''}`} onClose={zoom.close} />}
     </div>
   );
 }
