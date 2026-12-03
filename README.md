@@ -213,6 +213,9 @@ Tasks are saved on the card itself, so they sync to your other devices. Cards mo
 
 **Decks → Cubes** keeps your cubes apart from your decks. **Add cube** works like Add deck (*A cube I already have*, or *A cube I'm building* with planned cards and the wishlist), plus **From CubeCobra**: paste a cubecobra.com link or the cube's ID and **Load list** fills in its card list (one card per line, no counts needed). A cube lists its cards by color like CubeCobra (White, Blue, Black, Red, Green, Multicolor, Colorless, Land), by mana value, with its value and this week's change; New cards, From my bags, Plan cards, Copy list and Take apart work as for decks.
 
+- **Sample pack**: a random pack from the cube (9 to 20 cards, in cube order); **Another pack** deals a new one.
+- **Draft it**: a draft against computer players. Pick players (2–12), packs (1–4) and pack size (shrunk to fit a small cube). The other players take the best card in their colors (card price stands in for power) or a random card. Tap a card and **Pick** it (or double-tap); packs pass left, right, left. **Finish for me** drafts the rest of your seat in your two main colors, and **Draft it for me** drafts your whole seat (optionally forcing colors). Afterwards you see every player's pool by color with its colors and mana curve, and **Pull your picks from the cube**: a checklist in the cube's order (color, then mana value) so you can take the real cards out in one pass, plus **Copy list**. The draft is kept while you move around the app (until **New draft**).
+
 ## Price changes
 
 While the app is open and online, Bagkeeper updates the prices of every card you own **once a day** (TCGplayer market prices via Scryfall, which updates them daily) and keeps the earlier prices on the device as history (up to 120 updates per card). Turn it off with **Settings → Prices → Update prices daily**.

@@ -18,6 +18,7 @@ import { formatMoney, unitPrice } from '../../lib/format';
 import { frontFace, nameKey, normalizeName } from '../../lib/text';
 import { SuggestedUpgrades } from './SuggestedUpgrades';
 import { PlanCardsForm, PlannedCards } from './PlannedCards';
+import { cubeCards, SamplePackDialog } from './CubeDraft';
 import { resolveDecklist } from '../../decks/resolve';
 import { priceChanges } from '../../prices/changes';
 import type { SearchItem } from '../../search/matcher';
@@ -159,6 +160,7 @@ export default function DeckDetailScreen() {
   const [adding, setAdding] = useState<'bags' | 'new' | 'plan' | null>(null);
   const [editing, setEditing] = useState(false);
   const [apart, setApart] = useState(false);
+  const [sampling, setSampling] = useState(false);
   const [name, setName] = useState('');
   const [format, setFormat] = useState('');
 
@@ -252,6 +254,16 @@ export default function DeckDetailScreen() {
         )}
         {fromBags > 0 && <p className="mt-1 text-xs text-muted">{fromBags} of these came from your bags or Binder and remember where they go back.</p>}
         {deck.status === 'returned' && !cards && <p className="mt-1 text-sm text-muted">This deck has been taken apart.</p>}
+        {cube && cards > 0 && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Link className="btn btn-sm btn-primary" to={`/cubes/${deck.id}/draft`}>
+              <Icon name="layers" size={16} /> Draft it
+            </Link>
+            <button className="btn btn-sm" onClick={() => setSampling(true)}>
+              <Icon name="cards" size={16} /> Sample pack
+            </button>
+          </div>
+        )}
         <div className="mt-3 flex flex-wrap gap-2">
           <button className="btn btn-sm" onClick={() => setAdding(adding === 'new' ? null : 'new')} aria-pressed={adding === 'new'}>
             <Icon name="plus" size={16} /> New cards
@@ -359,6 +371,7 @@ export default function DeckDetailScreen() {
         </EmptyState>
       )}
 
+      {sampling && <SamplePackDialog cube={cubeCards(items)} onClose={() => setSampling(false)} />}
       {removing && <RemoveDialog item={removing} deck={deck} onClose={() => setRemoving(null)} />}
 
       <Dialog open={apart} onClose={() => setApart(false)} title={`Take ${deck.name} apart`}>

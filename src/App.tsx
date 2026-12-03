@@ -39,6 +39,7 @@ const ShareScreen = lazy(() => import('./features/share/ShareScreen'));
 const SharedView = lazy(() => import('./features/share/SharedView'));
 const MyDecksScreen = lazy(() => import('./features/mydecks/MyDecksScreen'));
 const DeckDetailScreen = lazy(() => import('./features/mydecks/DeckDetailScreen'));
+const CubeDraftScreen = lazy(() => import('./features/mydecks/CubeDraft'));
 
 function Loading() {
   return (
@@ -95,6 +96,7 @@ function Shell() {
           <Route path="/my-decks/:id" element={<DeckDetailScreen />} />
           <Route path="/cubes" element={<MyDecksScreen cubes />} />
           <Route path="/cubes/:id" element={<DeckDetailScreen />} />
+          <Route path="/cubes/:id/draft" element={<CubeDraftScreen />} />
           <Route path="/decks" element={<DecksScreen />} />
           <Route path="/decks/:format/:id" element={<DeckScreen />} />
           <Route path="/complete" element={<CompletionScreen />} />
