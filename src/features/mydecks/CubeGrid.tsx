@@ -20,8 +20,20 @@ export const GRID_SIZES: { value: GridSize; label: string; px: number }[] = [
 
 /** A setting kept on this device (localStorage). */
 export function useDeviceState<T extends string>(key: string, initial: () => T): [T, (v: T) => void] {
-  const [value, setValue] = useState<T>(() => (localStorage.getItem(`bk:${key}`) as T | null) ?? initial());
-  useEffect(() => localStorage.setItem(`bk:${key}`, value), [key, value]);
+  const [value, setValue] = useState<T>(() => {
+    try {
+      return (localStorage.getItem(`bk:${key}`) as T | null) ?? initial();
+    } catch {
+      return initial();
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(`bk:${key}`, value);
+    } catch {
+      /* storage blocked: keep it for this visit only */
+    }
+  }, [key, value]);
   return [value, setValue];
 }
 

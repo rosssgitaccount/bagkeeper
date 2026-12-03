@@ -78,3 +78,24 @@ describe('shared view', () => {
     expect(await screen.findByText(/doesn’t work any more/)).toBeTruthy();
   });
 });
+
+describe('opening a share', () => {
+  it('keeps only valid cards and fields from whatever the cloud returns', async () => {
+    const { cleanShareData } = await import('./snapshot');
+    expect(cleanShareData(null)).toBeNull();
+    expect(cleanShareData({ kind: 'nope', cards: [] })).toBeNull();
+    const d = cleanShareData({
+      kind: 'binder',
+      title: 42,
+      binder: { cols: 99, rows: -3, sheets: 'x' },
+      cards: [
+        { id: 'not-a-uuid', n: 'Bad' },
+        { id: 'B7B1A1B3-1D8B-4B8B-8F8B-0E3F5D0B6B3E', n: 'Sol Ring', s: { evil: true }, q: 1e9, f: 'shiny', k: 'U<script>', slots: [0, 3.5, -1, 1e9, 7], p: -5 },
+      ],
+    })!;
+    expect(d.title).toBe('Shared cards');
+    expect(d.binder).toEqual({ cols: 6, rows: 1, sheets: 0, type: 'ring', stack: false });
+    expect(d.cards).toHaveLength(1);
+    expect(d.cards[0]).toEqual({ id: 'b7b1a1b3-1d8b-4b8b-8f8b-0e3f5d0b6b3e', n: 'Sol Ring', s: '', c: '', q: 9999, k: 'U', slots: [0, 7] });
+  });
+});

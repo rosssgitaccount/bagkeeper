@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 import { SyncPill } from '../components/SyncPill';
 import { useCollection, useOnline } from '../db/hooks';
 import { ProgressBar } from '../components/FillBar';
@@ -218,6 +219,30 @@ function PriceUpdater() {
   );
 }
 
+/**
+ * An action that fails (e.g. "Box 3 already exists", or the device's storage is full) says so, instead of
+ * the button just doing nothing. Background lookups that fail on a bad connection stay quiet.
+ */
+function FailedActionToasts() {
+  const toast = useToast();
+  useEffect(() => {
+    let last = '';
+    let lastAt = 0;
+    const onRejection = (e: PromiseRejectionEvent) => {
+      const err = e.reason as { name?: string; message?: string } | undefined;
+      const message = typeof err?.message === 'string' ? err.message : typeof e.reason === 'string' ? e.reason : '';
+      if (!message || err?.name === 'AbortError' || /failed to fetch|networkerror|load failed|network request failed/i.test(message)) return;
+      if (message === last && Date.now() - lastAt < 5000) return;
+      last = message;
+      lastAt = Date.now();
+      toast.show({ message: err?.name === 'QuotaExceededError' ? "This device's storage is full, so that wasn't saved. Free up space, then try again." : message, tone: 'error', duration: 8000 });
+    };
+    window.addEventListener('unhandledrejection', onRejection);
+    return () => window.removeEventListener('unhandledrejection', onRejection);
+  }, [toast]);
+  return null;
+}
+
 function LowBagToasts() {
   const toast = useToast();
   const navigate = useNavigate();
@@ -279,11 +304,12 @@ export function Layout({ children }: { children: ReactNode }) {
       <CardFetcher />
       <PriceUpdater />
       <LowBagToasts />
+      <FailedActionToasts />
       <FirstSyncDialog />
 
       <main className={`mx-auto w-full ${pathname.startsWith('/cubes/') ? 'max-w-screen-2xl' : 'max-w-5xl'} px-4 pb-28 pt-4 min-[900px]:pb-10`}>
         <SectionTabs />
-        {children}
+        <ErrorBoundary resetKey={pathname}>{children}</ErrorBoundary>
       </main>
 
       <nav className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 pb-safe backdrop-blur min-[900px]:hidden" aria-label="Main">
