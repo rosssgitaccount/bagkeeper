@@ -377,6 +377,7 @@ export async function addToLocation(
   const key = mergeKey(probe);
   const here = await db.entries.where('[locationType+locationId]').equals([locationType, locationId]).toArray();
   const existing = here.find((e) => mergeKey(e) === key);
+  if (locationType === 'out') await consumeDeckWishes(w, locationId, fields.scryfallId, quantity);
   if (existing) {
     const tags = fields.tags?.length ? [...new Set([...existing.tags, ...fields.tags])] : existing.tags;
     // A new copy joining a stack in a bag hasn't been checked yet, so the stack needs checking again.
@@ -406,6 +407,31 @@ export async function addToLocation(
   return { entry, created: true };
 }
 
+/**
+ * Cards arriving in a deck you're building fill its planned cards (same card, any printing; the exact
+ * printing first), so they drop off the plan and the wishlist.
+ */
+async function consumeDeckWishes(w: WriteContext, deckId: string, scryfallId: string, quantity: number) {
+  const wishes = await db.entries.where('[locationType+locationId]').equals(['wish', deckId]).toArray();
+  if (!wishes.length) return;
+  const [card, ...wishCards] = await db.cardCache.bulkGet([scryfallId, ...wishes.map((x) => x.scryfallId)]);
+  const same = (c: CachedCard | undefined) => !!card && !!c && (card.oracle_id && c.oracle_id ? card.oracle_id === c.oracle_id : nameKey(card.name) === nameKey(c.name));
+  const matches = wishes
+    .map((x, i) => ({ x, exact: x.scryfallId === scryfallId, same: x.scryfallId === scryfallId || same(wishCards[i]) }))
+    .filter((m) => m.same)
+    .sort((a, b) => Number(b.exact) - Number(a.exact));
+  let left = quantity;
+  for (const { x } of matches) {
+    if (left <= 0) break;
+    const cur = await w.get<Entry>('entries', x.id);
+    if (!cur) continue;
+    const take = Math.min(left, cur.quantity);
+    left -= take;
+    if (take >= cur.quantity) await w.remove('entries', cur.id);
+    else await w.put('entries', { ...cur, quantity: cur.quantity - take });
+  }
+}
+
 /** Moves `quantity` copies of an entry to another location, merging with an existing stack there. */
 export async function moveQuantity(
   w: WriteContext,
@@ -432,6 +458,7 @@ export async function moveQuantity(
     originLocationId: origin?.id,
   };
   if (qty >= entry.quantity) {
+    if (destType === 'out') await consumeDeckWishes(w, destId, entry.scryfallId, qty);
     const probe = { ...entry, locationType: destType, locationId: destId, originLocationId: origin?.id };
     const here = await db.entries.where('[locationType+locationId]').equals([destType, destId]).toArray();
     const target = here.find((e) => e.id !== entry.id && mergeKey(e) === mergeKey(probe));
@@ -576,13 +603,13 @@ export async function moveBinderPocket(binderId: string, from: number, to: numbe
 // ---------------------------------------------------------------- wishlist
 
 /** Adds a card you want: to the wishlist, or planned in a binder pocket. */
-export async function addWish(input: { scryfallId: string; quantity?: number; finish?: Entry['finish']; language?: string; binderId?: string; slot?: number; notes?: string }): Promise<Entry> {
+export async function addWish(input: { scryfallId: string; quantity?: number; finish?: Entry['finish']; language?: string; binderId?: string; slot?: number; notes?: string; deckId?: string }): Promise<Entry> {
   const now = Date.now();
   const entry: Entry = {
     id: uuid(),
     scryfallId: input.scryfallId,
     locationType: 'wish',
-    locationId: input.binderId ?? WISHLIST_ID,
+    locationId: input.deckId ?? input.binderId ?? WISHLIST_ID,
     quantity: Math.max(1, input.quantity ?? 1),
     finish: input.finish ?? 'nonfoil',
     condition: 'NM',
@@ -593,7 +620,7 @@ export async function addWish(input: { scryfallId: string; quantity?: number; fi
     notes: input.notes,
     binderSlots: input.binderId && input.slot !== undefined ? [input.slot] : undefined,
   };
-  return write((w) => w.put('entries', entry), { label: input.binderId ? 'Plan a card in a binder' : 'Add to wishlist', kind: 'add' });
+  return write((w) => w.put('entries', entry), { label: input.deckId ? 'Plan a card for a deck' : input.binderId ? 'Plan a card in a binder' : 'Add to wishlist', kind: 'add' });
 }
 
 export async function removeWish(id: string): Promise<void> {
@@ -614,9 +641,19 @@ export async function updateWish(id: string, patch: Partial<Pick<Entry, 'quantit
  * You got it: the wish becomes a card you own. Planned in a binder: it goes into that pocket; otherwise
  * into the Inbox (to bag like any new card).
  */
-export async function fulfillWish(id: string): Promise<'binder' | 'inbox' | null> {
+export async function fulfillWish(id: string, quantity?: number): Promise<'binder' | 'inbox' | 'deck' | null> {
   const e = await db.entries.get(id);
   if (!e || e.locationType !== 'wish') return null;
+  const deck = e.locationId !== WISHLIST_ID ? await db.pullLists.get(e.locationId) : undefined;
+  if (deck) {
+    // Bought for a deck you're building: it goes straight into the deck (and off the plan).
+    const qty = Math.max(1, Math.min(quantity ?? e.quantity, e.quantity));
+    await write(async (w) => {
+      await addToLocation(w, { scryfallId: e.scryfallId, finish: e.finish, condition: e.condition, language: e.language, tags: [] }, qty, 'out', deck.id);
+      if (deck.status !== 'active') await w.put('pullLists', { ...deck, status: 'active' as const });
+    }, { label: `Got a card for ${deck.name}`, kind: 'add' });
+    return 'deck';
+  }
   const toBinder = e.locationId !== WISHLIST_ID;
   const dest = toBinder ? e.locationId : INBOX_ID;
   const seq = await nextBagSeq(dest, toBinder ? 'binder' : 'inbox');
@@ -1290,7 +1327,11 @@ export async function deletePullList(listId: string): Promise<void> {
   if (!list) return;
   const outs = await db.entries.where('[locationType+locationId]').equals(['out', listId]).count();
   if (outs) throw new Error('Return the deck before deleting this pull list');
-  await write((w) => w.remove('pullLists', listId), { label: `Delete pull list ${list.name}`, kind: 'delete' });
+  const planned = await db.entries.where('[locationType+locationId]').equals(['wish', listId]).toArray();
+  await write(async (w) => {
+    for (const p of planned) await w.remove('entries', p.id);
+    await w.remove('pullLists', listId);
+  }, { label: `Delete ${list.kind === 'deck' ? 'deck' : 'pull list'} ${list.name}`, kind: 'delete' });
 }
 
 // ---------------------------------------------------------------- move tasks
@@ -1343,7 +1384,7 @@ export interface DeckCardInput {
 }
 
 /** Records a deck you already have built: its cards are added to the collection, out in this deck. */
-export async function createDeck(input: { name: string; format?: string; decklist: string; cards: DeckCardInput[]; missing?: { quantity: number; name: string }[] }): Promise<PullList> {
+export async function createDeck(input: { name: string; format?: string; decklist: string; cards: DeckCardInput[]; missing?: { quantity: number; name: string }[]; building?: boolean }): Promise<PullList> {
   const now = Date.now();
   const deck: PullList = {
     id: uuid(),
@@ -1362,9 +1403,47 @@ export async function createDeck(input: { name: string; format?: string; decklis
   };
   await write(async (w) => {
     await w.put('pullLists', deck);
-    for (const c of input.cards) if (c.quantity > 0) await addToLocation(w, c.fields, c.quantity, 'out', deck.id);
-  }, { label: `Add deck ${deck.name}`, kind: 'import' });
+    if (input.building) await putDeckWishes(w, deck.id, input.cards);
+    else for (const c of input.cards) if (c.quantity > 0) await addToLocation(w, c.fields, c.quantity, 'out', deck.id);
+  }, { label: input.building ? `Start building ${deck.name}` : `Add deck ${deck.name}`, kind: 'import' });
   return deck;
+}
+
+/** Planned cards of a deck you're building (merged with the same printing already planned). */
+async function putDeckWishes(w: WriteContext, deckId: string, cards: DeckCardInput[]) {
+  const here = await db.entries.where('[locationType+locationId]').equals(['wish', deckId]).toArray();
+  for (const c of cards) {
+    if (c.quantity <= 0) continue;
+    const same = here.find((x) => x.scryfallId === c.fields.scryfallId && x.finish === c.fields.finish);
+    if (same) {
+      same.quantity += c.quantity;
+      await w.put('entries', { ...same });
+      continue;
+    }
+    const entry: Entry = {
+      id: uuid(),
+      scryfallId: c.fields.scryfallId,
+      locationType: 'wish',
+      locationId: deckId,
+      quantity: c.quantity,
+      finish: c.fields.finish,
+      condition: 'NM',
+      language: c.fields.language || 'en',
+      tags: [],
+      addedAt: w.now,
+      updatedAt: w.now,
+    };
+    here.push(entry);
+    await w.put('entries', entry);
+  }
+}
+
+/** Plans more cards for a deck you're building (they don't have to be in your collection). */
+export async function planDeckCards(deckId: string, cards: DeckCardInput[]): Promise<number> {
+  const deck = await db.pullLists.get(deckId);
+  if (!deck) throw new Error('Deck not found');
+  await write((w) => putDeckWishes(w, deckId, cards), { label: `Plan ${cards.length === 1 ? '1 card' : `${cards.length} cards`} for ${deck.name}`, kind: 'add' });
+  return cards.reduce((s, c) => s + Math.max(0, c.quantity), 0);
 }
 
 /** Adds new copies (not from the bags) to a deck. */

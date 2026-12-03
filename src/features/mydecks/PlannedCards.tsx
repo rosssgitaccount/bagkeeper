@@ -1,0 +1,184 @@
+import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useCollection } from '../../db/hooks';
+import { fulfillWish, planDeckCards, planMoves, pullIntoDeck, removeWish, updateWish } from '../../db/repo';
+import type { Entry, PullList } from '../../db/types';
+import { CardImage } from '../../components/CardImage';
+import { BagLabel, LocationChip } from '../../components/BagLabel';
+import { FoilMark } from '../../components/FoilMark';
+import { ProgressBar, Spinner } from '../../components/FillBar';
+import { Icon } from '../../components/Icon';
+import { useToast } from '../../components/Toast';
+import { undoLast } from '../../db/write';
+import { resolveDecklist } from '../../decks/resolve';
+import { formatMoney, unitPrice } from '../../lib/format';
+import { AddWishDialog } from '../wishlist/AddWishDialog';
+
+/** Paste a list of cards to plan for the deck (owned or not). */
+export function PlanCardsForm({ deck, onDone }: { deck: PullList; onDone?: () => void }) {
+  const toast = useToast();
+  const [text, setText] = useState('');
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [picking, setPicking] = useState(false);
+  const add = async () => {
+    setProgress({ done: 0, total: 0 });
+    try {
+      const r = await resolveDecklist(text, (done, total) => setProgress({ done, total }));
+      const n = await planDeckCards(deck.id, r.cards);
+      setText('');
+      toast.show({
+        message: `Planned ${n} card${n === 1 ? '' : 's'} for ${deck.name}${r.unresolved.length ? `; not recognised: ${r.unresolved.map((u) => u.name).join(', ')}` : ''}`,
+        tone: r.unresolved.length ? 'warn' : 'success',
+        action: { label: 'Undo', onClick: async () => void (await undoLast()) },
+      });
+      onDone?.();
+    } catch (e) {
+      toast.show({ message: `Couldn't reach Scryfall: ${(e as Error).message}`, tone: 'error' });
+    } finally {
+      setProgress(null);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      <textarea className="input min-h-[90px] py-2 font-mono text-sm" placeholder={'1 Rhystic Study\n1 Smothering Tithe'} aria-label="Cards to plan for this deck" value={text} onChange={(e) => setText(e.target.value)} />
+      {progress && progress.total > 0 && <ProgressBar value={progress.done} max={progress.total} label="Matching cards" />}
+      <div className="flex flex-wrap gap-2">
+        <button className="btn btn-sm" disabled={!text.trim() || !!progress} onClick={add}>
+          {progress ? <Spinner /> : <Icon name="plus" size={16} />} Plan these cards
+        </button>
+        <button className="btn btn-sm" onClick={() => setPicking(true)}>
+          <Icon name="search" size={16} /> Find a card…
+        </button>
+      </div>
+      {picking && <AddWishDialog deckId={deck.id} where={deck.name} onClose={() => setPicking(false)} />}
+    </div>
+  );
+}
+
+/**
+ * The deck's planned cards: ones you own (with where your spare copies are, to take now or as a task)
+ * and ones still to get (on your wishlist; "Got it" puts the new card straight into the deck).
+ */
+export function PlannedCards({ deck, planned }: { deck: PullList; planned: Entry[] }) {
+  const { cards, coverage, settings, index } = useCollection();
+  const toast = useToast();
+  const itemById = useMemo(() => new Map(index.items.map((i) => [i.entry.id, i])), [index]);
+  const rows = useMemo(
+    () =>
+      planned
+        .map((e) => ({ e, card: cards.get(e.scryfallId), cov: coverage.get(e.id) ?? { covered: 0, short: e.quantity, spares: [] } }))
+        .sort((a, b) => Number(b.cov.covered > 0) - Number(a.cov.covered > 0) || (a.card?.name ?? '').localeCompare(b.card?.name ?? '')),
+    [planned, cards, coverage],
+  );
+  const toGet = rows.reduce((s, r) => s + r.cov.short, 0);
+  const owned = rows.reduce((s, r) => s + r.cov.covered, 0);
+  const cost = rows.reduce((s, r) => s + (unitPrice(r.card, r.e.finish, settings) ?? 0) * r.cov.short, 0);
+
+  const take = async (spare: Entry, name: string, later: boolean) => {
+    const where = itemById.get(spare.id)?.locationLabel ?? 'your collection';
+    if (later) {
+      await planMoves([{ entryId: spare.id, quantity: 1 }], 'out', deck.id);
+      toast.show({ message: `Task added: move ${name} from ${where} to ${deck.name}`, tone: 'info', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+    } else {
+      await pullIntoDeck(deck.id, spare.id, 1);
+      toast.show({ message: `✓ ${name}: ${where} → ${deck.name}`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+    }
+  };
+
+  if (!rows.length) return null;
+  return (
+    <section className="mb-4">
+      <h2 className="section-title mb-1">Planned cards · {rows.reduce((s, r) => s + r.e.quantity, 0)}</h2>
+      <p className="mb-1.5 text-xs text-muted">
+        {owned > 0 && <>{owned} you own (take them from where they are). </>}
+        {toGet > 0 ? (
+          <>
+            {toGet} to get, about {formatMoney(cost, settings.currency)}: they're on your{' '}
+            <Link to="/wishlist" className="text-accent underline">
+              wishlist
+            </Link>
+            .
+          </>
+        ) : (
+          'Nothing left to get.'
+        )}
+      </p>
+      <ul className="card divide-y divide-line">
+        {rows.map(({ e, card, cov }) => {
+          const name = card?.name ?? 'Loading…';
+          const spare = cov.covered > 0 ? cov.spares.find((x) => !x.pendingMove) : undefined;
+          const queued = cov.spares.some((x) => x.pendingMove?.destType === 'out' && x.pendingMove.destId === deck.id);
+          const spareItem = spare ? itemById.get(spare.id) : undefined;
+          return (
+            <li key={e.id} className="flex items-start gap-3 px-3 py-2">
+              <span className="w-6 shrink-0 pt-1 text-right font-semibold tabular-nums">{e.quantity}</span>
+              <Link to={card ? `/card/${card.id}` : '#'} className="w-9 shrink-0 opacity-70" aria-label={`Open ${name}`}>
+                <CardImage card={card} name={name} lang={e.language} />
+              </Link>
+              <div className="min-w-0 flex-1">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <Link to={card ? `/card/${card.id}` : '#'} className="truncate font-medium hover:underline">
+                    {name}
+                  </Link>
+                  <FoilMark finish={e.finish} />
+                </div>
+                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
+                  {cov.covered > 0 && (
+                    <span className="rounded bg-ok/15 px-1.5 py-0.5 font-semibold text-ok">
+                      {cov.covered === e.quantity ? 'You own it' : `You own ${cov.covered}`}
+                    </span>
+                  )}
+                  {cov.short > 0 && <span className="rounded bg-warn/15 px-1.5 py-0.5 font-semibold text-warn">{cov.short === e.quantity ? 'To get' : `${cov.short} to get`} · {formatMoney(unitPrice(card, e.finish, settings), settings.currency)}</span>}
+                  {spareItem && (spareItem.entry.locationType === 'bag' ? <BagLabel size="sm" label={spareItem.locationLabel} /> : <LocationChip label={spareItem.locationLabel} />)}
+                  {queued && <span className="text-muted">move in Tasks</span>}
+                </div>
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                  {spare && (
+                    <>
+                      <button className="btn btn-sm btn-primary" onClick={() => take(spare, name, false)}>
+                        Take now
+                      </button>
+                      <button className="btn btn-sm" onClick={() => take(spare, name, true)}>
+                        Add as task
+                      </button>
+                    </>
+                  )}
+                  {cov.short > 0 && (
+                    <button
+                      className="btn btn-sm"
+                      onClick={async () => {
+                        await fulfillWish(e.id, 1);
+                        toast.show({ message: `✓ ${name} added to ${deck.name}`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+                      }}
+                    >
+                      <Icon name="check" size={16} /> Got one
+                    </button>
+                  )}
+                  <span className="flex-1" />
+                  <div className="flex items-center gap-1">
+                    <button className="icon-btn h-9 w-9 border border-line" aria-label={`Plan one fewer ${name}`} disabled={e.quantity <= 1} onClick={() => updateWish(e.id, { quantity: e.quantity - 1 })}>
+                      <Icon name="minus" size={16} />
+                    </button>
+                    <button className="icon-btn h-9 w-9 border border-line" aria-label={`Plan one more ${name}`} onClick={() => updateWish(e.id, { quantity: e.quantity + 1 })}>
+                      <Icon name="plus" size={16} />
+                    </button>
+                    <button
+                      className="icon-btn h-9 w-9 border border-line text-danger"
+                      aria-label={`Drop ${name} from the plan`}
+                      onClick={async () => {
+                        await removeWish(e.id);
+                        toast.show({ message: `Dropped ${name} from the plan`, action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+                      }}
+                    >
+                      <Icon name="trash" size={16} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}

@@ -28,6 +28,7 @@ import {
   undoImport,
   applyConsolidationStep,
   createDeck,
+  deletePullList,
   pullIntoDeck,
   removeFromDeck,
   planMoves,
@@ -37,6 +38,7 @@ import {
   bagInboxCards,
   updateSettings,
 } from './repo';
+import { planCoverage, wantedCount } from '../decks/building';
 import { exportBackup, importBackup, parseBackup, clearLocalDatabase, exportManaBoxCsv, exportMoxfieldCsv } from './backup';
 import type { CachedCard, Entry } from './types';
 import { autoFill } from '../import/allocator';
@@ -741,5 +743,60 @@ describe('keeping the same card together in a bag', () => {
     expect(findTwin(await ordered(), ids[0])).toBeNull();
     await undoLast();
     expect((await ordered()).map((i) => i.entry.scryfallId)).toEqual(['sol1', 'opt', 'bolt', 'sol2']);
+  });
+});
+
+describe('decks you are building', () => {
+  it('plans cards (owned or not), fills the plan as cards arrive, and keeps only what is still to get on the wishlist', async () => {
+    // Two printings of Sol Ring (same card), one Rhystic Study you don't own.
+    await db.cardCache.bulkPut([card('sol1', 'Sol Ring', { oracle_id: 'o-sol' }), card('sol2', 'Sol Ring', { oracle_id: 'o-sol' }), card('study', 'Rhystic Study', { oracle_id: 'o-study' })]);
+    const box = await createBox({ type: 'monster3200' });
+    const bag = await createBag({ boxId: box.id, row: 1 });
+    await write((w) => addToLocation(w, { scryfallId: 'sol2', finish: 'nonfoil', condition: 'NM', language: 'en' }, 1, 'bag', bag.id));
+    const fields = (id: string) => ({ scryfallId: id, finish: 'nonfoil' as const, condition: 'NM' as const, language: 'en', tags: [] });
+    const deck = await createDeck({ name: 'Brew', decklist: '2 Sol Ring\n1 Rhystic Study', cards: [{ fields: fields('sol1'), quantity: 2 }, { fields: fields('study'), quantity: 1 }], building: true });
+    // Nothing is in the deck yet; all of it is planned.
+    expect(await entriesAt('out', deck.id)).toHaveLength(0);
+    const plan = await entriesAt('wish', deck.id);
+    expect(plan.map((e) => [e.scryfallId, e.quantity]).sort()).toEqual([['sol1', 2], ['study', 1]]);
+
+    // You own one Sol Ring (another printing): it covers one copy; the rest is to get.
+    const cards = new Map((await db.cardCache.toArray()).map((c) => [c.id, c]));
+    const cov = planCoverage(plan, await db.entries.where('locationType').equals('bag').toArray(), cards, await db.pullLists.toArray());
+    const solPlan = plan.find((e) => e.scryfallId === 'sol1')!;
+    expect(cov.get(solPlan.id)).toMatchObject({ covered: 1, short: 1 });
+    expect(wantedCount(plan, cov)).toBe(2);
+
+    // Taking the owned copy from the bag fills one planned Sol Ring (any printing counts).
+    const owned = (await entriesAt('bag', bag.id))[0];
+    await pullIntoDeck(deck.id, owned.id, 1);
+    expect((await entriesAt('wish', deck.id)).find((e) => e.scryfallId === 'sol1')).toMatchObject({ quantity: 1 });
+
+    // "Got it" on a card still to get: it goes straight into the deck and off the plan.
+    const study = (await entriesAt('wish', deck.id)).find((e) => e.scryfallId === 'study')!;
+    expect(await fulfillWish(study.id)).toBe('deck');
+    const inDeck = await entriesAt('out', deck.id);
+    expect(inDeck.map((e) => e.scryfallId).sort()).toEqual(['sol2', 'study']);
+    expect((await entriesAt('wish', deck.id)).map((e) => e.scryfallId)).toEqual(['sol1']);
+
+    // A paper deck (not building) still adds its cards as owned, in the deck.
+    const paper = await createDeck({ name: 'Paper', decklist: '1 Rhystic Study', cards: [{ fields: fields('study'), quantity: 1 }] });
+    expect(await entriesAt('out', paper.id)).toHaveLength(1);
+    expect(await entriesAt('wish', paper.id)).toHaveLength(0);
+  });
+
+  it('shares spare copies between decks (oldest deck first) and deleting a deck drops its plan', async () => {
+    await db.cardCache.bulkPut([card('sol', 'Sol Ring', { oracle_id: 'o-sol' })]);
+    await write((w) => addToLocation(w, { scryfallId: 'sol', finish: 'nonfoil', condition: 'NM', language: 'en' }, 1, 'inbox', 'inbox'));
+    const f = { scryfallId: 'sol', finish: 'nonfoil' as const, condition: 'NM' as const, language: 'en', tags: [] };
+    const a = await createDeck({ name: 'A', decklist: '', cards: [{ fields: f, quantity: 1 }], building: true });
+    await new Promise((r) => setTimeout(r, 2));
+    const b = await createDeck({ name: 'B', decklist: '', cards: [{ fields: f, quantity: 1 }], building: true });
+    const wishes = await db.entries.where('locationType').equals('wish').toArray();
+    const cov = planCoverage(wishes, await entriesAt('inbox', 'inbox'), new Map([['sol', card('sol', 'Sol Ring', { oracle_id: 'o-sol' })]]), await db.pullLists.toArray());
+    expect(cov.get(wishes.find((w) => w.locationId === a.id)!.id)).toMatchObject({ covered: 1, short: 0 });
+    expect(cov.get(wishes.find((w) => w.locationId === b.id)!.id)).toMatchObject({ covered: 0, short: 1 });
+    await deletePullList(b.id);
+    expect(await entriesAt('wish', b.id)).toHaveLength(0);
   });
 });

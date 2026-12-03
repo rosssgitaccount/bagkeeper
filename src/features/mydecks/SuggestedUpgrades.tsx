@@ -23,7 +23,7 @@ function pct(n: number): string {
  * Cards you own (in bags, binders or the Inbox) that EDHREC says decks with this commander play, and
  * that aren't in the deck yet, best first.
  */
-export function SuggestedUpgrades({ deck, deckItems, defaultCommanders }: { deck: PullList; deckItems: SearchItem[]; defaultCommanders: string[] }) {
+export function SuggestedUpgrades({ deck, deckItems, plannedNames = [], defaultCommanders }: { deck: PullList; deckItems: SearchItem[]; plannedNames?: string[]; defaultCommanders: string[] }) {
   const { index, settings } = useCollection();
   const online = useOnline();
   const toast = useToast();
@@ -59,7 +59,7 @@ export function SuggestedUpgrades({ deck, deckItems, defaultCommanders }: { deck
 
   const suggestions = useMemo(() => {
     if (!data) return [];
-    const inDeck = new Set(deckItems.map((i) => nameKey(i.name)));
+    const inDeck = new Set([...deckItems.map((i) => nameKey(i.name)), ...plannedNames.map(nameKey)]);
     const owned = new Map<string, SearchItem[]>();
     for (const i of index.items) {
       if (i.entry.locationType === 'out' || i.entry.pendingMove) continue;
@@ -70,7 +70,8 @@ export function SuggestedUpgrades({ deck, deckItems, defaultCommanders }: { deck
       .filter((c) => !inDeck.has(nameKey(c.name)) && !isBasicLand(c.name) && owned.has(nameKey(c.name)))
       .map((c) => ({ card: c, copies: owned.get(nameKey(c.name))!.sort((a, b) => a.locSort - b.locSort) }))
       .sort((a, b) => upgradeScore(b.card) - upgradeScore(a.card));
-  }, [data, deckItems, index]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, deckItems, index, plannedNames.join('|')]);
 
   if (!commanders.length && deck.format !== 'Commander') return null;
 

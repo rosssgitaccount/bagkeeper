@@ -17,6 +17,7 @@ import { copyText } from '../../lib/clipboard';
 import { formatMoney, unitPrice } from '../../lib/format';
 import { frontFace, nameKey, normalizeName } from '../../lib/text';
 import { SuggestedUpgrades } from './SuggestedUpgrades';
+import { PlanCardsForm, PlannedCards } from './PlannedCards';
 import { resolveDecklist } from '../../decks/resolve';
 import { priceChanges } from '../../prices/changes';
 import type { SearchItem } from '../../search/matcher';
@@ -140,10 +141,11 @@ export default function DeckDetailScreen() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const toast = useToast();
-  const { pullLists, index, settings, labelOf, bags } = useCollection();
+  const { pullLists, index, settings, labelOf, bags, wishes, cards: cardData, coverage } = useCollection();
   const deck = pullLists.find((p) => p.id === id);
+  const planned = useMemo(() => wishes.filter((w) => w.locationId === id), [wishes, id]);
   const [removing, setRemoving] = useState<SearchItem | null>(null);
-  const [adding, setAdding] = useState<'bags' | 'new' | null>(null);
+  const [adding, setAdding] = useState<'bags' | 'new' | 'plan' | null>(null);
   const [editing, setEditing] = useState(false);
   const [apart, setApart] = useState(false);
   const [name, setName] = useState('');
@@ -184,6 +186,9 @@ export default function DeckDetailScreen() {
   const price = (i: SearchItem) => unitPrice(i.card, i.entry.finish, settings) ?? 0;
   const value = items.reduce((s, i) => s + price(i) * i.entry.quantity, 0);
   const week = priceChanges(items, settings, Date.now() - 7 * 864e5).reduce((s, c) => s + c.change * c.quantity, 0);
+  const plannedCount = planned.reduce((s, w) => s + w.quantity, 0);
+  const toGet = planned.reduce((s, w) => s + (coverage.get(w.id)?.short ?? w.quantity), 0);
+  const plannedNames = planned.map((w) => cardData.get(w.scryfallId)?.name ?? '').filter(Boolean);
   const fromBags = items.filter((i) => i.entry.originLocationType === 'bag' || i.entry.originLocationType === 'binder').reduce((s, i) => s + i.entry.quantity, 0);
 
   const copyList = async () => {
@@ -219,6 +224,14 @@ export default function DeckDetailScreen() {
             </span>
           )}
         </div>
+        {plannedCount > 0 && (
+          <div className="mt-2">
+            <ProgressBar value={cards} max={cards + plannedCount} label={`Building: ${cards} of ${cards + plannedCount} cards in the deck`} />
+            <p className="mt-1 text-xs text-muted">
+              {plannedCount} planned: {plannedCount - toGet} in your collection, {toGet} to get.
+            </p>
+          </div>
+        )}
         {fromBags > 0 && <p className="mt-1 text-xs text-muted">{fromBags} of these came from your bags or Binder and remember where they go back.</p>}
         {deck.status === 'returned' && !cards && <p className="mt-1 text-sm text-muted">This deck has been taken apart.</p>}
         <div className="mt-3 flex flex-wrap gap-2">
@@ -227,6 +240,9 @@ export default function DeckDetailScreen() {
           </button>
           <button className="btn btn-sm" onClick={() => setAdding(adding === 'bags' ? null : 'bags')} aria-pressed={adding === 'bags'}>
             <Icon name="pull" size={16} /> From my bags
+          </button>
+          <button className="btn btn-sm" onClick={() => setAdding(adding === 'plan' ? null : 'plan')} aria-pressed={adding === 'plan'}>
+            <Icon name="heart" size={16} /> Plan cards
           </button>
           <button className="btn btn-sm" disabled={!cards} onClick={copyList}>
             <Icon name="copy" size={16} /> Copy list
@@ -252,6 +268,12 @@ export default function DeckDetailScreen() {
             <AddNewCards deck={deck} />
           </div>
         )}
+        {adding === 'plan' && (
+          <div className="mt-3 border-t border-line pt-3">
+            <p className="mb-2 text-xs text-muted">Cards you want in the deck, owned or not. The ones you own show where they are; the rest go on your wishlist until you get them.</p>
+            <PlanCardsForm deck={deck} />
+          </div>
+        )}
         {adding === 'bags' && (
           <div className="mt-3 border-t border-line pt-3">
             <p className="mb-2 text-xs text-muted">Move copies you already have into this deck. They remember their bag, so taking the deck apart puts them back.</p>
@@ -260,7 +282,9 @@ export default function DeckDetailScreen() {
         )}
       </div>
 
-      <SuggestedUpgrades deck={deck} deckItems={items} defaultCommanders={commanderNames} />
+      <PlannedCards deck={deck} planned={planned} />
+
+      <SuggestedUpgrades deck={deck} deckItems={items} plannedNames={plannedNames} defaultCommanders={commanderNames} />
 
       {deck.missing.length > 0 && (
         <div className="card mb-3 border-warn/50 p-3 text-sm">
@@ -311,7 +335,11 @@ export default function DeckDetailScreen() {
           </ul>
         </section>
       ))}
-      {!items.length && deck.status !== 'returned' && <EmptyState icon="deck" title="No cards in this deck yet">Add new cards or move some from your bags.</EmptyState>}
+      {!items.length && !planned.length && deck.status !== 'returned' && (
+        <EmptyState icon="deck" title="No cards in this deck yet">
+          Add new cards, move some from your bags, or plan cards you don't have yet.
+        </EmptyState>
+      )}
 
       {removing && <RemoveDialog item={removing} deck={deck} onClose={() => setRemoving(null)} />}
 

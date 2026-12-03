@@ -5,6 +5,7 @@ import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import { LanguageSelect } from '../../components/LanguagePicker';
 import { addWish } from '../../db/repo';
+import { useCollection } from '../../db/hooks';
 import { undoLast } from '../../db/write';
 import type { CachedCard, Finish } from '../../db/types';
 import { FINISH_LABEL } from '../../lib/format';
@@ -14,8 +15,13 @@ import { NameAutocomplete, PrintingPicker } from '../import/CardSearch';
  * Pick a card you want (any card, owned or not) and put it on the wishlist, or plan it in a binder
  * pocket. `start` skips straight to choosing the printing of a known card.
  */
-export function AddWishDialog({ onClose, binderId, slot, where, start }: { onClose: () => void; binderId?: string; slot?: number; where?: string; start?: CachedCard }) {
+export function AddWishDialog({ onClose, binderId, slot, where, start, deckId }: { onClose: () => void; binderId?: string; slot?: number; where?: string; start?: CachedCard; deckId?: string }) {
   const toast = useToast();
+  const { pullLists } = useCollection();
+  const decks = pullLists.filter((p) => p.kind === 'deck').sort((a, b) => a.name.localeCompare(b.name));
+  /** '' = the wishlist; else the deck you're building it for. */
+  const [forDeck, setForDeck] = useState(deckId ?? '');
+  const deckName = decks.find((d) => d.id === forDeck)?.name;
   const [name, setName] = useState<string | null>(start?.name ?? null);
   const [card, setCard] = useState<CachedCard | null>(start ?? null);
   const [finish, setFinish] = useState<Finish>('nonfoil');
@@ -29,9 +35,9 @@ export function AddWishDialog({ onClose, binderId, slot, where, start }: { onClo
     if (!card) return;
     setBusy(true);
     try {
-      await addWish({ scryfallId: card.id, quantity: planning ? 1 : quantity, finish, language, binderId, slot, notes: notes.trim() || undefined });
+      await addWish({ scryfallId: card.id, quantity: planning ? 1 : quantity, finish, language, binderId, slot, notes: notes.trim() || undefined, deckId: planning ? undefined : forDeck || undefined });
       toast.show({
-        message: planning ? `Planned ${card.name} here (wanted)` : `Added ${card.name} to your wishlist`,
+        message: planning ? `Planned ${card.name} here (wanted)` : deckName ? `Planned ${card.name} for ${deckName}` : `Added ${card.name} to your wishlist`,
         tone: 'success',
         action: { label: 'Undo', onClick: async () => void (await undoLast()) },
       });
@@ -46,14 +52,14 @@ export function AddWishDialog({ onClose, binderId, slot, where, start }: { onClo
       open
       onClose={onClose}
       wide
-      title={planning ? `Plan a card${where ? ` in ${where}` : ''}` : 'Add to wishlist'}
+      title={planning ? `Plan a card${where ? ` in ${where}` : ''}` : deckName ? `Plan a card for ${deckName}` : 'Add to wishlist'}
       footer={
         <>
           <button className="btn" onClick={onClose}>
             Cancel
           </button>
           <button className="btn btn-primary flex-1" disabled={!card || busy} onClick={save}>
-            <Icon name="plus" size={18} /> {planning ? 'Put it here (wanted)' : 'Add to wishlist'}
+            <Icon name="plus" size={18} /> {planning ? 'Put it here (wanted)' : deckName ? 'Add to the deck plan' : 'Add to wishlist'}
           </button>
         </>
       }
@@ -104,6 +110,20 @@ export function AddWishDialog({ onClose, binderId, slot, where, start }: { onClo
                 </label>
               )}
             </div>
+            {!planning && decks.length > 0 && (
+              <label className="flex flex-col gap-1">
+                <span className="font-medium">For</span>
+                <select className="select" value={forDeck} onChange={(e) => setForDeck(e.target.value)}>
+                  <option value="">My wishlist</option>
+                  {decks.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      Deck: {d.name}
+                    </option>
+                  ))}
+                </select>
+                {forDeck && <span className="text-xs text-muted">Planned for the deck. If you own a spare copy it shows where it is; otherwise it goes on your wishlist.</span>}
+              </label>
+            )}
             <label className="flex flex-col gap-1">
               <span className="font-medium">Note (optional)</span>
               <input className="input" placeholder="e.g. for the dragons page, up to $10" value={notes} onChange={(e) => setNotes(e.target.value)} />

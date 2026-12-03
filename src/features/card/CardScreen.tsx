@@ -217,7 +217,22 @@ export default function CardScreen() {
               <Icon name="plus" size={16} /> Add copies
             </Link>
           </div>
-          {wishes.some((w) => w.scryfallId === card.id) && (
+          {wishes
+            .filter((w) => w.scryfallId === card.id && pullLists.some((p) => p.id === w.locationId && p.kind === 'deck'))
+            .map((w) => {
+              const deck = pullLists.find((p) => p.id === w.locationId)!;
+              return (
+                <p key={w.id} className="mb-2 text-sm">
+                  <Icon name="deck" size={14} className="-mt-0.5 mr-1 inline text-accent" />
+                  Planned for{' '}
+                  <Link className="font-medium text-accent underline" to={`/my-decks/${deck.id}`}>
+                    {deck.name}
+                  </Link>
+                  {w.quantity > 1 ? ` (×${w.quantity})` : ''}.
+                </p>
+              );
+            })}
+          {wishes.some((w) => w.scryfallId === card.id && !pullLists.some((p) => p.id === w.locationId && p.kind === 'deck')) && (
             <p className="mb-2 text-sm">
               <Icon name="heart" size={14} className="-mt-0.5 mr-1 inline text-accent" />
               On your{' '}

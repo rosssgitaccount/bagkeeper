@@ -200,6 +200,7 @@ Tasks are saved on the card itself, so they sync to your other devices. Cards mo
 
 **More → My decks** keeps track of decks you have built.
 
+- **A deck you're building** (Add deck → *A deck I'm building*): a work-in-progress plan with any cards, owned or not. Paste the list you're working towards, or start empty and use **Plan cards** (paste more, or **Find a card…**; a card's **Want** button can also plan it for a deck). Each planned card shows **You own it** with where your spare copy is (**Take now** or **Add as task**), or **To get** with its price. Cards still to get are on your **Wishlist** under *For {deck}* (spare copies you own are never listed there, and two decks don't both count the same copy); **Got it** puts the new card straight into the deck. Any card that arrives in the deck (taken from a bag, a finished task, New cards) comes off the plan, matching any printing. The deck shows "Building: 12 of 60 cards"; planned cards are never counted as yours, and deleting the deck drops its plan.
 - **Add a deck you already have**: name, format, and paste its list (Moxfield, Archidekt, MTGO, Arena or plain text; set codes and `*F*` foils are kept). The cards are added to your collection as being in that deck, so search shows `Deck: {name}` for them. Lines that aren't recognised are listed on the deck so you can fix them.
 - A deck lists its cards by type (with the commander from a `Commander` section first), its value, and how much that changed this week.
 - **New cards** adds new pickups to the deck; **From my bags** moves copies you already own into it (they remember their bag).
@@ -223,7 +224,7 @@ While the app is open and online, Bagkeeper updates the prices of every card you
 
 ## Wishlist
 
-**Wishlist** (sidebar, or More) keeps the cards you're looking for, handy at a store: tap **Add a card**, pick the printing, finish, language and how many (and a note, like a price limit), or tap **Want** on any card's page. The list shows today's prices and the total, can be searched, and **Copy list** copies it as text. Wanted cards are never counted as yours: they stay out of search, bags, stats, values, exports and pull lists.
+**Wishlist** (sidebar, or More) keeps the cards you're looking for (plus, grouped by deck, the cards still to get for decks you're building), handy at a store: tap **Add a card**, pick the printing, finish, language and how many (and a note, like a price limit), or tap **Want** on any card's page. The list shows today's prices and the total, can be searched, and **Copy list** copies it as text. Wanted cards are never counted as yours: they stay out of search, bags, stats, values, exports and pull lists.
 
 - **Plan a binder with cards you don't have yet**: on a binder page, tap an empty pocket and pick any card. It sits in that pocket faded, with a **Wanted** tag, so you can lay out a page the way you want it; you can drag it like any card. The binder shows e.g. "18 cards + 3 wanted"; wanted cards don't count towards its value.
 - **Got it**: tap a wanted card (or Got it on the wishlist) when you have it. A card planned in a binder becomes yours in that pocket; anything else goes to your Inbox to be bagged. Adding the same card to that binder any other way (moving it in, an import) also drops it straight into its planned pocket.

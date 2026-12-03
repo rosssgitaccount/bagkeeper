@@ -2,17 +2,18 @@ import { Link, useLocation } from 'react-router-dom';
 import { useCollection } from '../db/hooks';
 import { locate, type NavItem } from '../features/nav';
 import { Icon } from './Icon';
+import { wantedCount } from '../decks/building';
 
 /** Counts shown next to some menu items (bags, binder cards, decks, tasks to do, wishes). */
 export function useNavCounts(): Record<NonNullable<NavItem['count']>, number> {
-  const { bags, entries, pullLists, wishes } = useCollection();
+  const { bags, entries, pullLists, wishes, coverage } = useCollection();
   return {
     bags: bags.length,
     inbox: entries.reduce((s, e) => s + (e.locationType === 'inbox' ? e.quantity : 0), 0),
     binder: entries.reduce((s, e) => s + (e.locationType === 'binder' ? e.quantity : 0), 0),
     decks: pullLists.filter((p) => p.kind === 'deck' && p.status === 'active').length,
     tasks: entries.filter((e) => e.pendingMove).length,
-    wishes: wishes.reduce((s, e) => s + e.quantity, 0),
+    wishes: wantedCount(wishes, coverage),
   };
 }
 

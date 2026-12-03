@@ -20,11 +20,17 @@ function AddDeckForm({ onCancel }: { onCancel?: () => void }) {
   const [name, setName] = useState('');
   const [format, setFormat] = useState('Commander');
   const [decklist, setDecklist] = useState('');
+  const [building, setBuilding] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [error, setError] = useState('');
 
   const add = async () => {
     setError('');
+    if (building && !decklist.trim()) {
+      const deck = await createDeck({ name, format, decklist: '', cards: [], building: true });
+      navigate(`/my-decks/${deck.id}`);
+      return;
+    }
     setProgress({ done: 0, total: 0 });
     try {
       const r = await resolveDecklist(decklist, (done, total) => setProgress({ done, total }));
@@ -32,10 +38,10 @@ function AddDeckForm({ onCancel }: { onCancel?: () => void }) {
         setError("None of those cards were recognised. Use one card per line, like \"1 Sol Ring\".");
         return;
       }
-      const deck = await createDeck({ name, format, decklist, cards: r.cards, missing: r.unresolved });
+      const deck = await createDeck({ name, format, decklist, cards: r.cards, missing: r.unresolved, building });
       const n = r.cards.reduce((s, c) => s + c.quantity, 0);
       toast.show({
-        message: `Added ${deck.name}: ${n} cards${r.unresolved.length ? `. ${r.unresolved.length} line${r.unresolved.length === 1 ? '' : 's'} not recognised: ${r.unresolved.map((u) => u.name).join(', ')}` : ''}`,
+        message: `${building ? 'Planned' : 'Added'} ${deck.name}: ${n} cards${r.unresolved.length ? `. ${r.unresolved.length} line${r.unresolved.length === 1 ? '' : 's'} not recognised: ${r.unresolved.map((u) => u.name).join(', ')}` : ''}`,
         tone: r.unresolved.length ? 'warn' : 'success',
         duration: r.unresolved.length ? 12000 : 5000,
       });
@@ -49,9 +55,25 @@ function AddDeckForm({ onCancel }: { onCancel?: () => void }) {
 
   return (
     <div className="card mb-4 flex flex-col gap-3 p-4">
-      <h2 className="font-semibold">Add a deck you already have</h2>
-      <p className="-mt-2 text-sm text-muted">
-        Paste its list (from Moxfield, Archidekt, MTGO, Arena or plain text). The cards are added to your collection as being in this deck, so search shows them as <span className="font-mono">Deck: {name || 'name'}</span>. To build a deck from cards in your bags, use a pull list and then <b>Keep as deck</b>.
+      <h2 className="font-semibold">Add a deck</h2>
+      <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="What kind of deck">
+        <button type="button" role="radio" aria-checked={!building} className={`card p-3 text-left text-sm ${!building ? 'border-accent bg-accent/10' : ''}`} onClick={() => setBuilding(false)}>
+          <div className="font-semibold">A deck I already have</div>
+          <div className="mt-0.5 text-muted">A built paper deck. Its cards are added to your collection as being in this deck.</div>
+        </button>
+        <button type="button" role="radio" aria-checked={building} className={`card p-3 text-left text-sm ${building ? 'border-accent bg-accent/10' : ''}`} onClick={() => setBuilding(true)}>
+          <div className="font-semibold">A deck I'm building</div>
+          <div className="mt-0.5 text-muted">A plan: any cards, owned or not. Ones you own show where they are; the rest go on your wishlist.</div>
+        </button>
+      </div>
+      <p className="text-sm text-muted">
+        {building ? (
+          <>Paste the list you're working towards, or leave it empty and add cards as you go.</>
+        ) : (
+          <>
+            Paste its list (from Moxfield, Archidekt, MTGO, Arena or plain text). Search shows its cards as <span className="font-mono">Deck: {name || 'name'}</span>. To build a deck from cards in your bags, use a pull list and then <b>Keep as deck</b>.
+          </>
+        )}
       </p>
       <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
         <label className="flex flex-col gap-1 text-sm font-medium">
@@ -84,8 +106,8 @@ function AddDeckForm({ onCancel }: { onCancel?: () => void }) {
             Cancel
           </button>
         )}
-        <button className="btn btn-primary" disabled={!!progress || !decklist.trim()} onClick={add}>
-          {progress ? <Spinner /> : null} Add deck
+        <button className="btn btn-primary" disabled={!!progress || (!decklist.trim() && !(building && name.trim()))} onClick={add}>
+          {progress ? <Spinner /> : null} {building ? 'Start building' : 'Add deck'}
         </button>
       </div>
     </div>
@@ -93,7 +115,7 @@ function AddDeckForm({ onCancel }: { onCancel?: () => void }) {
 }
 
 export default function MyDecksScreen() {
-  const { pullLists, index, settings } = useCollection();
+  const { pullLists, index, settings, wishes, coverage } = useCollection();
   const decks = useMemo(() => pullLists.filter((p) => p.kind === 'deck').sort((a, b) => Number(a.status === 'returned') - Number(b.status === 'returned') || a.name.localeCompare(b.name)), [pullLists]);
   const [showForm, setShowForm] = useState(false);
 
@@ -123,6 +145,9 @@ export default function MyDecksScreen() {
       <ul className="flex flex-col gap-2">
         {decks.map((d) => {
           const s = stats.get(d.id);
+          const plan = wishes.filter((w) => w.locationId === d.id);
+          const planned = plan.reduce((t, w) => t + w.quantity, 0);
+          const toGet = plan.reduce((t, w) => t + (coverage.get(w.id)?.short ?? w.quantity), 0);
           return (
             <li key={d.id}>
               <Link to={`/my-decks/${d.id}`} className="card flex items-center gap-3 p-3 hover:bg-raised">
@@ -132,7 +157,13 @@ export default function MyDecksScreen() {
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-semibold">{d.name}</div>
                   <div className="truncate text-xs text-muted">
-                    {[d.format, d.status === 'returned' ? 'taken apart' : `${s?.cards ?? 0} cards`, formatMoney(s?.value ?? 0, settings.currency)].filter(Boolean).join(' · ')}
+                    {[
+                      d.format,
+                      planned ? `Building: ${s?.cards ?? 0} of ${(s?.cards ?? 0) + planned} cards${toGet ? `, ${toGet} to get` : ''}` : d.status === 'returned' ? 'taken apart' : `${s?.cards ?? 0} cards`,
+                      formatMoney(s?.value ?? 0, settings.currency),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
                     {s && Math.abs(s.week) >= 0.01 && (
                       <span className={s.week > 0 ? 'text-ok' : 'text-danger'}>
                         {' '}

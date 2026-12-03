@@ -9,13 +9,16 @@ import type { SlotBag } from '../storage/model';
 import { formatLabel } from '../lib/labels';
 import { bindersOf } from '../storage/binders';
 import type { Thresholds } from '../storage/health';
+import { planCoverage, type PlanCoverage } from '../decks/building';
 
 export interface CollectionState {
   loaded: boolean;
   /** Cards you own (wishes are left out). */
   entries: Entry[];
-  /** Cards you want: the wishlist and wanted cards planned in binder pockets. */
+  /** Cards you want: the wishlist, wanted cards planned in binder pockets, and planned cards of decks you're building. */
   wishes: Entry[];
+  /** For planned deck cards (by wish id): spare copies you own for it, and how many are still to get. */
+  coverage: Map<string, PlanCoverage>;
   bags: Bag[];
   boxes: Box[];
   pullLists: PullList[];
@@ -30,6 +33,7 @@ export interface CollectionState {
   /** Scryfall ids in the collection that are not in the local card cache yet. */
   missingCardIds: string[];
 }
+
 
 const EMPTY_INDEX = buildIndex({ entries: [], cards: new Map(), bags: [], boxes: [], pullLists: [], labelFormat: '' });
 
@@ -64,6 +68,7 @@ export function CollectionProvider({ children }: { children: ReactNode }) {
       loaded: Boolean(raw),
       entries,
       wishes,
+      coverage: planCoverage(wishes, entries, cards, pullLists),
       bags,
       boxes,
       pullLists,
