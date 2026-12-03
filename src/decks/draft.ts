@@ -11,6 +11,8 @@ export interface DraftCard {
   typeLine: string;
   cmc: number;
   price: number;
+  /** Planned for the cube but not in your collection yet. */
+  planned?: boolean;
 }
 
 export type BotMode = 'smart' | 'random';

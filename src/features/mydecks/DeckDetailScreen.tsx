@@ -18,7 +18,8 @@ import { formatMoney, unitPrice } from '../../lib/format';
 import { frontFace, nameKey, normalizeName } from '../../lib/text';
 import { SuggestedUpgrades } from './SuggestedUpgrades';
 import { PlanCardsForm, PlannedCards } from './PlannedCards';
-import { cubeCards, SamplePackDialog } from './CubeDraft';
+import { cubeCards, SamplePackDialog, useCubeItems } from './CubeDraft';
+import { CubeGrid, GRID_SIZES, useDeviceState, type GridSize } from './CubeGrid';
 import { resolveDecklist } from '../../decks/resolve';
 import { priceChanges } from '../../prices/changes';
 import type { SearchItem } from '../../search/matcher';
@@ -178,6 +179,12 @@ export default function DeckDetailScreen() {
   }, [deck?.commander, deck?.decklist, items]);
   const cube = deck ? isCube(deck) : false;
   const back = cube ? '/cubes' : '/my-decks';
+  // A cube's cards include the ones planned for it, so a cube you're building can be drafted and viewed too.
+  const cubeItems = useCubeItems(id).all;
+  const draftable = useMemo(() => (cube ? cubeCards(cubeItems) : []), [cube, cubeItems]);
+  const [cubeView, setCubeView] = useDeviceState<'grid' | 'list'>('cube.view', () => (window.matchMedia?.('(min-width: 1024px)').matches ? 'grid' : 'list'));
+  const [gridSize, setGridSize] = useDeviceState<GridSize>('cube.gridSize', () => 'L');
+  const grid = cube && cubeView === 'grid';
   const groups = useMemo(() => {
     if (cube) {
       const map = new Map<string, SearchItem[]>();
@@ -254,14 +261,15 @@ export default function DeckDetailScreen() {
         )}
         {fromBags > 0 && <p className="mt-1 text-xs text-muted">{fromBags} of these came from your bags or Binder and remember where they go back.</p>}
         {deck.status === 'returned' && !cards && <p className="mt-1 text-sm text-muted">This deck has been taken apart.</p>}
-        {cube && cards > 0 && (
-          <div className="mt-3 flex flex-wrap gap-2">
+        {cube && draftable.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             <Link className="btn btn-sm btn-primary" to={`/cubes/${deck.id}/draft`}>
               <Icon name="layers" size={16} /> Draft it
             </Link>
             <button className="btn btn-sm" onClick={() => setSampling(true)}>
               <Icon name="cards" size={16} /> Sample pack
             </button>
+            {!cards && <span className="text-xs text-muted">Uses the cards planned for the cube.</span>}
           </div>
         )}
         <div className="mt-3 flex flex-wrap gap-2">
@@ -312,7 +320,34 @@ export default function DeckDetailScreen() {
         )}
       </div>
 
-      <PlannedCards deck={deck} planned={planned} />
+      {cube && cubeItems.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <div className="flex gap-1" role="radiogroup" aria-label="View">
+            {(['grid', 'list'] as const).map((v) => (
+              <button key={v} role="radio" aria-checked={cubeView === v} className={`btn btn-sm ${cubeView === v ? 'btn-primary' : ''}`} onClick={() => setCubeView(v)}>
+                <Icon name={v === 'grid' ? 'grid' : 'list'} size={16} /> {v === 'grid' ? 'Pictures' : 'List'}
+              </button>
+            ))}
+          </div>
+          {grid && (
+            <label className="flex items-center gap-2 text-sm">
+              Card size
+              <select className="select h-9 min-h-[36px] py-0" value={gridSize} onChange={(e) => setGridSize(e.target.value as GridSize)}>
+                {GRID_SIZES.map((g) => (
+                  <option key={g.value} value={g.value}>
+                    {g.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {grid && <span className="hidden text-xs text-muted lg:inline">Z blows up the card under the mouse (← → for the next card)</span>}
+        </div>
+      )}
+
+      {grid && <CubeGrid items={cubeItems} size={gridSize} />}
+
+      {!grid && <PlannedCards deck={deck} planned={planned} />}
 
       {!cube && <SuggestedUpgrades deck={deck} deckItems={items} plannedNames={plannedNames} defaultCommanders={commanderNames} />}
 
@@ -329,7 +364,7 @@ export default function DeckDetailScreen() {
         </div>
       )}
 
-      {groups.map((g) => (
+      {!grid && groups.map((g) => (
         <section key={g.type} className="mb-4">
           <h2 className="section-title mb-1.5">
             {g.type} · {g.items.reduce((s, i) => s + i.entry.quantity, 0)}
@@ -371,7 +406,7 @@ export default function DeckDetailScreen() {
         </EmptyState>
       )}
 
-      {sampling && <SamplePackDialog cube={cubeCards(items)} onClose={() => setSampling(false)} />}
+      {sampling && <SamplePackDialog cube={draftable} onClose={() => setSampling(false)} />}
       {removing && <RemoveDialog item={removing} deck={deck} onClose={() => setRemoving(null)} />}
 
       <Dialog open={apart} onClose={() => setApart(false)} title={`Take ${deck.name} apart`}>

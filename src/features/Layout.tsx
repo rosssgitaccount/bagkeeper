@@ -281,7 +281,7 @@ export function Layout({ children }: { children: ReactNode }) {
       <LowBagToasts />
       <FirstSyncDialog />
 
-      <main className="mx-auto w-full max-w-5xl px-4 pb-28 pt-4 min-[900px]:pb-10">
+      <main className={`mx-auto w-full ${pathname.startsWith('/cubes/') ? 'max-w-screen-2xl' : 'max-w-5xl'} px-4 pb-28 pt-4 min-[900px]:pb-10`}>
         <SectionTabs />
         {children}
       </main>

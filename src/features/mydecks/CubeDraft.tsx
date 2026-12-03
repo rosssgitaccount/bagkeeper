@@ -16,6 +16,21 @@ import { cubeOrder, finishDraft, fitPackSize, makePick, poolColors, samplePack, 
 
 const COLOR_LABEL: Record<string, string> = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
 
+/** A cube's cards: the ones in it, plus the ones planned for it (a cube you're building). */
+export function useCubeItems(id: string): { owned: SearchItem[]; planned: SearchItem[]; all: SearchItem[] } {
+  const { index, wishes, cards } = useCollection();
+  return useMemo(() => {
+    const owned = index.items.filter((i) => i.entry.locationType === 'out' && i.entry.locationId === id);
+    const planned = wishes
+      .filter((e) => e.locationId === id)
+      .map((entry) => {
+        const card = cards.get(entry.scryfallId);
+        return { entry, card, name: card?.name ?? '', nameNorm: (card?.name ?? '').toLowerCase(), groupKey: card?.oracle_id ?? entry.scryfallId, locationLabel: 'Planned', locSort: 0 } as SearchItem;
+      });
+    return { owned, planned, all: [...owned, ...planned] };
+  }, [index, wishes, cards, id]);
+}
+
 /** Every copy in the cube as a draftable card. */
 export function cubeCards(items: SearchItem[]): DraftCard[] {
   const out: DraftCard[] = [];
@@ -29,6 +44,7 @@ export function cubeCards(items: SearchItem[]): DraftCard[] {
         typeLine: i.card?.card_faces?.[0]?.type_line ?? i.card?.type_line ?? '',
         cmc: i.card?.cmc ?? 0,
         price: usdPrice(i.card, i.entry.finish) ?? 0,
+        planned: i.entry.locationType === 'wish' || undefined,
       });
     }
   }
@@ -213,9 +229,9 @@ export default function CubeDraftScreen() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const toast = useToast();
-  const { pullLists, index, cards } = useCollection();
+  const { pullLists, cards } = useCollection();
   const deck = pullLists.find((p) => p.id === id);
-  const items = useMemo(() => index.items.filter((i) => i.entry.locationType === 'out' && i.entry.locationId === id), [index, id]);
+  const { all: items } = useCubeItems(id);
   const cube = useMemo(() => cubeCards(items), [items]);
   const [state, setState] = useSessionState<DraftState | null>(`draft.${id}`, null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -368,7 +384,7 @@ export default function CubeDraftScreen() {
               <label className="flex min-h-[44px] cursor-pointer items-center gap-3 px-3">
                 <input type="checkbox" className="h-5 w-5 accent-[rgb(var(--accent))]" checked={pulled.includes(c.key)} onChange={() => setPulled(pulled.includes(c.key) ? pulled.filter((k) => k !== c.key) : [...pulled, c.key])} />
                 <span className={`flex-1 ${pulled.includes(c.key) ? 'text-muted line-through' : ''}`}>{c.name}</span>
-                <span className="text-xs text-muted">{sectionOf(c)}</span>
+                <span className="text-xs text-muted">{c.planned ? 'planned, not in your collection yet · ' : ''}{sectionOf(c)}</span>
               </label>
             </li>
           ))}

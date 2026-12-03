@@ -10,6 +10,7 @@ import { FoilMark } from '../../components/FoilMark';
 import { Icon } from '../../components/Icon';
 import { Dialog } from '../../components/Dialog';
 import { Carousel } from '../../components/Carousel';
+import { CardZoom } from '../../components/CardZoom';
 import { EntryEditDialog } from '../bag/EntryEditDialog';
 import { useToast } from '../../components/Toast';
 import { formatMoney, unitPrice, usdPrice } from '../../lib/format';
@@ -787,27 +788,15 @@ export function BinderPages({ binder, items: owned, onEdit }: { binder: BinderDe
             </p>
           </div>
         </Dialog>
-        {zoom !== null && cardAt(zoom) && (() => {
-          const z = cardAt(zoom)!;
-          const faces = z.item.card?.card_faces?.[1]?.image_uris ? [0, 1] : [0];
-          return (
-            <div className="fixed inset-0 z-[55] flex flex-col items-center justify-center gap-3 bg-black/85 p-3" role="dialog" aria-modal="true" aria-label={`${z.item.name}, blown up`} onClick={() => setZoom(null)}>
-              <div className="flex justify-center gap-3">
-                {faces.map((face) => (
-                  <div key={face} style={{ width: `min(${faces.length > 1 ? 46 : 94}vw, calc((100dvh - 5rem) * 488 / 680))` }}>
-                    <CardImage card={z.item.card} face={face} name={z.item.name} size="large" eager lang={z.item.entry.language} />
-                  </div>
-                ))}
-              </div>
-              <div className="text-center text-sm text-white/90">
-                <b>{z.item.name}</b>
-                {z.quantity > 1 ? ` ×${z.quantity}` : ''} · Page {Math.floor(zoom / per) + 1}, pocket {(zoom % per) + 1}
-                {z.item.entry.locationType === 'wish' ? ' · wanted' : ''}
-                <span className="ml-2 hidden text-white/60 sm:inline">← → next card · Z or Esc to close</span>
-              </div>
-            </div>
-          );
-        })()}
+        {zoom !== null && cardAt(zoom) && (
+        <CardZoom
+          card={cardAt(zoom)!.item.card}
+          name={cardAt(zoom)!.item.name}
+          lang={cardAt(zoom)!.item.entry.language}
+          caption={`${cardAt(zoom)!.quantity > 1 ? ` ×${cardAt(zoom)!.quantity}` : ''} · Page ${Math.floor(zoom / per) + 1}, pocket ${(zoom % per) + 1}${cardAt(zoom)!.item.entry.locationType === 'wish' ? ' · wanted' : ''}`}
+          onClose={() => setZoom(null)}
+        />
+      )}
     </>
   );
   const fitWidth = `calc((100dvh - ${7.5 + (binder.rows - 1) * 0.375 + 1}rem - 2px) * ${(binder.cols * 488) / (binder.rows * 680)} + ${(binder.cols - 1) * 0.375 + 1}rem + 2px)`;
