@@ -22,6 +22,7 @@ import { FINISH_LABEL } from '../../lib/format';
 import { useToast } from '../../components/Toast';
 import { advancedCount, advancedQuery, combineQuery, EMPTY_ADVANCED, type AdvancedFilters } from '../../search/advanced';
 import { subtypesOf } from '../../search/advanced';
+import { SearchScopeButton, useScopedIndex } from '../search/SearchScope';
 import { TypeLineFilters, ArtFields, CardTextFields, ColorModeSelect, CopyFields, FilterSection, FormatChips, IdentityChips, KeywordFilters, PrintingChips, ScryfallTagFilters, StatsFields } from './AdvancedFilters';
 
 const COLORS = [
@@ -57,6 +58,7 @@ function GridTile({ group }: { group: ResultGroup }) {
 
 export default function BrowseScreen() {
   const { index, entries, settings } = useCollection();
+  const scope = useScopedIndex();
   const [filters, setFilters] = useSessionState<BrowseFilters>('browse.filters', EMPTY_FILTERS);
   const [query, setQuery] = useSessionState('browse.q', '');
   const [advStored, setAdv] = useSessionState<AdvancedFilters>('browse.adv', EMPTY_ADVANCED);
@@ -80,7 +82,7 @@ export default function BrowseScreen() {
   }, [dadv, df, dq]);
 
   const scry = useQueryScryfall(fullQuery);
-  const result = useMemo(() => search(index, fullQuery, chipFilters, sort, dir, scry.results), [index, fullQuery, chipFilters, sort, dir, scry.results]);
+  const result = useMemo(() => search(scope.index, fullQuery, chipFilters, sort, dir, scry.results), [scope.index, fullQuery, chipFilters, sort, dir, scry.results]);
   const flipItems = useMemo(() => (flipAt !== null ? flattenItems(result.groups) : []), [flipAt, result.groups]);
 
   const { sets, tags, languages, commonSubtypes } = useMemo(() => {
@@ -175,6 +177,9 @@ export default function BrowseScreen() {
             <Icon name="close" size={18} />
           </button>
         )}
+      </div>
+      <div className="mb-2 flex">
+        <SearchScopeButton scope={scope} />
       </div>
       {result.errors.filter((er) => !er.startsWith('Scryfall:')).length > 0 && (
         <p className="mb-2 text-xs text-warn" role="alert">

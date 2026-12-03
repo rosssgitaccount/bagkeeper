@@ -14,6 +14,7 @@ import { BackupReminder } from '../settings/BackupReminder';
 import { MoveDialog } from './MoveDialog';
 import { Dialog } from '../../components/Dialog';
 import { addTagToEntries } from '../../db/repo';
+import { SearchScopeButton, useScopedIndex } from './SearchScope';
 import { useToast } from '../../components/Toast';
 
 export const SORT_OPTIONS: { value: SortKey; label: string }[] = [
@@ -50,7 +51,9 @@ export function SortControl({ sort, dir, onSort, onDir }: { sort: SortKey; dir: 
 const EXAMPLES = ['c:r t:instant cmc<=2', 'r:mythic', 'tag:trade', 'is:foil price>5', 'bag:B1-R1-01', 't:"legendary creature" id:wub'];
 
 export function SearchScreen() {
-  const { index, entries, boxes, loaded } = useCollection();
+  const { entries, boxes, loaded } = useCollection();
+  const scope = useScopedIndex();
+  const { index } = scope;
   const [query, setQuery] = useSessionState('search.q', '');
   const [sort, setSort] = useSessionState<SortKey>('search.sort', 'relevance');
   const [dir, setDir] = useSessionState<'asc' | 'desc'>('search.dir', 'asc');
@@ -124,6 +127,9 @@ export function SearchScreen() {
               <Icon name="close" size={18} />
             </button>
           )}
+        </div>
+        <div className="mt-2 flex">
+          <SearchScopeButton scope={scope} />
         </div>
         <div className="mt-2 flex items-center gap-2">
           <span className="flex-1 truncate text-xs text-muted" aria-live="polite">
