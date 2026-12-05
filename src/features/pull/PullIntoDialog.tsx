@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useCollection } from '../../db/hooks';
 import { addBinderWishes, createDeck, moveEntries, planDeckCards, planMoves, previewPullInto, pullManyIntoDeck, type PullDest, type PullIntoPreview, type PullSource } from '../../db/repo';
@@ -7,7 +7,12 @@ import { Dialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icon';
 import { Spinner } from '../../components/FillBar';
 import { useToast } from '../../components/Toast';
-import { FINISH_LABEL } from '../../lib/format';
+import { FINISH_LABEL, formatMoney, unitPrice } from '../../lib/format';
+import { printingLooks } from '../../lib/printing';
+import { CardImage } from '../../components/CardImage';
+import { scryfall } from '../../scryfall/client';
+import { cacheScryfallCards } from '../../scryfall/cache';
+import type { PrintingQuestion } from '../../pull/pullInto';
 import { readFileText } from '../../lib/download';
 import { copyText } from '../../lib/clipboard';
 import { bindersOf } from '../../storage/binders';
@@ -31,7 +36,7 @@ const NEW_CUBE = 'new:cube';
  * have can go on that deck's or binder's wishlist.
  */
 export function PullIntoDialog({ dest: fixed, onClose }: { dest?: PullDest; onClose: () => void }) {
-  const { pullLists, settings } = useCollection();
+  const { pullLists, settings, cards } = useCollection();
   const toast = useToast();
   const navigate = useNavigate();
   const binders = useMemo(() => bindersOf(settings), [settings]);
@@ -45,6 +50,7 @@ export function PullIntoDialog({ dest: fixed, onClose }: { dest?: PullDest; onCl
   const [exact, setExact] = useState(false);
   const [ignoreBasics, setIgnoreBasics] = useState(false);
   const [preview, setPreview] = useState<PullIntoPreview | null>(null);
+  const [choices, setChoices] = useState<Record<string, string>>({});
   const [how, setHow] = useState<'tasks' | 'now'>('tasks');
   const [wishMissing, setWishMissing] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -55,11 +61,12 @@ export function PullIntoDialog({ dest: fixed, onClose }: { dest?: PullDest; onCl
   const destName = creating ? newName.trim() || (target === NEW_CUBE ? 'New cube' : 'New deck') : dest.type === 'binder' ? (binders.find((b) => b.id === dest.id)?.name ?? 'Binder') : (pullLists.find((p) => p.id === dest.id)?.name ?? 'Deck');
   const kind = dest.type === 'binder' ? 'binder' : target === NEW_CUBE || isCube(pullLists.find((p) => p.id === dest.id) ?? {}) ? 'cube' : 'deck';
 
-  const find = async () => {
+  const find = async (chosen: Record<string, string> = {}) => {
     setBusy(true);
     setError(null);
     try {
-      setPreview(await previewPullInto(text, dest, { exactPrinting: exact, ignoreBasics, sources }));
+      setChoices(chosen);
+      setPreview(await previewPullInto(text, dest, { exactPrinting: exact, ignoreBasics, sources, choices: chosen }));
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -72,6 +79,13 @@ export function PullIntoDialog({ dest: fixed, onClose }: { dest?: PullDest; onCl
   const already = preview?.already.reduce((t, a) => t + a.quantity, 0) ?? 0;
   const missing = preview?.missing.reduce((t, m) => t + m.quantity, 0) ?? 0;
   const toWish = preview?.toWish.reduce((t, m) => t + m.quantity, 0) ?? 0;
+  const unanswered = preview?.questions.filter((q) => !q.chosen).length ?? 0;
+  // Printings saved before Bagkeeper kept frame details: fetch them so "Old border" etc. can show.
+  useEffect(() => {
+    const ids = [...new Set((preview?.questions ?? []).flatMap((q) => q.options.map((o) => o.scryfallId)))].filter((id) => !cards.get(id)?.frame);
+    if (ids.length) void scryfall.collection(ids.map((id) => ({ id }))).then((r) => cacheScryfallCards(r.data)).catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preview]);
   const groups = useMemo(() => (preview ? groupPicks(preview.picks, (p) => preview.where.get(p.sourceEntryId) ?? { label: '?', locSort: 1e10 }) : []), [preview]);
 
   const go = async () => {
@@ -123,9 +137,9 @@ export function PullIntoDialog({ dest: fixed, onClose }: { dest?: PullDest; onCl
       <button className="btn" onClick={() => setPreview(null)} disabled={busy}>
         <Icon name="back" size={16} /> Change list
       </button>
-      <button className="btn btn-primary flex-1" disabled={busy || (!moves.length && !(wishMissing && toWish))} onClick={go}>
+      <button className="btn btn-primary flex-1" disabled={busy || unanswered > 0 || (!moves.length && !(wishMissing && toWish))} onClick={go}>
         {busy ? <Spinner /> : <Icon name="check" size={18} />}{' '}
-        {moves.length ? (how === 'now' ? `Move ${picked} cards in` : `Add ${picked} cards to Tasks`) : `Add ${toWish} to the wishlist`}
+        {unanswered ? `Choose ${unanswered === 1 ? 'the printing' : `${unanswered} printings`} first` : moves.length ? (how === 'now' ? `Move ${picked} cards in` : `Add ${picked} cards to Tasks`) : `Add ${toWish} to the wishlist`}
       </button>
     </>
   ) : (
@@ -133,7 +147,7 @@ export function PullIntoDialog({ dest: fixed, onClose }: { dest?: PullDest; onCl
       <button className="btn" onClick={onClose}>
         Cancel
       </button>
-      <button className="btn btn-primary flex-1" disabled={busy || !text.trim() || !sources.length} onClick={find}>
+      <button className="btn btn-primary flex-1" disabled={busy || !text.trim() || !sources.length} onClick={() => find()}>
         {busy ? <Spinner /> : <Icon name="search" size={18} />} Find my copies
       </button>
     </>
@@ -237,6 +251,18 @@ export function PullIntoDialog({ dest: fixed, onClose }: { dest?: PullDest; onCl
             .
           </p>
 
+          {preview.questions.length > 0 && (
+            <section className="flex flex-col gap-3 rounded-lg border border-accent/60 bg-accent/5 p-3">
+              <div>
+                <h3 className="font-semibold">Which printing?</h3>
+                <p className="text-xs text-muted">You have more than one printing of {preview.questions.length === 1 ? 'this card' : 'these cards'} and the list doesn't say which. Pick the one to pull.</p>
+              </div>
+              {preview.questions.map((q) => (
+                <PrintingChoice key={q.key} q={q} busy={busy} onChoose={(pk) => void find({ ...choices, [q.key]: pk })} />
+              ))}
+            </section>
+          )}
+
           {groups.length > 0 && (
             <section>
               <h3 className="section-title mb-1">Where they are (in walking order)</h3>
@@ -250,6 +276,10 @@ export function PullIntoDialog({ dest: fixed, onClose }: { dest?: PullDest; onCl
                           <span className="w-8 text-right tabular-nums text-muted">{p.quantity}×</span>
                           <span className="flex-1">
                             {p.name}
+                            <span className="text-muted">
+                              {' '}
+                              · {cards.get(p.scryfallId)?.set.toUpperCase()} #{cards.get(p.scryfallId)?.collector_number}
+                            </span>
                             {p.finish !== 'nonfoil' && <span className="text-muted"> · {FINISH_LABEL[p.finish]}</span>}
                             {p.language !== 'en' && <span className="text-muted uppercase"> · {p.language}</span>}
                           </span>
@@ -309,5 +339,56 @@ export function PullIntoDialog({ dest: fixed, onClose }: { dest?: PullDest; onCl
         </div>
       )}
     </Dialog>
+  );
+}
+
+/** One card the list doesn't pin down: your printings of it, as pictures to tap. */
+function PrintingChoice({ q, busy, onChoose }: { q: PrintingQuestion; busy: boolean; onChoose: (printKey: string) => void }) {
+  const { cards, settings } = useCollection();
+  const picked = q.options.find((o) => o.key === q.chosen);
+  return (
+    <div>
+      <div className="mb-1.5 text-sm font-medium">
+        {q.name}
+        {q.need > 1 ? ` ×${q.need}` : ''}
+        {!q.chosen && <span className="ml-2 text-xs font-semibold uppercase text-warn">Pick one</span>}
+        {picked && picked.quantity < q.need && <span className="ml-2 text-xs text-muted">(you have {picked.quantity} of that one: the rest come from your others)</span>}
+      </div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label={`Which ${q.name}`}>
+        {q.options.map((o) => {
+          const c = cards.get(o.scryfallId);
+          const looks = printingLooks(c);
+          const price = unitPrice(c, o.finish, settings);
+          const on = q.chosen === o.key;
+          return (
+            <button
+              key={o.key}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              disabled={busy}
+              className={`flex flex-col gap-1 rounded-lg border p-1.5 text-left text-xs ${on ? 'border-accent bg-accent/15 ring-2 ring-accent' : 'border-line hover:bg-raised'}`}
+              onClick={() => onChoose(o.key)}
+            >
+              <CardImage card={c} name={q.name} size="small" lang={o.language} />
+              <span className="font-semibold">
+                {c?.set.toUpperCase()} #{c?.collector_number}
+              </span>
+              <span className="text-muted">{c?.set_name}</span>
+              <span>
+                {FINISH_LABEL[o.finish]}
+                {o.language !== 'en' ? ` · ${o.language.toUpperCase()}` : ''}
+                {looks ? ` · ${looks}` : ''}
+              </span>
+              <span className="text-muted">
+                ×{o.quantity} · {o.where.slice(0, 2).join(', ')}
+                {o.where.length > 2 ? '…' : ''}
+                {price != null ? ` · ${formatMoney(price, settings.currency)}` : ''}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }

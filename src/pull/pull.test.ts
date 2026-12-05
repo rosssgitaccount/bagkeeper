@@ -134,3 +134,40 @@ describe('pull a list in', () => {
     ]);
   });
 });
+
+describe('pull a list in: which printing', () => {
+  it('asks when you own more than one printing and the list does not say, then uses the one you pick', async () => {
+    const { planPullInto, printKey } = await import('./pullInto');
+    const jace = inv('Mystical Tutor', 1, 1, 1, 1, { scryfallId: 'ss1', setCode: 'ss1', collectorNumber: '4' });
+    const dmr = inv('Mystical Tutor', 1, 1, 1, 5, { scryfallId: 'dmr', setCode: 'dmr', collectorNumber: '298' });
+    const asked = planPullInto(lines('1 Mystical Tutor'), [], [jace, dmr], opts);
+    expect(asked.questions).toHaveLength(1);
+    expect(asked.questions[0].options.map((o) => o.scryfallId).sort()).toEqual(['dmr', 'ss1']);
+    expect(asked.questions[0].chosen).toBeUndefined();
+    const chosen = planPullInto(lines('1 Mystical Tutor'), [], [jace, dmr], opts, { 'mystical tutor': printKey(dmr) });
+    expect(chosen.questions[0].chosen).toBe(printKey(dmr));
+    expect(chosen.picks.map((p) => p.scryfallId)).toEqual(['dmr']);
+  });
+
+  it("doesn't ask when the list names the set, or when you only have one printing", async () => {
+    const { planPullInto } = await import('./pullInto');
+    const jace = inv('Mystical Tutor', 1, 1, 1, 1, { scryfallId: 'ss1', setCode: 'ss1', collectorNumber: '4' });
+    const dmr = inv('Mystical Tutor', 1, 1, 1, 5, { scryfallId: 'dmr', setCode: 'dmr', collectorNumber: '298' });
+    const named = planPullInto(lines('1 Mystical Tutor (DMR) 298'), [], [jace, dmr], opts);
+    expect(named.questions).toEqual([]);
+    expect(named.picks.map((p) => p.scryfallId)).toEqual(['dmr']);
+    expect(planPullInto(lines('1 Mystical Tutor'), [], [dmr], opts).questions).toEqual([]);
+  });
+
+  it('takes the rest from your other printings when the chosen one is short', async () => {
+    const { planPullInto, printKey } = await import('./pullInto');
+    const a = inv('Lightning Bolt', 1, 1, 1, 1, { scryfallId: 'a' });
+    const b = inv('Lightning Bolt', 3, 1, 1, 2, { scryfallId: 'b' });
+    const plan = planPullInto(lines('2 Lightning Bolt'), [], [a, b], opts, { 'lightning bolt': printKey(a) });
+    expect(plan.picks.map((p) => [p.scryfallId, p.quantity])).toEqual([
+      ['a', 1],
+      ['b', 1],
+    ]);
+    expect(plan.missing).toEqual([]);
+  });
+});

@@ -138,6 +138,11 @@ export interface CachedCard {
   layout: string;
   lang?: string;
   finishes?: string[];
+  /** Card frame year ('1993', '1997', '2003', '2015', 'future'), border and frame effects (showcase, extended art…). */
+  frame?: string;
+  border_color?: string;
+  frame_effects?: string[];
+  full_art?: boolean;
   released_at?: string;
   fetchedAt: number;
   /** Earlier prices, oldest first (the current ones are `prices` at `fetchedAt`). */

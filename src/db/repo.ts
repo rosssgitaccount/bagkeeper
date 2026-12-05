@@ -1249,7 +1249,7 @@ export interface PullIntoPreview extends PullIntoPlan {
 }
 
 /** Matches a pasted list against your collection for "Pull a list in" (nothing changes yet). */
-export async function previewPullInto(text: string, dest: PullDest, opts: MatchOptions & { sources: PullSource[] }): Promise<PullIntoPreview> {
+export async function previewPullInto(text: string, dest: PullDest, opts: MatchOptions & { sources: PullSource[]; choices?: Record<string, string> }): Promise<PullIntoPreview> {
   const parsed = parseTextList(text);
   const lines = parsed.rows.map((r) => ({ quantity: r.quantity, name: r.name, setCode: r.setCode, collectorNumber: r.collectorNumber, finish: r.finish }));
   const entries = await db.entries.toArray();
@@ -1261,7 +1261,7 @@ export async function previewPullInto(text: string, dest: PullDest, opts: MatchO
   // Copies already waiting in Tasks are spoken for; so is everything in decks.
   const usable = entries.filter((e) => opts.sources.includes(e.locationType as PullSource) && !e.pendingMove && !(e.locationType === dest.type && e.locationId === dest.id));
   const sources = await inventoryFor(usable, cards);
-  const plan = planPullInto(lines, destItems, sources, opts);
+  const plan = planPullInto(lines, destItems, sources, opts, opts.choices);
   const where = new Map(sources.map((i) => [i.entryId, { label: i.locationLabel, locSort: i.locSort }]));
   const missingKeys = new Set(plan.missing.map((m) => nameKey(m.name)));
   const inDecks = [...new Set(entries.filter((e) => e.locationType === 'out' && !(dest.type === 'out' && e.locationId === dest.id) && missingKeys.has(nameKey(cards.get(e.scryfallId)?.name ?? ''))).map((e) => cards.get(e.scryfallId)!.name))].sort();

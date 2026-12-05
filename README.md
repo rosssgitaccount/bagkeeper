@@ -200,6 +200,8 @@ Sort by relevance, name, price, mana value, color, set, date added or location (
 
 Copies already waiting in Tasks aren't picked again.
 
+**Which printing?** When you own a card in more than one printing (set, finish or language) and the list doesn't say which (no set code), it asks before anything moves: each printing you have is shown as a picture with its set and number, finish, language, how it looks (Old border, Borderless, Showcase…), how many you have, where they are and the price. Tap the one you mean; the button stays off until every such card is answered. A list line that names a set (`1 Mystical Tutor (DMR) 298`) picks that printing without asking. If the one you pick has fewer copies than the list wants, the rest come from your other printings (it says so).
+
 ## Moving cards: now or as a task
 
 The **Move** dialog (on a card's page, from search results, or from a bag) lets you pick any bag, the Inbox, the Binder or one of **your decks**, then **When**:
