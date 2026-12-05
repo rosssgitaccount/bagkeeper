@@ -21,6 +21,7 @@ import { PlanCardsForm, PlannedCards } from './PlannedCards';
 import { cubeCards, SamplePackDialog, useCubeItems } from './CubeDraft';
 import { CubeGrid, GRID_SIZES, useDeviceState, type GridSize, type PlanInfo } from './CubeGrid';
 import { UseCopiesDialog } from './UseCopiesDialog';
+import { PullIntoDialog } from '../pull/PullIntoDialog';
 import { resolveDecklist } from '../../decks/resolve';
 import { priceChanges } from '../../prices/changes';
 import type { SearchItem } from '../../search/matcher';
@@ -164,6 +165,7 @@ export default function DeckDetailScreen() {
   const [apart, setApart] = useState(false);
   const [sampling, setSampling] = useState(false);
   const [usingCopies, setUsingCopies] = useState(false);
+  const [pullingList, setPullingList] = useState(false);
   const [name, setName] = useState('');
   const [format, setFormat] = useState('');
 
@@ -299,8 +301,11 @@ export default function DeckDetailScreen() {
           <button className="btn btn-sm" onClick={() => setAdding(adding === 'new' ? null : 'new')} aria-pressed={adding === 'new'}>
             <Icon name="plus" size={16} /> New cards
           </button>
+          <button className="btn btn-sm" onClick={() => setPullingList(true)} title="Paste a list of cards: your copies come out of the bags, Inbox and binders">
+            <Icon name="pull" size={16} /> Pull a list in
+          </button>
           <button className="btn btn-sm" onClick={() => setAdding(adding === 'bags' ? null : 'bags')} aria-pressed={adding === 'bags'}>
-            <Icon name="pull" size={16} /> From my bags
+            <Icon name="search" size={16} /> From my bags
           </button>
           <button className="btn btn-sm" onClick={() => setAdding(adding === 'plan' ? null : 'plan')} aria-pressed={adding === 'plan'}>
             <Icon name="heart" size={16} /> Plan cards
@@ -429,6 +434,7 @@ export default function DeckDetailScreen() {
         </EmptyState>
       )}
 
+      {pullingList && <PullIntoDialog dest={{ type: 'out', id: deck.id }} onClose={() => setPullingList(false)} />}
       {usingCopies && <UseCopiesDialog deck={deck} planned={planned} onClose={() => setUsingCopies(false)} />}
       {sampling && <SamplePackDialog cube={draftable} onClose={() => setSampling(false)} />}
       {removing && <RemoveDialog item={removing} deck={deck} onClose={() => setRemoving(null)} />}

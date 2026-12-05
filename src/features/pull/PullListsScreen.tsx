@@ -6,6 +6,7 @@ import { PageHeader } from '../../components/EmptyState';
 import { Icon } from '../../components/Icon';
 import { formatDate } from '../../lib/format';
 import { readFileText } from '../../lib/download';
+import { PullIntoDialog } from './PullIntoDialog';
 
 export default function PullListsScreen() {
   const { pullLists, entries } = useCollection();
@@ -16,6 +17,7 @@ export default function PullListsScreen() {
   const [ignoreBasics, setIgnoreBasics] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showForm, setShowForm] = useState(!pullLists.some((p) => p.kind !== 'deck'));
+  const [pullingInto, setPullingInto] = useState(false);
   const sorted = pullLists.filter((p) => p.kind !== 'deck').sort((a, b) => Number(a.status === 'returned') - Number(b.status === 'returned') || b.createdAt - a.createdAt);
   const outCount = (id: string) => entries.filter((e) => e.locationType === 'out' && e.locationId === id).reduce((s, e) => s + e.quantity, 0);
 
@@ -32,12 +34,16 @@ export default function PullListsScreen() {
   return (
     <div>
       <PageHeader title="Pull lists">
+        <button className="btn btn-sm" onClick={() => setPullingInto(true)} title="Paste a list: your copies go into a deck, cube or binder">
+          <Icon name="pull" size={16} /> Pull into a deck or binder
+        </button>
         {!showForm && (
           <button className="btn btn-sm btn-primary" onClick={() => setShowForm(true)}>
             <Icon name="plus" size={16} /> New
           </button>
         )}
       </PageHeader>
+      {pullingInto && <PullIntoDialog onClose={() => setPullingInto(false)} />}
       {showForm && (
         <div className="card mb-4 flex flex-col gap-3 p-4">
           <h2 className="font-semibold">New pull list from a decklist</h2>

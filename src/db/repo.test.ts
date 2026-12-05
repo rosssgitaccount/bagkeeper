@@ -39,6 +39,9 @@ import {
   moveBagOverflow,
   bagInboxCards,
   updateSettings,
+  previewPullInto,
+  planDeckCards,
+  addBinderWishes,
 } from './repo';
 import { planCoverage, wantedCount } from '../decks/building';
 import { exportBackup, importBackup, parseBackup, clearLocalDatabase, exportManaBoxCsv, exportMoxfieldCsv } from './backup';
@@ -566,6 +569,45 @@ describe('move tasks', () => {
     expect((await entriesAt('bag', bag.id))[0].pendingMove).toBeUndefined();
     await moveEntries([{ entryId: stack.id }], 'out', deck.id);
     expect((await entriesAt('out', deck.id))[0]).toMatchObject({ originLocationType: 'bag', originLocationId: bag.id });
+  });
+
+  it('pulling a list into a deck: tasks show as planned cards, and ticking them off moves the cards in', async () => {
+    await db.cardCache.bulkPut([card('a', 'Sol Ring'), card('b', 'Opt')]);
+    const box = await createBox({ type: 'monster3200' });
+    const bag = await createBag({ boxId: box.id, row: 1 });
+    await write((w) => addToLocation(w, { scryfallId: 'a', finish: 'nonfoil', condition: 'NM', language: 'en' }, 3, 'bag', bag.id));
+    const deck = await createDeck({ name: 'D', decklist: '', cards: [], building: true });
+    const p = await previewPullInto('2 Sol Ring\n1 Opt', { type: 'out', id: deck.id }, { exactPrinting: false, ignoreBasics: false, sources: ['bag', 'inbox', 'binder'] });
+    expect(p.picks.map((x) => [x.name, x.quantity])).toEqual([['Sol Ring', 2]]);
+    expect(p.missing).toEqual([{ quantity: 1, name: 'Opt' }]);
+    expect(p.toWish).toEqual([{ quantity: 1, name: 'Opt' }]);
+    await planDeckCards(deck.id, p.picks.map((x) => ({ quantity: x.quantity, fields: { scryfallId: x.scryfallId, finish: x.finish, condition: x.condition, language: x.language } })));
+    await planMoves([{ entryId: p.picks[0].sourceEntryId, quantity: 2 }], 'out', deck.id);
+    expect((await entriesAt('wish', deck.id)).reduce((t, e) => t + e.quantity, 0)).toBe(2);
+    // Already waiting in Tasks: a second preview doesn't take the same copies again.
+    const again = await previewPullInto('2 Sol Ring', { type: 'out', id: deck.id }, { exactPrinting: false, ignoreBasics: false, sources: ['bag'] });
+    expect(again.picks).toEqual([]);
+    await confirmMoves([p.picks[0].sourceEntryId]);
+    expect((await entriesAt('out', deck.id)).reduce((t, e) => t + e.quantity, 0)).toBe(2);
+    expect(await entriesAt('wish', deck.id)).toEqual([]);
+    expect((await entriesAt('bag', bag.id))[0].quantity).toBe(1);
+    // Now in the deck: pulling the same list again finds them there.
+    const done = await previewPullInto('2 Sol Ring', { type: 'out', id: deck.id }, { exactPrinting: false, ignoreBasics: false, sources: ['bag'] });
+    expect(done.already).toEqual([{ name: 'Sol Ring', quantity: 2 }]);
+    expect(done.picks).toEqual([]);
+  });
+
+  it('pulling a list into a binder counts the cards already in it and leaves other binders alone when asked', async () => {
+    await db.cardCache.bulkPut([card('a', 'Sol Ring'), card('b', 'Opt')]);
+    await write((w) => addToLocation(w, { scryfallId: 'a', finish: 'nonfoil', condition: 'NM', language: 'en' }, 1, 'binder', 'binder'));
+    await write((w) => addToLocation(w, { scryfallId: 'b', finish: 'nonfoil', condition: 'NM', language: 'en' }, 1, 'binder', 'other'));
+    const p = await previewPullInto('1 Sol Ring\n1 Opt',{ type: 'binder', id: 'binder' }, { exactPrinting: false, ignoreBasics: false, sources: ['bag', 'inbox'] });
+    expect(p.already).toEqual([{ name: 'Sol Ring', quantity: 1 }]);
+    expect(p.picks).toEqual([]);
+    expect(p.missing).toEqual([{ quantity: 1, name: 'Opt' }]);
+    await addBinderWishes('binder', [{ quantity: 1, fields: { scryfallId: 'b', finish: 'nonfoil', condition: 'NM', language: 'en' } }]);
+    const again = await previewPullInto('1 Opt', { type: 'binder', id: 'binder' }, { exactPrinting: false, ignoreBasics: false, sources: ['bag', 'inbox'] });
+    expect(again.toWish).toEqual([]);
   });
 
   it('deleting a deck also drops the tasks to move cards into it', async () => {

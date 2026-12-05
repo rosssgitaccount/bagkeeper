@@ -28,7 +28,8 @@ import type { ImportRow } from '../import/types';
 import { computeSlotBags } from '../storage/slots';
 import { newlyLowBags } from '../storage/health';
 import type { SlotBag } from '../storage/model';
-import { matchDecklist, planReturn, type InventoryItem } from '../pull/match';
+import { matchDecklist, planReturn, type InventoryItem, type MatchOptions } from '../pull/match';
+import { missingToWish, planPullInto, type PullIntoPlan } from '../pull/pullInto';
 import { parseTextList } from '../import/text';
 import type { CachedCard } from './types';
 import { renumberRow as planRenumber } from '../storage/planner';
@@ -1229,6 +1230,73 @@ async function loadInventory(): Promise<InventoryItem[]> {
   const map = new Map<string, CachedCard>();
   cards.forEach((c) => c && map.set(c.id, c));
   return inventoryFor(entries, map);
+}
+
+/** Where a pulled list goes: a deck or cube ('out'), or a binder. */
+export interface PullDest {
+  type: 'out' | 'binder';
+  id: string;
+}
+export type PullSource = 'bag' | 'inbox' | 'binder';
+
+export interface PullIntoPreview extends PullIntoPlan {
+  /** Where each picked stack is, in walking order. */
+  where: Map<string, { label: string; locSort: number }>;
+  /** Missing cards you do have, but in decks or cubes (those aren't taken apart). */
+  inDecks: string[];
+  /** Missing copies not yet on the destination's wishlist. */
+  toWish: { quantity: number; name: string }[];
+}
+
+/** Matches a pasted list against your collection for "Pull a list in" (nothing changes yet). */
+export async function previewPullInto(text: string, dest: PullDest, opts: MatchOptions & { sources: PullSource[] }): Promise<PullIntoPreview> {
+  const parsed = parseTextList(text);
+  const lines = parsed.rows.map((r) => ({ quantity: r.quantity, name: r.name, setCode: r.setCode, collectorNumber: r.collectorNumber, finish: r.finish }));
+  const entries = await db.entries.toArray();
+  const cardList = await db.cardCache.bulkGet([...new Set(entries.map((e) => e.scryfallId))]);
+  const cards = new Map<string, CachedCard>();
+  cardList.forEach((c) => c && cards.set(c.id, c));
+  const atDest = entries.filter((e) => e.locationType === dest.type && e.locationId === dest.id);
+  const destItems = (await inventoryFor(atDest.map((e) => ({ ...e, locationType: 'binder' as const })), cards)).map((i) => ({ ...i, locationType: dest.type }));
+  // Copies already waiting in Tasks are spoken for; so is everything in decks.
+  const usable = entries.filter((e) => opts.sources.includes(e.locationType as PullSource) && !e.pendingMove && !(e.locationType === dest.type && e.locationId === dest.id));
+  const sources = await inventoryFor(usable, cards);
+  const plan = planPullInto(lines, destItems, sources, opts);
+  const where = new Map(sources.map((i) => [i.entryId, { label: i.locationLabel, locSort: i.locSort }]));
+  const missingKeys = new Set(plan.missing.map((m) => nameKey(m.name)));
+  const inDecks = [...new Set(entries.filter((e) => e.locationType === 'out' && !(dest.type === 'out' && e.locationId === dest.id) && missingKeys.has(nameKey(cards.get(e.scryfallId)?.name ?? ''))).map((e) => cards.get(e.scryfallId)!.name))].sort();
+  const wanted = new Map<string, number>();
+  for (const e of entries) {
+    if (e.locationType !== 'wish' || e.locationId !== dest.id) continue;
+    const k = nameKey(cards.get(e.scryfallId)?.name ?? '');
+    wanted.set(k, (wanted.get(k) ?? 0) + e.quantity);
+  }
+  return { ...plan, where, inDecks, toWish: missingToWish(plan.missing, wanted, nameKey) };
+}
+
+/** Wanted cards for a binder (the binder's wishlist), in one undo step. */
+export async function addBinderWishes(binderId: string, cards: DeckCardInput[]): Promise<number> {
+  let n = 0;
+  await write(async (w) => {
+    for (const c of cards) {
+      if (c.quantity <= 0) continue;
+      await w.put('entries', {
+        id: uuid(),
+        scryfallId: c.fields.scryfallId,
+        locationType: 'wish',
+        locationId: binderId,
+        quantity: c.quantity,
+        finish: c.fields.finish,
+        condition: 'NM',
+        language: c.fields.language || 'en',
+        tags: [],
+        addedAt: w.now,
+        updatedAt: w.now,
+      } satisfies Entry);
+      n += c.quantity;
+    }
+  }, { label: `Add ${cards.length === 1 ? '1 card' : `${cards.length} cards`} to a binder's wishlist`, kind: 'add' });
+  return n;
 }
 
 export async function createPullList(input: { name: string; decklist: string; exactPrinting: boolean; ignoreBasics: boolean }): Promise<PullList> {

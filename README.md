@@ -189,6 +189,17 @@ Sort by relevance, name, price, mana value, color, set, date added or location (
 4. **Missing** cards (not owned or not enough copies) are listed separately; **Copy missing list** gives plain `qty name` lines for a proxy tool or store.
 5. When you're done with the deck, **Return deck** → *Return to original bags* (or *to Inbox*).
 
+### Pull a list into a deck, cube or binder
+
+**Pull a list in** (on a deck's or cube's page, on a binder's page, or **Pull lists → Pull into a deck or binder**, which also offers *A new deck…* / *A new cube…*): paste a list of cards (or load a .txt), choose where to **take copies from** (Bags, Inbox, other Binders; cards in your other decks and cubes are never taken), and optionally **Exact printing** and **Leave out basic lands**. **Find my copies** shows, before anything changes:
+
+- how many are **already in** that deck or binder (they count, nothing moves);
+- **where the rest are**, bag by bag in walking order (Inbox last), the same picks as a pull list (matching finish first, bags before the Inbox, big stacks first);
+- what **you don't have** (with **Copy**, and which of those sit in another deck or cube), and a box to **add them to that deck's or binder's wishlist** (cards already on it aren't added twice);
+- **how**: **Add them to Tasks** (pull them bag by bag and tick them off in Storage → Tasks; for a deck or cube they show as planned cards "In Tasks" until then) or **I'm pulling them now** (they move in at once; into a deck they remember their bag for taking it apart later). Undo works for the move.
+
+Copies already waiting in Tasks aren't picked again.
+
 ## Moving cards: now or as a task
 
 The **Move** dialog (on a card's page, from search results, or from a bag) lets you pick any bag, the Inbox, the Binder or one of **your decks**, then **When**:

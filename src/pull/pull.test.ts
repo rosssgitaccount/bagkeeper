@@ -103,3 +103,34 @@ describe('pick list', () => {
     expect(planReturn(outs, new Set(['bag1']), 'inbox').every((m) => m.destType === 'inbox')).toBe(true);
   });
 });
+
+describe('pull a list in', () => {
+  it('counts copies already there first, picks the rest from the bags, and lists what you lack', async () => {
+    const { planPullInto, movesOf } = await import('./pullInto');
+    const here = [inv('Sol Ring', 1, 0, 0, 0, { locationType: 'binder', locationId: 'binder' })];
+    const bags = [inv('Sol Ring', 3, 1, 1, 2), inv('Lightning Bolt', 2, 1, 1, 1), inv('Opt', 1, 0, 0, 0, { locationType: 'inbox', locationId: 'inbox', locSort: 1e9 })];
+    const plan = planPullInto(lines('2 Sol Ring\n4 Lightning Bolt\n1 Opt\n1 Black Lotus'), here, bags, opts);
+    expect(plan.requested).toBe(8);
+    expect(plan.already).toEqual([{ name: 'Sol Ring', quantity: 1 }]);
+    expect(movesOf(plan.picks).sort((a, b) => a.entryId.localeCompare(b.entryId))).toEqual(
+      [
+        { entryId: bags[0].entryId, quantity: 1 },
+        { entryId: bags[1].entryId, quantity: 2 },
+        { entryId: bags[2].entryId, quantity: 1 },
+      ].sort((a, b) => a.entryId.localeCompare(b.entryId)),
+    );
+    expect(plan.missing).toEqual([
+      { quantity: 2, name: 'Lightning Bolt' },
+      { quantity: 1, name: 'Black Lotus' },
+    ]);
+  });
+
+  it("doesn't add missing cards that are already on the destination's wishlist", async () => {
+    const { missingToWish } = await import('./pullInto');
+    const key = (s: string) => s.toLowerCase();
+    expect(missingToWish([{ quantity: 3, name: 'Opt' }, { quantity: 1, name: 'Bolt' }], new Map([['opt', 2]]), key)).toEqual([
+      { quantity: 1, name: 'Opt' },
+      { quantity: 1, name: 'Bolt' },
+    ]);
+  });
+});
