@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useCollection, useOnline } from '../../db/hooks';
+import { useCollection, useOnline, useSessionState } from '../../db/hooks';
 import { createDeck } from '../../db/repo';
 import { PageHeader } from '../../components/EmptyState';
 import { ProgressBar, Spinner } from '../../components/FillBar';
@@ -156,23 +156,57 @@ function AddDeckForm({ onCancel, cube }: { onCancel?: () => void; cube?: boolean
   );
 }
 
+type DeckSort = 'name' | 'recent' | 'closest' | 'cost';
+
 export default function MyDecksScreen({ cubes }: { cubes?: boolean }) {
-  const { pullLists, index, settings, wishes, coverage } = useCollection();
-  const decks = useMemo(() => pullLists.filter((p) => p.kind === 'deck' && isCube(p) === !!cubes).sort((a, b) => Number(a.status === 'returned') - Number(b.status === 'returned') || a.name.localeCompare(b.name)), [pullLists, cubes]);
+  const { pullLists, index, settings, wishes, coverage, cards: cardCache } = useCollection();
+  const [sort, setSort] = useSessionState<DeckSort>(cubes ? 'cubes.sort' : 'mydecks.sort', 'name');
   const [showForm, setShowForm] = useState(false);
 
   const stats = useMemo(() => {
-    const byDeck = new Map<string, { cards: number; value: number; week: number }>();
+    const byDeck = new Map<string, { cards: number; value: number; week: number; planned: number; toGet: number; cost: number; touched: number }>();
     const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-    for (const d of decks) {
+    for (const d of pullLists) {
+      if (d.kind !== 'deck' || isCube(d) !== !!cubes) continue;
       const items = index.items.filter((i) => i.entry.locationType === 'out' && i.entry.locationId === d.id);
       const cards = items.reduce((s, i) => s + i.entry.quantity, 0);
       const value = items.reduce((s, i) => s + (unitPrice(i.card, i.entry.finish, settings) ?? 0) * i.entry.quantity, 0);
       const week = priceChanges(items, settings, weekAgo).reduce((s, c) => s + c.change * c.quantity, 0);
-      byDeck.set(d.id, { cards, value, week });
+      const plan = wishes.filter((w) => w.locationId === d.id);
+      let planned = 0;
+      let toGet = 0;
+      let cost = 0;
+      let touched = d.updatedAt ?? d.createdAt;
+      for (const w of plan) {
+        const short = coverage.get(w.id)?.short ?? w.quantity;
+        planned += w.quantity;
+        toGet += short;
+        cost += short * (unitPrice(cardCache.get(w.scryfallId), w.finish, settings) ?? 0);
+        touched = Math.max(touched, w.updatedAt ?? 0);
+      }
+      for (const i of items) touched = Math.max(touched, i.entry.updatedAt ?? 0);
+      byDeck.set(d.id, { cards, value, week, planned, toGet, cost, touched });
     }
     return byDeck;
-  }, [decks, index, settings]);
+  }, [pullLists, cubes, index, settings, wishes, coverage, cardCache]);
+
+  const decks = useMemo(() => {
+    const list = pullLists.filter((p) => stats.has(p.id));
+    const st = (id: string) => stats.get(id)!;
+    // Taken-apart decks go last, whatever the sort.
+    return list.sort(
+      (a, b) =>
+        Number(a.status === 'returned') - Number(b.status === 'returned') ||
+        (sort === 'recent'
+          ? st(b.id).touched - st(a.id).touched
+          : sort === 'closest'
+            ? Number(!st(a.id).planned) - Number(!st(b.id).planned) || st(a.id).toGet - st(b.id).toGet
+            : sort === 'cost'
+              ? Number(!st(a.id).planned) - Number(!st(b.id).planned) || st(a.id).cost - st(b.id).cost
+              : 0) ||
+        a.name.localeCompare(b.name),
+    );
+  }, [pullLists, stats, sort]);
 
   return (
     <div>
@@ -184,12 +218,21 @@ export default function MyDecksScreen({ cubes }: { cubes?: boolean }) {
         )}
       </PageHeader>
       {(showForm || decks.length === 0) && <AddDeckForm key={cubes ? 'cube' : 'deck'} cube={cubes} onCancel={decks.length ? () => setShowForm(false) : undefined} />}
+      {decks.length > 1 && (
+        <div className="mb-2 flex justify-end">
+          <select className="select h-9 min-h-[36px] w-auto py-0 text-sm" aria-label={`Sort ${cubes ? 'cubes' : 'decks'}`} value={sort} onChange={(e) => setSort(e.target.value as DeckSort)}>
+            <option value="name">By name</option>
+            <option value="recent">Recently changed</option>
+            <option value="closest">Fewest cards to get</option>
+            <option value="cost">Cheapest to finish</option>
+          </select>
+        </div>
+      )}
       <ul className="flex flex-col gap-2">
         {decks.map((d) => {
           const s = stats.get(d.id);
-          const plan = wishes.filter((w) => w.locationId === d.id);
-          const planned = plan.reduce((t, w) => t + w.quantity, 0);
-          const toGet = plan.reduce((t, w) => t + (coverage.get(w.id)?.short ?? w.quantity), 0);
+          const planned = s?.planned ?? 0;
+          const toGet = s?.toGet ?? 0;
           return (
             <li key={d.id}>
               <Link to={deckPath(d)} className="card flex items-center gap-3 p-3 hover:bg-raised">
@@ -201,7 +244,7 @@ export default function MyDecksScreen({ cubes }: { cubes?: boolean }) {
                   <div className="truncate text-xs text-muted">
                     {[
                       cubes ? '' : d.format,
-                      planned ? `Building: ${s?.cards ?? 0} of ${plural((s?.cards ?? 0) + planned, 'card')}${toGet ? `, ${toGet} to get` : ''}` : d.status === 'returned' ? 'taken apart' : `${plural(s?.cards ?? 0, 'card')}`,
+                      planned ? `Building: ${s?.cards ?? 0} of ${plural((s?.cards ?? 0) + planned, 'card')}${toGet ? `, ${toGet} to get${s?.cost ? ` (about ${formatMoney(s.cost, settings.currency)})` : ''}` : ''}` : d.status === 'returned' ? 'taken apart' : `${plural(s?.cards ?? 0, 'card')}`,
                       formatMoney(s?.value ?? 0, settings.currency),
                     ]
                       .filter(Boolean)
