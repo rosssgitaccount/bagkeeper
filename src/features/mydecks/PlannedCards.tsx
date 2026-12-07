@@ -12,14 +12,14 @@ import { useToast } from '../../components/Toast';
 import { undoLast } from '../../db/write';
 import { resolveDecklist } from '../../decks/resolve';
 import { formatMoney, unitPrice } from '../../lib/format';
-import { AddWishDialog } from '../wishlist/AddWishDialog';
+import { cardType, TYPE_ORDER } from '../../decks/building';
+import { isCube } from '../../decks/cube';
 
 /** Paste a list of cards to plan for the deck (owned or not). */
 export function PlanCardsForm({ deck, onDone }: { deck: PullList; onDone?: () => void }) {
   const toast = useToast();
   const [text, setText] = useState('');
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
-  const [picking, setPicking] = useState(false);
   const add = async () => {
     setProgress({ done: 0, total: 0 });
     try {
@@ -46,11 +46,7 @@ export function PlanCardsForm({ deck, onDone }: { deck: PullList; onDone?: () =>
         <button className="btn btn-sm" disabled={!text.trim() || !!progress} onClick={add}>
           {progress ? <Spinner /> : <Icon name="plus" size={16} />} Plan these cards
         </button>
-        <button className="btn btn-sm" onClick={() => setPicking(true)}>
-          <Icon name="search" size={16} /> Find a card…
-        </button>
       </div>
-      {picking && <AddWishDialog deckId={deck.id} where={deck.name} onClose={() => setPicking(false)} />}
     </div>
   );
 }
@@ -67,9 +63,16 @@ export function PlannedCards({ deck, planned }: { deck: PullList; planned: Entry
     () =>
       planned
         .map((e) => ({ e, card: cards.get(e.scryfallId), cov: coverage.get(e.id) ?? { covered: 0, short: e.quantity, spares: [] } }))
-        .sort((a, b) => Number(b.cov.covered > 0) - Number(a.cov.covered > 0) || (a.card?.name ?? '').localeCompare(b.card?.name ?? '')),
+        .sort((a, b) => (a.card?.name ?? '').localeCompare(b.card?.name ?? '')),
     [planned, cards, coverage],
   );
+  // Decks: by type like the deck below (cubes keep one list).
+  const sections = useMemo(() => {
+    if (isCube(deck)) return [{ type: '', rows }];
+    const by = new Map<string, typeof rows>();
+    for (const r of rows) by.set(cardType(r.card), [...(by.get(cardType(r.card)) ?? []), r]);
+    return TYPE_ORDER.filter((t) => by.has(t)).map((t) => ({ type: t, rows: by.get(t)! }));
+  }, [rows, deck]);
   const toGet = rows.reduce((s, r) => s + r.cov.short, 0);
   const owned = rows.reduce((s, r) => s + r.cov.covered, 0);
   const cost = rows.reduce((s, r) => s + (unitPrice(r.card, r.e.finish, settings) ?? 0) * r.cov.short, 0);
@@ -90,7 +93,7 @@ export function PlannedCards({ deck, planned }: { deck: PullList; planned: Entry
     <section className="mb-4">
       <h2 className="section-title mb-1">Planned cards · {rows.reduce((s, r) => s + r.e.quantity, 0)}</h2>
       <p className="mb-1.5 text-xs text-muted">
-        {owned > 0 && <>{owned} you own (take them from where they are). </>}
+        {owned > 0 && <>{owned} you own: they stay where they are until you pull them out. </>}
         {toGet > 0 ? (
           <>
             {toGet} to get, about {formatMoney(cost, settings.currency)}: they're on your{' '}
@@ -103,8 +106,11 @@ export function PlannedCards({ deck, planned }: { deck: PullList; planned: Entry
           'Nothing left to get.'
         )}
       </p>
+      {sections.map((sec) => (
+      <div key={sec.type} className="mb-2">
+      {sec.type && <h3 className="mb-1 mt-2 text-xs font-semibold uppercase tracking-wide text-muted">{sec.type} · {sec.rows.reduce((t, r) => t + r.e.quantity, 0)}</h3>}
       <ul className="card divide-y divide-line">
-        {rows.map(({ e, card, cov }) => {
+        {sec.rows.map(({ e, card, cov }) => {
           const name = card?.name ?? 'Loading…';
           const spare = cov.covered > 0 ? cov.spares.find((x) => !x.pendingMove) : undefined;
           const queued = cov.spares.some((x) => x.pendingMove?.destType === 'out' && x.pendingMove.destId === deck.id);
@@ -135,11 +141,11 @@ export function PlannedCards({ deck, planned }: { deck: PullList; planned: Entry
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                   {spare && (
                     <>
-                      <button className="btn btn-sm btn-primary" onClick={() => take(spare, name, false)}>
-                        Take now
+                      <button className="btn btn-sm btn-ghost" onClick={() => take(spare, name, false)} title={`Move one ${name} into ${deck.name} now`}>
+                        Pull this one now
                       </button>
-                      <button className="btn btn-sm" onClick={() => take(spare, name, true)}>
-                        Add as task
+                      <button className="btn btn-sm btn-ghost" onClick={() => take(spare, name, true)} title="Add moving it to Tasks">
+                        As a task
                       </button>
                     </>
                   )}
@@ -179,6 +185,8 @@ export function PlannedCards({ deck, planned }: { deck: PullList; planned: Entry
           );
         })}
       </ul>
+      </div>
+      ))}
     </section>
   );
 }

@@ -19,8 +19,8 @@ const SOURCES: { value: CopySource; label: string }[] = [
 ];
 
 const POLICIES: { value: CopyPolicy; label: string; hint: string }[] = [
+  { value: 'listed', label: 'The printing you planned', hint: 'When you picked a printing (or the list named one) and have it; otherwise the cheapest copy.' },
   { value: 'cheapest', label: 'The cheapest copy', hint: 'Foils and pricier printings stay where they are.' },
-  { value: 'listed', label: 'The printing on the list', hint: 'Same set and finish when you have it, else the cheapest.' },
   { value: 'nicest', label: 'The nicest copy', hint: 'Foils and pricier printings go in.' },
 ];
 
@@ -30,7 +30,7 @@ export function UseCopiesDialog({ deck, planned, onClose }: { deck: PullList; pl
   const toast = useToast();
   const kind = isCube(deck) ? 'cube' : 'deck';
   const [sources, setSources] = useState<CopySource[]>(['bag', 'inbox', 'binder']);
-  const [policy, setPolicy] = useState<CopyPolicy>('cheapest');
+  const [policy, setPolicy] = useState<CopyPolicy>('listed');
   const [how, setHow] = useState<'tasks' | 'now'>('tasks');
   const [chosen, setChosen] = useState<Map<string, string>>(new Map());
   const [busy, setBusy] = useState(false);
@@ -79,7 +79,7 @@ export function UseCopiesDialog({ deck, planned, onClose }: { deck: PullList; pl
       open
       onClose={onClose}
       wide
-      title="Use my copies"
+      title={`Pull it all out: ${deck.name}`}
       footer={
         <>
           <button className="btn" onClick={onClose}>
@@ -128,9 +128,9 @@ export function UseCopiesDialog({ deck, planned, onClose }: { deck: PullList; pl
         </div>
 
         {several.length > 0 && (
-          <details className="rounded-lg border border-line p-2">
+          <details open className="rounded-lg border border-line p-2">
             <summary className="cursor-pointer font-medium">
-              You have more than one copy of {several.length} card{several.length === 1 ? '' : 's'}: check which one goes in
+              You have more than one printing or copy of {several.length} card{several.length === 1 ? '' : 's'}: check which one goes in
             </summary>
             <ul className="mt-2 flex flex-col gap-2">
               {several.map((c) => {

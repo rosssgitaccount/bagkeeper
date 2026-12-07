@@ -124,3 +124,23 @@ describe('Use my copies', () => {
     expect(noBinder[0].candidates.map((x) => (x as { id: string }).id)).toEqual(['a', 'b']);
   });
 });
+
+describe('Deck builder search', () => {
+  it('a card planned as any printing takes the cheapest copy under "the printing you planned"', async () => {
+    const { copyChoices, pickCopies } = await import('./useCopies');
+    const card = (id: string, usd: string) => ({ id, oracle_id: 'o-bolt', name: 'Lightning Bolt', set: id, set_name: id, collector_number: '1', prices: { usd } }) as never;
+    const cards = new Map([['m10', card('m10', '2.00')], ['2x2', card('2x2', '0.50')]]);
+    const e = (id: string, scryfallId: string) => ({ id, scryfallId, locationType: 'bag', locationId: 'x', quantity: 1, finish: 'nonfoil', language: 'en' }) as never;
+    const wish = { id: 'w', scryfallId: 'm10', finish: 'nonfoil', quantity: 1, locationType: 'wish', locationId: 'deck', anyPrinting: true } as never;
+    const coverage = new Map([['w', { covered: 1, short: 0, spares: [e('a', 'm10'), e('b', '2x2')] }]]);
+    expect(pickCopies(copyChoices([wish], coverage as never, cards as never, 'deck', ['bag'], 'listed'))).toEqual([{ entryId: 'b', quantity: 1 }]);
+  });
+
+  it('reads a count in front of the name', async () => {
+    const { splitQuantity } = await import('../features/mydecks/AddCardsBox');
+    expect(splitQuantity('4 Lightning Bolt')).toEqual({ quantity: 4, name: 'Lightning Bolt' });
+    expect(splitQuantity('2x Duress')).toEqual({ quantity: 2, name: 'Duress' });
+    expect(splitQuantity('Sol Ring')).toEqual({ quantity: 1, name: 'Sol Ring' });
+    expect(splitQuantity('1996 World Champion')).toEqual({ quantity: 1, name: '1996 World Champion' });
+  });
+});

@@ -61,7 +61,7 @@ export function NameAutocomplete({ initial = '', onPick, autoFocus }: { initial?
             setQ(e.target.value);
             setOpen(true);
           }}
-          onFocus={() => setOpen(true)}
+          onFocus={() => q !== initial && setOpen(true)}
         />
         {loading && <Spinner className="absolute right-3 top-3.5" />}
       </form>

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useCollection } from '../../db/hooks';
-import { addCardsToDeck, deletePullList, pullIntoDeck, removeFromDeck, returnDeck, updateDeck } from '../../db/repo';
+import { addCardsToDeck, deletePullList, removeFromDeck, returnDeck, updateDeck } from '../../db/repo';
 import type { PullList } from '../../db/types';
 import { EmptyState, PageHeader } from '../../components/EmptyState';
 import { ProgressBar, Spinner } from '../../components/FillBar';
@@ -10,12 +10,11 @@ import { Dialog } from '../../components/Dialog';
 import { CardImage } from '../../components/CardImage';
 import { FoilMark } from '../../components/FoilMark';
 import { LangMark } from '../../components/LanguagePicker';
-import { BagLabel, LocationChip } from '../../components/BagLabel';
 import { useToast } from '../../components/Toast';
 import { undoLast } from '../../db/write';
 import { copyText } from '../../lib/clipboard';
 import { formatMoney, unitPrice } from '../../lib/format';
-import { frontFace, nameKey, normalizeName } from '../../lib/text';
+import { frontFace, nameKey } from '../../lib/text';
 import { SuggestedUpgrades } from './SuggestedUpgrades';
 import { PlanCardsForm, PlannedCards } from './PlannedCards';
 import { cubeCards, SamplePackDialog, useCubeItems } from './CubeDraft';
@@ -23,12 +22,12 @@ import { CubeGrid, GRID_SIZES, useDeviceState, type GridSize, type PlanInfo } fr
 import { UseCopiesDialog } from './UseCopiesDialog';
 import { PullIntoDialog } from '../pull/PullIntoDialog';
 import { resolveDecklist } from '../../decks/resolve';
+import { cardType, TYPE_ORDER } from '../../decks/building';
+import { AddCardsBox } from './AddCardsBox';
 import { priceChanges } from '../../prices/changes';
 import type { SearchItem } from '../../search/matcher';
 import { DECK_FORMATS, isCube } from './MyDecksScreen';
 import { binderName } from '../../storage/binders';
-
-const TYPE_ORDER = ['Commander', 'Creature', 'Planeswalker', 'Battle', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Land', 'Other'];
 
 const COLOR_ORDER = ['White', 'Blue', 'Black', 'Red', 'Green', 'Multicolor', 'Colorless', 'Land'];
 const COLOR_NAME: Record<string, string> = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
@@ -41,11 +40,7 @@ function colorGroup(item: SearchItem): string {
   return /Land/.test(item.card?.type_line ?? '') ? 'Land' : 'Colorless';
 }
 
-function mainType(item: SearchItem): string {
-  const t = item.card?.card_faces?.[0]?.type_line ?? item.card?.type_line ?? '';
-  for (const k of TYPE_ORDER.slice(1, -1)) if (t.includes(k)) return k;
-  return 'Other';
-}
+const mainType = (item: SearchItem) => cardType(item.card);
 
 function RemoveDialog({ item, deck, onClose }: { item: SearchItem; deck: PullList; onClose: () => void }) {
   const toast = useToast();
@@ -86,43 +81,6 @@ function RemoveDialog({ item, deck, onClose }: { item: SearchItem; deck: PullLis
   );
 }
 
-/** Find copies in the bags / Binder / Inbox and move them into the deck. */
-function TakeFromCollection({ deck }: { deck: PullList }) {
-  const { index } = useCollection();
-  const toast = useToast();
-  const [q, setQ] = useState('');
-  const matches = useMemo(() => {
-    const n = normalizeName(q);
-    if (n.length < 2) return [];
-    return index.items.filter((i) => i.entry.locationType !== 'out' && i.nameNorm.includes(n)).sort((a, b) => a.name.localeCompare(b.name) || a.locSort - b.locSort).slice(0, 8);
-  }, [index, q]);
-  return (
-    <div className="flex flex-col gap-2">
-      <input className="input" placeholder="Card name" aria-label="Find a card in your bags" value={q} onChange={(e) => setQ(e.target.value)} />
-      {q.trim().length >= 2 && !matches.length && <p className="text-sm text-muted">You don't have that outside your decks.</p>}
-      <ul className="flex flex-col">
-        {matches.map((i) => (
-          <li key={i.entry.id} className="flex items-center gap-2 border-b border-line/60 py-1.5 last:border-0">
-            <span className="min-w-0 flex-1 truncate text-sm">
-              {i.name} <FoilMark finish={i.entry.finish} /> <span className="text-xs text-muted">{i.card?.set.toUpperCase()} ×{i.entry.quantity}</span>
-            </span>
-            {i.entry.locationType === 'bag' ? <BagLabel size="sm" label={i.locationLabel} /> : <LocationChip label={i.locationLabel} />}
-            <button
-              className="btn btn-sm"
-              onClick={async () => {
-                await pullIntoDeck(deck.id, i.entry.id, 1);
-                toast.show({ message: `${i.name} from ${i.locationLabel} → ${deck.name}`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
-              }}
-            >
-              Take 1
-            </button>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 function AddNewCards({ deck }: { deck: PullList }) {
   const toast = useToast();
   const [text, setText] = useState('');
@@ -160,7 +118,7 @@ export default function DeckDetailScreen() {
   const deck = pullLists.find((p) => p.id === id);
   const planned = useMemo(() => wishes.filter((w) => w.locationId === id), [wishes, id]);
   const [removing, setRemoving] = useState<SearchItem | null>(null);
-  const [adding, setAdding] = useState<'bags' | 'new' | 'plan' | null>(null);
+  const [adding, setAdding] = useState<'new' | 'plan' | null>(null);
   const [editing, setEditing] = useState(false);
   const [apart, setApart] = useState(false);
   const [sampling, setSampling] = useState(false);
@@ -274,11 +232,12 @@ export default function DeckDetailScreen() {
             <ProgressBar value={cards} max={cards + plannedCount} label={`Building: ${cards} of ${cards + plannedCount} cards in the ${cube ? 'cube' : 'deck'}`} />
             <div className="mt-1 flex flex-wrap items-center gap-2">
               <p className="flex-1 text-xs text-muted">
-                {plannedCount} planned: {plannedCount - toGet} in your collection, {toGet} to get.
+                {plannedCount} planned: {plannedCount - toGet} in your collection{usable < plannedCount - toGet ? ` (${plannedCount - toGet - usable} already in Tasks)` : ''}, {toGet} to get.
+                {usable > 0 && ' They stay in your bags until you pull them out.'}
               </p>
               {usable > 0 && (
-                <button className="btn btn-sm btn-primary" onClick={() => setUsingCopies(true)}>
-                  <Icon name="pull" size={16} /> Use my copies ({usable})
+                <button className="btn btn-primary" onClick={() => setUsingCopies(true)} title="Move your copies of the planned cards into the deck: now, or as Tasks to do bag by bag">
+                  <Icon name="pull" size={18} /> Pull it all out ({usable})
                 </button>
               )}
             </div>
@@ -297,18 +256,18 @@ export default function DeckDetailScreen() {
             {!cards && <span className="text-xs text-muted">Uses the cards planned for the cube.</span>}
           </div>
         )}
+        <div className="mt-3">
+          <AddCardsBox deck={deck} planned={planned} />
+        </div>
         <div className="mt-3 flex flex-wrap gap-2">
-          <button className="btn btn-sm" onClick={() => setAdding(adding === 'new' ? null : 'new')} aria-pressed={adding === 'new'}>
-            <Icon name="plus" size={16} /> New cards
+          <button className="btn btn-sm" onClick={() => setAdding(adding === 'plan' ? null : 'plan')} aria-pressed={adding === 'plan'} title="Paste a list of cards to plan (nothing moves)">
+            <Icon name="list" size={16} /> Paste a list
           </button>
-          <button className="btn btn-sm" onClick={() => setPullingList(true)} title="Paste a list of cards: your copies come out of the bags, Inbox and binders">
-            <Icon name="pull" size={16} /> Pull a list in
+          <button className="btn btn-sm" onClick={() => setPullingList(true)} title="Paste a list of cards and move your copies in now (or as Tasks)">
+            <Icon name="pull" size={16} /> Pull a list in now
           </button>
-          <button className="btn btn-sm" onClick={() => setAdding(adding === 'bags' ? null : 'bags')} aria-pressed={adding === 'bags'}>
-            <Icon name="search" size={16} /> From my bags
-          </button>
-          <button className="btn btn-sm" onClick={() => setAdding(adding === 'plan' ? null : 'plan')} aria-pressed={adding === 'plan'}>
-            <Icon name="heart" size={16} /> Plan cards
+          <button className="btn btn-sm" onClick={() => setAdding(adding === 'new' ? null : 'new')} aria-pressed={adding === 'new'} title="Cards you just got that aren't in Bagkeeper yet">
+            <Icon name="plus" size={16} /> New pickups
           </button>
           <button className="btn btn-sm" disabled={!cards} onClick={copyList}>
             <Icon name="copy" size={16} /> Copy list
@@ -336,14 +295,8 @@ export default function DeckDetailScreen() {
         )}
         {adding === 'plan' && (
           <div className="mt-3 border-t border-line pt-3">
-            <p className="mb-2 text-xs text-muted">Cards you want in the deck, owned or not. The ones you own show where they are; the rest go on your wishlist until you get them.</p>
-            <PlanCardsForm deck={deck} />
-          </div>
-        )}
-        {adding === 'bags' && (
-          <div className="mt-3 border-t border-line pt-3">
-            <p className="mb-2 text-xs text-muted">Move copies you already have into this deck. They remember their bag, so taking the deck apart puts them back.</p>
-            <TakeFromCollection deck={deck} />
+            <p className="mb-2 text-xs text-muted">Paste cards you want in the deck, owned or not (one per line, like “1 Sol Ring”). Nothing moves: the ones you own show where they are; the rest go on your wishlist until you get them.</p>
+            <PlanCardsForm deck={deck} onDone={() => setAdding(null)} />
           </div>
         )}
       </div>
@@ -388,7 +341,7 @@ export default function DeckDetailScreen() {
             </button>
           </div>
           <p className="mt-1 text-muted">{deck.missing.map((m) => `${m.quantity} ${m.name}`).join(' · ')}</p>
-          <p className="mt-1 text-xs text-muted">Fix the spelling and add them with New cards.</p>
+          <p className="mt-1 text-xs text-muted">Fix the spelling and add them with the search box above.</p>
         </div>
       )}
 
@@ -430,7 +383,7 @@ export default function DeckDetailScreen() {
       ))}
       {!items.length && !planned.length && deck.status !== 'returned' && (
         <EmptyState icon="deck" title="No cards in this deck yet">
-          Add new cards, move some from your bags, or plan cards you don't have yet.
+          Search for cards above to plan them, owned or not. Nothing leaves your bags until you press Pull it all out.
         </EmptyState>
       )}
 

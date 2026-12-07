@@ -16,7 +16,8 @@ export interface CopyChoice {
   candidates: Entry[];
 }
 
-const isListed = (e: Entry, wish: Entry) => e.scryfallId === wish.scryfallId && e.finish === wish.finish;
+/** The copy is the printing planned (a card planned as "any printing" has none). */
+const isListed = (e: Entry, wish: Entry) => !wish.anyPrinting && e.scryfallId === wish.scryfallId && e.finish === wish.finish;
 
 export function copyChoices(planned: Entry[], coverage: Map<string, PlanCoverage>, cards: Map<string, CachedCard>, deckId: string, sources: CopySource[], policy: CopyPolicy): CopyChoice[] {
   const price = (e: Entry) => usdPrice(cards.get(e.scryfallId), e.finish) ?? 0;

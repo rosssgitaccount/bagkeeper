@@ -50,3 +50,13 @@ export function planCoverage(wishes: Entry[], owned: Entry[], cards: Map<string,
 export function wantedCount(wishes: Entry[], coverage: Map<string, PlanCoverage>): number {
   return wishes.reduce((s, w) => s + (coverage.get(w.id)?.short ?? w.quantity), 0);
 }
+
+/** Deck sections, in the order a decklist shows them. */
+export const TYPE_ORDER = ['Commander', 'Creature', 'Planeswalker', 'Battle', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Land', 'Other'];
+
+/** A card's deck section by its (front face's) type line: Creature, Instant, Land, … */
+export function cardType(card: CachedCard | undefined): string {
+  const t = card?.card_faces?.[0]?.type_line ?? card?.type_line ?? '';
+  for (const k of TYPE_ORDER.slice(1, -1)) if (t.includes(k)) return k;
+  return 'Other';
+}

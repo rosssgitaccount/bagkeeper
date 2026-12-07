@@ -87,7 +87,7 @@ function AddDeckForm({ onCancel, cube }: { onCancel?: () => void; cube?: boolean
       <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Where its cards come from">
         <button type="button" role="radio" aria-checked={building} className={`card p-3 text-left text-sm ${building ? 'border-accent bg-accent/10' : ''}`} onClick={() => setBuilding(true)}>
           <div className="font-semibold">From cards I own (or want)</div>
-          <div className="mt-0.5 text-muted">The list can be incomplete or include cards you don't have. Your copies are found in your bags and binders (<b>Use my copies</b> pulls them in); the rest go on your wishlist.</div>
+          <div className="mt-0.5 text-muted">The list can be incomplete or include cards you don't have. Your copies are found in your bags and binders and stay there while you build (<b>Pull it all out</b> moves them in when you are ready); the rest go on your wishlist.</div>
         </button>
         <button type="button" role="radio" aria-checked={!building} className={`card p-3 text-left text-sm ${!building ? 'border-accent bg-accent/10' : ''}`} onClick={() => setBuilding(false)}>
           <div className="font-semibold">New cards, not in Bagkeeper yet</div>

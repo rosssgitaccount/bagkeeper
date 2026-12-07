@@ -18,7 +18,7 @@ import { NameAutocomplete, PrintingPicker } from '../import/CardSearch';
  * Pick a card you want (any card, owned or not) and put it on the wishlist, or plan it in a binder
  * pocket. `start` skips straight to choosing the printing of a known card. `edit` changes a wish you have.
  */
-export function AddWishDialog({ onClose, binderId, slot, where, start, deckId, edit }: { onClose: () => void; binderId?: string; slot?: number; where?: string; start?: CachedCard; deckId?: string; edit?: Entry }) {
+export function AddWishDialog({ onClose, binderId, slot, where, start, startName, deckId, edit }: { onClose: () => void; binderId?: string; slot?: number; where?: string; start?: CachedCard; /** Start at choosing a printing of this card. */ startName?: string; deckId?: string; edit?: Entry }) {
   const toast = useToast();
   const { pullLists, cards } = useCollection();
   const decks = pullLists.filter((p) => p.kind === 'deck').sort((a, b) => a.name.localeCompare(b.name));
@@ -26,7 +26,7 @@ export function AddWishDialog({ onClose, binderId, slot, where, start, deckId, e
   /** '' = the wishlist; else the deck you're building it for. */
   const [forDeck, setForDeck] = useState(deckId ?? (edit && decks.some((d) => d.id === edit.locationId) ? edit.locationId : ''));
   const deckName = decks.find((d) => d.id === forDeck)?.name;
-  const [name, setName] = useState<string | null>(start?.name ?? editCard?.name ?? null);
+  const [name, setName] = useState<string | null>(start?.name ?? startName ?? editCard?.name ?? null);
   const [card, setCard] = useState<CachedCard | null>(start ?? editCard ?? null);
   const [finish, setFinish] = useState<Finish>(edit?.finish ?? 'nonfoil');
   const [language, setLanguage] = useState(edit?.language ?? 'en');
