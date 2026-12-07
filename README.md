@@ -11,7 +11,7 @@ A local-first, phone-friendly organizer for Magic: The Gathering collections sto
 - **My decks**: record the decks you already have built (paste the list), see what's in each and what it's worth, move cards in from your bags and take decks apart.
 - **Binder pages**: pick your binder's pocket layout (3×3, 4×4, …) and flip through a digital copy of it; find which page and pocket any card is in.
 - **Price changes**: TCGplayer's daily prices for the last 30 days show which of your cards are trending up or down (with a small graph), and you're told when a card should go into or come out of the Binder.
-- **Deck ideas**: popular decks from MTGGoldfish and EDHREC, ranked by how many of their cards you already own, with where each card is and a one-tap pull list.
+- **Deck ideas**: popular decks from MTGGoldfish and EDHREC, ranked by how many of their cards you already own or by what finishing them would cost, searchable by deck or card, with where each card is and a one-tap pull list.
 - **Precons & sets**: how close you are to putting a preconstructed deck back together (Commander precons, Archenemy, Planechase, Duel Decks, …), counting the exact printings, and how much of each set you own.
 - **Binder for valuable cards**: anything over $5 (TCGplayer market price, adjustable) is flagged on import and pulled out of the stack before bagging; the Binder page lists any still in bags, by bag.
 - **Keep physical and digital in sync**: QR bag labels, capacity and fill tracking, low-bag flags, a consolidation planner, and easy moves.
@@ -280,13 +280,14 @@ While the app is open and online, Bagkeeper updates the prices of every card you
 
 **More → Deck ideas** shows popular decks ranked by how many of their cards you already own.
 
-- **Standard, Pioneer, Modern, Legacy, Vintage, Pauper**: the top 20 archetypes on MTGGoldfish, with one recent list each, their share of the metagame and paper price.
-- **Commander**: EDHREC average decks for the 60 most-built commanders. Type **any commander** to look up its EDHREC average deck live, or tap one of **Your other commanders** (legendary creatures you own).
-- Sort by **most owned**, **fewest cards to go**, or **most played**. Basic lands aren't counted; sideboards count only if you tick **Count sideboards**. Any printing counts; cards that are out in a pull list don't.
-- Open a deck to see every card with how many you have and **which bags they're in**. Filter to **Have** or **Missing**, **Copy missing cards** for a shopping list, **Make pull list** to pull what you own (basics left out), or **Start building it** to make it a deck you're building (in My decks): every card is planned, your copies are found where they are and the rest go on your wishlist; nothing moves until you press Pull it all out.
+- **Standard, Pioneer, Modern, Legacy, Vintage, Pauper**: every archetype on MTGGoldfish's full metagame page (around 60 a format), each with its latest list and when it was played, its share of the metagame and paper price.
+- **Commander**: EDHREC average decks for the 150 most-built commanders.
+- **All formats** puts every deck in one list. **Search** by a deck's name or by a card in it ("Sol Ring" finds every deck that plays it, saying how many copies); a search with nothing in one format offers to look in all of them. Type **any commander** to look up its EDHREC average deck live, or tap one of **Your other commanders** (legendary creatures you own).
+- Sort by **most owned**, **fewest cards to go**, **cheapest to finish** (what the cards you're missing would cost at each card's cheapest paper printing, from Scryfall; shown on each deck as "$… to finish"), **newest lists first**, or **most played**. Basic lands aren't counted; sideboards count only if you tick **Count sideboards**. Any printing counts; cards that are out in a pull list don't.
+- Open a deck to see every card with how many you have, **which bags they're in**, and the price of each card you're missing. Filter to **Have** or **Missing**, **Copy missing cards** for a shopping list, **Make pull list** to pull what you own (basics left out), or **Start building it** to make it a deck you're building (in My decks): every card is planned, your copies are found where they are and the rest go on your wishlist; nothing moves until you press Pull it all out.
 - A card's page lists the popular decks that play it (**In popular decks**).
 
-The lists are fetched by `scripts/fetch-decks.mjs` when the app is published and every Monday (the deploy workflow's weekly schedule), so they are at most a week old. If a site can't be reached, the previous lists are kept. The app saves the last lists on the device, so they work offline. To get them for local development, run `node scripts/fetch-decks.mjs` (writes `public/decks/popular.json`, takes about 5 minutes).
+The lists (and card prices) are fetched by `scripts/fetch-decks.mjs` every Monday (the deploy workflow's weekly schedule) and on a manual run of the workflow, so they are at most a week old; other deploys republish the last lists. If a site can't be reached, the previous lists are kept. The app saves the last lists on the device, so they work offline. To get them for local development, run `node scripts/fetch-decks.mjs` (writes `public/decks/popular.json`, takes about 25 minutes).
 
 ## The Binder (valuable cards)
 

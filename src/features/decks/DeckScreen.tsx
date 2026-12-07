@@ -10,17 +10,18 @@ import { Icon } from '../../components/Icon';
 import { BagLabel, LocationChip } from '../../components/BagLabel';
 import { useToast } from '../../components/Toast';
 import { deckToText, fetchEdhrecDeck, usePopularDecks, type PopularDeck } from '../../decks/popular';
-import { scoreDeck, type Board, type DeckLine, type OwnedCard } from '../../decks/owned';
+import { costToFinish, scoreDeck, type Board, type DeckLine, type OwnedCard } from '../../decks/owned';
 import { copyText } from '../../lib/clipboard';
 import { nameKey } from '../../lib/text';
-import { OwnedBar, pctText, useOwnedByName } from './shared';
+import { formatMoney } from '../../lib/format';
+import { OwnedBar, pctText, shortDate, useOwnedByName } from './shared';
 
 type Show = 'all' | 'have' | 'missing';
 
 const BOARD_TITLE: Record<Board, string> = { commander: 'Commander', main: 'Main deck', side: 'Sideboard' };
 
 /** The deck from the weekly snapshot, or (for commanders not in it) live from EDHREC. */
-function useDeck(formatId: string, id: string): { deck: PopularDeck | null; source: string; loading: boolean; error: string } {
+function useDeck(formatId: string, id: string): { deck: PopularDeck | null; source: string; loading: boolean; error: string; prices?: Record<string, number> } {
   const { data, loading: snapshotLoading } = usePopularDecks();
   const format = data?.formats.find((f) => f.id === formatId);
   const fromSnapshot = format?.decks.find((d) => d.id === id) ?? null;
@@ -51,7 +52,7 @@ function useDeck(formatId: string, id: string): { deck: PopularDeck | null; sour
         : !deck && !snapshotLoading && formatId !== 'commander'
           ? "This deck isn't in the current lists any more."
           : '';
-  return { deck, source: format?.source ?? 'EDHREC', loading: !deck && !error && (snapshotLoading || liveState === 'loading' || needLive), error };
+  return { deck, prices: data?.prices, source: format?.source ?? 'EDHREC', loading: !deck && !error && (snapshotLoading || liveState === 'loading' || needLive), error };
 }
 
 function Places({ owned }: { owned?: OwnedCard }) {
@@ -71,7 +72,7 @@ function Places({ owned }: { owned?: OwnedCard }) {
   );
 }
 
-function Line({ line, owned }: { line: DeckLine; owned?: OwnedCard }) {
+function Line({ line, owned, price }: { line: DeckLine; owned?: OwnedCard; price?: number }) {
   const full = line.owned >= line.quantity;
   const tone = full ? 'bg-ok/15 text-ok' : line.owned ? 'bg-warn/15 text-warn' : 'bg-raised text-muted';
   return (
@@ -88,6 +89,11 @@ function Line({ line, owned }: { line: DeckLine; owned?: OwnedCard }) {
           </a>
         )}
         {line.basic && <span className="ml-2 text-xs text-muted">basic land</span>}
+        {!full && !line.basic && price !== undefined && (
+          <span className="ml-2 text-xs text-muted" title="Cheapest printing, per Scryfall">
+            {formatMoney(price, 'USD')}
+          </span>
+        )}
         <Places owned={owned} />
       </div>
       <span className={`shrink-0 rounded px-2 py-0.5 text-xs font-semibold tabular-nums ${tone}`} title={`You have ${owned?.quantity ?? 0}`}>
@@ -103,7 +109,7 @@ export default function DeckScreen() {
   const navigate = useNavigate();
   const toast = useToast();
   const owned = useOwnedByName();
-  const { deck, source, loading, error } = useDeck(format, decodeURIComponent(id));
+  const { deck, source, loading, error, prices } = useDeck(format, decodeURIComponent(id));
   const [sideboard, setSideboard] = useSessionState('decks.sideboard', false);
   const [show, setShow] = useState<Show>('all');
   const [busy, setBusy] = useState(false);
@@ -126,6 +132,7 @@ export default function DeckScreen() {
   }
 
   const missingLines = score.lines.filter((l) => l.counted && l.owned < l.quantity);
+  const finish = prices && score.missing ? costToFinish(score, prices) : null;
   const shownLines = score.lines.filter((l) => (show === 'have' ? l.owned > 0 : show === 'missing' ? l.owned < l.quantity && !l.basic : true));
   const boards = (['commander', 'main', 'side'] as Board[]).filter((b) => shownLines.some((l) => l.board === b));
   const count = (b: Board) => score.lines.filter((l) => l.board === b).reduce((s, l) => s + l.quantity, 0);
@@ -179,6 +186,8 @@ export default function DeckScreen() {
             deck.share !== undefined ? `${deck.share}% of the meta` : '',
             deck.count !== undefined ? `${deck.count.toLocaleString()} decks` : '',
             deck.price !== undefined ? `about $${deck.price.toLocaleString()} to buy` : '',
+            finish && finish.cost > 0 ? `${finish.unpriced ? 'at least ' : 'about '}${formatMoney(finish.cost, 'USD')} to finish with your cards` : '',
+            deck.date ? `list from ${shortDate(deck.date)}` : '',
           ]
             .filter(Boolean)
             .join(' · ')}{' '}
@@ -225,7 +234,7 @@ export default function DeckScreen() {
             {shownLines
               .filter((l) => l.board === b)
               .map((l, i) => (
-                <Line key={`${l.name}-${i}`} line={l} owned={owned.get(nameKey(l.name))} />
+                <Line key={`${l.name}-${i}`} line={l} owned={owned.get(nameKey(l.name))} price={prices?.[l.name]} />
               ))}
           </ul>
         </section>

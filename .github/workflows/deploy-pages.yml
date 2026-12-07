@@ -31,14 +31,15 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run test
-      - name: Fetch popular decks (MTGGoldfish, EDHREC)
-        # Keeps the last published lists if a site is down; never fails the deploy.
+      - name: Fetch popular decks (MTGGoldfish, EDHREC, Scryfall prices)
+        # Rebuilt on the weekly run (or a manual run); other runs republish the last lists. Keeps the last
+        # published lists if a site is down; never fails the deploy.
         continue-on-error: true
-        timeout-minutes: 15
+        timeout-minutes: 45
         run: node scripts/fetch-decks.mjs
         env:
           PREVIOUS_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name || 'bagkeeper' }}/decks/popular.json
-          REUSE_PREVIOUS: ${{ github.event_name == 'schedule' && github.event.schedule != '17 9 * * 1' && '1' || '' }}
+          REUSE_PREVIOUS: ${{ (github.event_name == 'push' || (github.event_name == 'schedule' && github.event.schedule != '17 9 * * 1')) && '1' || '' }}
       - name: Fetch precon deck lists (MTGJSON)
         # Rebuilt on the weekly run (or a manual run); other runs republish the last file. Never fails the deploy.
         continue-on-error: true

@@ -17,6 +17,8 @@ export interface PopularDeck {
   count?: number;
   /** Paper price of the whole deck in USD, per MTGGoldfish. */
   price?: number;
+  /** When the sample list was played (YYYY-MM-DD, MTGGoldfish). */
+  date?: string;
   commander?: string[];
   main: DeckCard[];
   side: DeckCard[];
@@ -34,6 +36,8 @@ export interface DeckFormat {
 export interface PopularDecks {
   fetchedAt: number;
   formats: DeckFormat[];
+  /** Cheapest paper price (USD) of each card in the lists, keyed by the name as the lists write it. */
+  prices?: Record<string, number>;
 }
 
 const META_KEY = 'popularDecks';

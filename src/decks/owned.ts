@@ -100,6 +100,27 @@ export function scoreDeck(deck: Pick<PopularDeck, 'commander' | 'main' | 'side'>
   return { have, total, missing: total - have, pct: total ? have / total : 0, lines };
 }
 
+export interface FinishCost {
+  /** USD for the missing copies, at each card's cheapest printing. */
+  cost: number;
+  /** Missing copies with no known price (not in the cost). */
+  unpriced: number;
+}
+
+/** What buying the cards you're missing would cost (counted lines only, so no basics and, unless asked, no sideboard). */
+export function costToFinish(score: Pick<DeckScore, 'lines'>, prices: Record<string, number> | undefined): FinishCost {
+  let cost = 0;
+  let unpriced = 0;
+  for (const l of score.lines) {
+    const need = l.quantity - l.owned;
+    if (!l.counted || need <= 0) continue;
+    const p = prices?.[l.name];
+    if (p === undefined) unpriced += need;
+    else cost += need * p;
+  }
+  return { cost, unpriced };
+}
+
 /** Deck names that use a card, with how many copies. */
 export function decksWithCard(name: string, decks: { format: string; formatName: string; deck: PopularDeck }[]): { format: string; formatName: string; deck: PopularDeck; quantity: number }[] {
   const key = nameKey(name);

@@ -31,6 +31,13 @@ export function OwnedBar({ pct, className = '' }: { pct: number; className?: str
   );
 }
 
+/** "2026-12-01" → "Dec 1" (with the year when it isn't this year). */
+export function shortDate(date: string): string {
+  const d = new Date(`${date}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return date;
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) });
+}
+
 export function pctText(pct: number): string {
   return `${Math.round(pct * 100)}%`;
 }

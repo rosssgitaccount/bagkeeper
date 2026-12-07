@@ -1,6 +1,9 @@
 // Fetches popular decklists into public/decks/popular.json, which the app's Decks screen reads.
-//   - MTGGoldfish metagame: the top archetypes per format, with one sample list each.
+//   - MTGGoldfish metagame: every archetype on each format's full metagame page, with its latest sample
+//     list and that list's date.
 //   - EDHREC: average decks for the most popular commanders.
+//   - Scryfall: the cheapest paper price of every card in those lists (`prices`, keyed by the name as the
+//     list writes it), so the app can work out what finishing a deck would cost.
 // Runs in the deploy workflow (on push and weekly). Requests are spaced out; if a source fails, the
 // previously published data for that format is kept (PREVIOUS_URL), so a bad fetch never empties the screen.
 //
@@ -11,8 +14,8 @@ import { dirname } from 'node:path';
 
 const OUT = 'public/decks/popular.json';
 const PREVIOUS_URL = process.env.PREVIOUS_URL || '';
-const PER_FORMAT = Number(process.env.DECKS_PER_FORMAT || 20);
-const COMMANDERS = Number(process.env.COMMANDERS || 60);
+const PER_FORMAT = Number(process.env.DECKS_PER_FORMAT || 80);
+const COMMANDERS = Number(process.env.COMMANDERS || 150);
 const DELAY_MS = 1200;
 const UA = 'Mozilla/5.0 (compatible; BagkeeperDecks/1.0; weekly personal collection check)';
 
@@ -26,6 +29,15 @@ const GOLDFISH_FORMATS = [
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+
+/** "Deck Date: Dec 1, 2026" on an archetype page → "2026-12-01". */
+function parseDeckDate(html) {
+  const m = html.match(/Deck Date:\s*([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),\s*(\d{4})/);
+  const month = m && MONTHS[m[1].toLowerCase()];
+  return month ? `${m[3]}-${String(month).padStart(2, '0')}-${m[2].padStart(2, '0')}` : undefined;
+}
 
 async function get(url, as = 'text') {
   for (let attempt = 1; attempt <= 3; attempt++) {
@@ -110,7 +122,7 @@ async function goldfishFormat(format, label) {
       if (!list) continue;
       const { main, side } = parseGoldfishList(decodeHtml(list[1]));
       if (!main.length) continue;
-      decks.push({ id: t.slug, name: t.name, url: `https://www.mtggoldfish.com/archetype/${t.slug}`, share: t.share, count: t.count, price: t.price, main, side });
+      decks.push({ id: t.slug, name: t.name, url: `https://www.mtggoldfish.com/archetype/${t.slug}`, share: t.share, count: t.count, price: t.price, date: parseDeckDate(page), main, side });
     } catch (err) {
       console.warn(`  skipped ${t.slug}: ${err.message}`);
     }
@@ -145,6 +157,80 @@ async function edhrec() {
   }
   console.log(`Commander: ${decks.length} decks`);
   return { id: 'commander', name: 'Commander', source: 'EDHREC', sourceUrl: 'https://edhrec.com/commanders', fetchedAt: Date.now(), decks };
+}
+
+// Scryfall asks for 50-100 ms between requests, and limits searches more tightly.
+const SCRYFALL_DELAY_MS = 150;
+const SEARCH_DELAY_MS = 700;
+
+async function scryfall(path, body) {
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    await sleep(path.startsWith('/cards/search') ? SEARCH_DELAY_MS : SCRYFALL_DELAY_MS);
+    const res = await fetch(`https://api.scryfall.com${path}`, {
+      method: body ? 'POST' : 'GET',
+      headers: { 'User-Agent': 'BagkeeperDecks/1.0', Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (res.status === 404) return null;
+    if (res.ok) return res.json();
+    if (attempt === 4) throw new Error(`Scryfall ${path.slice(0, 60)}: HTTP ${res.status}`);
+    await sleep(Math.max(Number(res.headers.get('retry-after')) * 1000 || 0, 3000 * attempt));
+  }
+  return null;
+}
+
+const usd = (c) => {
+  const p = Number(c?.prices?.usd ?? c?.prices?.usd_foil ?? c?.prices?.usd_etched);
+  return Number.isFinite(p) && p > 0 ? p : undefined;
+};
+const low = (s) => s.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '');
+
+/** Cheapest paper price (USD) of every card name in the lists, keyed by the name as written. */
+async function cardPrices(formats) {
+  const names = new Set();
+  for (const f of formats) for (const d of f.decks) for (const n of [...(d.commander ?? []), ...d.main.map((c) => c[1]), ...d.side.map((c) => c[1])]) names.add(n);
+  const list = [...names];
+  // 1. Name → oracle id (and the default printing's price as a fallback).
+  const oracleOf = new Map();
+  const fallback = new Map();
+  for (let i = 0; i < list.length; i += 75) {
+    const batch = list.slice(i, i + 75);
+    const res = await scryfall('/cards/collection', { identifiers: batch.map((name) => ({ name: name.split(' // ')[0] })) });
+    const byName = new Map();
+    for (const c of res?.data ?? []) {
+      byName.set(low(c.name), c);
+      for (const face of c.card_faces ?? []) byName.set(low(face.name), c);
+    }
+    for (const name of batch) {
+      const c = byName.get(low(name)) ?? byName.get(low(name.split(' // ')[0]));
+      if (!c?.oracle_id) continue;
+      oracleOf.set(name, c.oracle_id);
+      if (usd(c) !== undefined) fallback.set(c.oracle_id, usd(c));
+    }
+  }
+  // 2. Each card's cheapest paper printing.
+  const cheapest = new Map();
+  const ids = [...new Set(oracleOf.values())];
+  for (let i = 0; i < ids.length; i += 20) {
+    const q = `(${ids.slice(i, i + 20).map((id) => `oracleid:${id}`).join(' or ')}) prefer:usd-low game:paper`;
+    let url = `/cards/search?q=${encodeURIComponent(q)}`;
+    try {
+      while (url) {
+        const page = await scryfall(url);
+        for (const c of page?.data ?? []) if (usd(c) !== undefined) cheapest.set(c.oracle_id, usd(c));
+        url = page?.has_more && page.next_page ? page.next_page.replace('https://api.scryfall.com', '') : '';
+      }
+    } catch (err) {
+      console.warn(`  cheapest printings: ${err.message}`); // those cards keep the default printing's price
+    }
+  }
+  const prices = {};
+  for (const [name, id] of oracleOf) {
+    const p = cheapest.get(id) ?? fallback.get(id);
+    if (p !== undefined) prices[name] = Math.round(p * 100) / 100;
+  }
+  console.log(`Prices: ${Object.keys(prices).length} of ${list.length} cards`);
+  return prices;
 }
 
 async function previous() {
@@ -187,8 +273,14 @@ async function main() {
       formats.push(prevById.get(id));
     }
   }
+  let prices = prev.prices ?? {};
+  try {
+    prices = { ...prices, ...(await cardPrices(formats)) };
+  } catch (err) {
+    console.warn(`prices failed, keeping the previous ones: ${err.message}`);
+  }
   await mkdir(dirname(OUT), { recursive: true });
-  await writeFile(OUT, JSON.stringify({ fetchedAt: Date.now(), formats }));
+  await writeFile(OUT, JSON.stringify({ fetchedAt: Date.now(), formats, prices }));
   console.log(`Wrote ${OUT}: ${formats.map((f) => `${f.name} ${f.decks.length}`).join(', ')}`);
 }
 

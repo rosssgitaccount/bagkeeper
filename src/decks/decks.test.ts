@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { cubeCobraId } from './cube';
 import type { CachedCard, Entry } from '../db/types';
-import { decksWithCard, ownedByName, scoreDeck } from './owned';
+import { costToFinish, decksWithCard, ownedByName, scoreDeck } from './owned';
 import { deckToText, edhrecSlug, parseEdhrecAverage, type PopularDeck } from './popular';
 
 function card(id: string, name: string): CachedCard {
@@ -66,6 +66,15 @@ describe('deck ownership', () => {
     expect([on.have, on.total]).toEqual([4, 9]);
     // All 3 Bolts went to the main deck's 4.
     expect(on.lines.find((l) => l.board === 'side' && l.name === 'Lightning Bolt')?.owned).toBe(0);
+  });
+
+  it('prices the missing copies of counted cards, noting the ones without a price', () => {
+    const prices = { 'Lightning Bolt': 1, 'Fable of the Mirror-Breaker': 20, Mountain: 0.1 };
+    // Main deck: 1 Bolt + 1 Fable missing; basics aren't counted.
+    expect(costToFinish(scoreDeck(deck, owned, { sideboard: false, basics: false }), prices)).toEqual({ cost: 21, unpriced: 0 });
+    // With the sideboard: 1 more Bolt and 2 Counterspells with no price.
+    expect(costToFinish(scoreDeck(deck, owned, { sideboard: true, basics: false }), prices)).toEqual({ cost: 22, unpriced: 2 });
+    expect(costToFinish(scoreDeck(deck, owned, { sideboard: false, basics: false }), undefined)).toEqual({ cost: 0, unpriced: 2 });
   });
 
   it('finds decks that play a card', () => {
