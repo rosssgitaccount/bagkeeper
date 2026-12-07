@@ -67,7 +67,7 @@ export default function PullListScreen() {
     <div>
       <PageHeader title={list.name} back={() => navigate('/pull')} />
       <div className="card mb-4 flex flex-col gap-3 p-3">
-        <ProgressBar value={pulledCards} max={totalCards} label={`Pulled · ${list.picks.length} picks across ${groups.length} location${groups.length === 1 ? '' : 's'}`} />
+        <ProgressBar value={pulledCards} max={totalCards} label={`Pulled so far · ${list.picks.length} pick${list.picks.length === 1 ? '' : 's'} across ${groups.length} location${groups.length === 1 ? '' : 's'}`} />
         <div className="flex flex-wrap gap-2 text-sm">
           <span>
             <strong>{totalCards}</strong> found
