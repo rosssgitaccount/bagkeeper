@@ -73,6 +73,7 @@ export const NAV: NavSection[] = [
     items: [
       { to: '/stats', label: 'Overview', icon: 'chart', hint: 'Value over time, totals, colors, top cards', match: ['/stats'] },
       { to: '/prices', label: 'Price changes', icon: 'trend', hint: 'What went up or down, and what to binder', match: ['/prices'] },
+      { to: '/spares', label: 'Spares', icon: 'cards', hint: 'Extra copies to trade or sell', match: ['/spares'] },
     ],
   },
   {

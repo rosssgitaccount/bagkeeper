@@ -252,6 +252,10 @@ While the app is open and online, Bagkeeper updates the prices of every card you
 - After each daily update you get a message when a card **crosses** the binder amount (either way), and when cards went up by $1 or more, with a button to the right list.
 - The history starts with the prices saved when your cards were added, so the first update already shows changes. **Update now** fetches prices that are more than 20 hours old.
 
+## Spares
+
+**Insights → Spares** lists copies beyond the ones you keep, for a trade binder, a sale or a friend. Copies in decks and cubes are in use and copies planned for decks you're building are set aside; of the rest you keep the most valuable ones (**Keep** none, 1, 2 or 4 of each card) and the cheapest are spare. Each card shows how many are spare out of how many you own (in decks, planned, kept) and where the spare copies are, with set, finish, language and price. Choose a minimum price per copy, include basic lands or not, filter by name; **Copy list** gives "3 Sol Ring · $1.20" lines for a trade post.
+
 ## Wishlist
 
 **Wishlist** (sidebar, or More) keeps the cards you're looking for (plus, grouped by deck, the cards still to get for decks you're building), handy at a store: tap **Add a card**, pick the printing, finish, language and how many (and a note, like a price limit), or tap **Want** on any card's page. The list shows today's prices and the total, can be searched, and **Copy list** copies it as text (**Export .txt** saves it as a file).
