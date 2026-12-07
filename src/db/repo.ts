@@ -672,14 +672,17 @@ export async function removeWishes(ids: string[]): Promise<void> {
  * You got it: the wish becomes a card you own. Planned in a binder: it goes into that pocket; otherwise
  * into the Inbox (to bag like any new card).
  */
-export async function fulfillWish(id: string, quantity?: number): Promise<'binder' | 'inbox' | 'deck' | null> {
-  const e = await db.entries.get(id);
-  if (!e || e.locationType !== 'wish') return null;
+export async function fulfillWish(id: string, quantity?: number, got?: { scryfallId: string; finish: Entry['finish'] }): Promise<'binder' | 'inbox' | 'deck' | null> {
+  const found = await db.entries.get(id);
+  if (!found || found.locationType !== 'wish') return null;
+  // "Any printing" wishes: the printing you actually got.
+  const e = got ? { ...found, scryfallId: got.scryfallId, finish: got.finish } : found;
   const deck = e.locationId !== WISHLIST_ID ? await db.pullLists.get(e.locationId) : undefined;
   if (deck) {
     // Bought for a deck you're building: it goes straight into the deck (and off the plan).
     const qty = Math.max(1, Math.min(quantity ?? e.quantity, e.quantity));
     await write(async (w) => {
+      // (Arriving in the deck takes it off the plan, whichever printing it is.)
       await addToLocation(w, { scryfallId: e.scryfallId, finish: e.finish, condition: e.condition, language: e.language, tags: [] }, qty, 'out', deck.id);
       if (deck.status !== 'active') await w.put('pullLists', { ...deck, status: 'active' as const });
     }, { label: `Got a card for ${deck.name}`, kind: 'add' });

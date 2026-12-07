@@ -11,6 +11,7 @@ import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import { undoLast } from '../../db/write';
 import { copyText } from '../../lib/clipboard';
+import { GotWhichDialog } from '../wishlist/GotWhichDialog';
 import { resolveDecklist } from '../../decks/resolve';
 import { formatMoney, unitPrice } from '../../lib/format';
 import { cardType, TYPE_ORDER } from '../../decks/building';
@@ -60,7 +61,15 @@ export function PlanCardsForm({ deck, onDone }: { deck: PullList; onDone?: () =>
 export function PlannedCards({ deck, planned, commanders = [] }: { deck: PullList; planned: Entry[]; commanders?: string[] }) {
   const { cards, coverage, settings, index } = useCollection();
   const toast = useToast();
+  const [gotWhich, setGotWhich] = useState<Entry | null>(null);
   const itemById = useMemo(() => new Map(index.items.map((i) => [i.entry.id, i])), [index]);
+  /** You got a planned card: it goes straight into the deck (planned as any printing: say which one first). */
+  const gotOne = async (e: Entry, got?: { scryfallId: string; finish: Entry['finish'] }) => {
+    if (e.anyPrinting && !got) return setGotWhich(e);
+    await fulfillWish(e.id, 1, got);
+    const name = cards.get(got?.scryfallId ?? e.scryfallId)?.name ?? 'The card';
+    toast.show({ message: `✓ ${name} added to ${deck.name}`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+  };
   const rows = useMemo(
     () =>
       planned
@@ -172,10 +181,8 @@ export function PlannedCards({ deck, planned, commanders = [] }: { deck: PullLis
                   {cov.short > 0 && (
                     <button
                       className="btn btn-sm"
-                      onClick={async () => {
-                        await fulfillWish(e.id, 1);
-                        toast.show({ message: `✓ ${name} added to ${deck.name}`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
-                      }}
+                      onClick={() => gotOne(e)}
+                      title={e.anyPrinting ? 'You got one: say which printing, and it goes into the deck' : 'You got one: it goes into the deck'}
                     >
                       <Icon name="check" size={16} /> Got one
                     </button>
@@ -207,6 +214,18 @@ export function PlannedCards({ deck, planned, commanders = [] }: { deck: PullLis
       </ul>
       </div>
       ))}
+      {gotWhich && (
+        <GotWhichDialog
+          e={gotWhich}
+          card={cards.get(gotWhich.scryfallId)}
+          onClose={() => setGotWhich(null)}
+          onConfirm={async (scryfallId, finish) => {
+            const e = gotWhich;
+            setGotWhich(null);
+            await gotOne(e, { scryfallId, finish });
+          }}
+        />
+      )}
     </section>
   );
 }

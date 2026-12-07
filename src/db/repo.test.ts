@@ -859,6 +859,15 @@ describe('decks you are building', () => {
     expect(inDeck.map((e) => e.scryfallId).sort()).toEqual(['sol2', 'study']);
     expect((await entriesAt('wish', deck.id)).map((e) => e.scryfallId)).toEqual(['sol1']);
 
+    // "Got one" saying which printing you got (planned as any printing): that printing goes in, the plan
+    // loses one copy, and it's one undo step.
+    const lastSol = (await entriesAt('wish', deck.id))[0];
+    expect(await fulfillWish(lastSol.id, 1, { scryfallId: 'sol2', finish: 'foil' })).toBe('deck');
+    expect(await entriesAt('wish', deck.id)).toHaveLength(0);
+    expect((await entriesAt('out', deck.id)).find((e) => e.finish === 'foil')).toMatchObject({ scryfallId: 'sol2', quantity: 1 });
+    await undoLast();
+    expect((await entriesAt('wish', deck.id)).map((e) => [e.scryfallId, e.quantity])).toEqual([['sol1', 1]]);
+
     // A paper deck (not building) still adds its cards as owned, in the deck.
     const paper = await createDeck({ name: 'Paper', decklist: '1 Rhystic Study', cards: [{ fields: fields('study'), quantity: 1 }] });
     expect(await entriesAt('out', paper.id)).toHaveLength(1);
