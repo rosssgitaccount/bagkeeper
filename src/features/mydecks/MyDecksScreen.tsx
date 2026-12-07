@@ -215,6 +215,11 @@ export default function MyDecksScreen({ cubes }: { cubes?: boolean }) {
                     )}
                   </div>
                 </div>
+                {planned > 0 && planned > toGet && (
+                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${toGet ? 'bg-raised text-muted' : 'bg-ok/15 text-ok'}`} title={toGet ? 'Planned cards you own, ready to pull' : 'You own every planned card'}>
+                    {toGet ? `${planned - toGet} ready` : 'Ready to pull'}
+                  </span>
+                )}
                 <Icon name="next" className="text-muted" />
               </Link>
             </li>

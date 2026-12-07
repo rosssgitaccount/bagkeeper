@@ -1553,7 +1553,7 @@ export async function planDeckCards(deckId: string, cards: DeckCardInput[]): Pro
 }
 
 /** Adds new copies (not from the bags) to a deck. */
-export async function addCardsToDeck(deckId: string, cards: DeckCardInput[]): Promise<number> {
+export async function addCardsToDeck(deckId: string, cards: DeckCardInput[], missing: PullList['missing'] = []): Promise<number> {
   const deck = await db.pullLists.get(deckId);
   if (!deck) throw new Error('Deck not found');
   let n = 0;
@@ -1563,7 +1563,7 @@ export async function addCardsToDeck(deckId: string, cards: DeckCardInput[]): Pr
       await addToLocation(w, c.fields, c.quantity, 'out', deckId);
       n += c.quantity;
     }
-    await w.put('pullLists', { ...deck, status: 'active' as const });
+    await w.put('pullLists', { ...deck, status: 'active' as const, ...(missing.length ? { missing: [...(deck.missing ?? []), ...missing] } : {}) });
   }, { label: `Add ${cards.length === 1 ? '1 card' : `${cards.length} cards`} to ${deck.name}`, kind: 'import' });
   return n;
 }

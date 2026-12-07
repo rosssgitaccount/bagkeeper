@@ -92,8 +92,7 @@ function AddNewCards({ deck }: { deck: PullList }) {
     setProgress({ done: 0, total: 0 });
     try {
       const r = await resolveDecklist(text, (done, total) => setProgress({ done, total }));
-      const n = await addCardsToDeck(deck.id, r.cards);
-      if (r.unresolved.length) await updateDeck(deck.id, { missing: [...deck.missing, ...r.unresolved] });
+      const n = await addCardsToDeck(deck.id, r.cards, r.unresolved);
       setText('');
       toast.show({ message: `Added ${n} card${n === 1 ? '' : 's'}${r.unresolved.length ? `; not recognised: ${r.unresolved.map((u) => u.name).join(', ')}` : ''}`, tone: r.unresolved.length ? 'warn' : 'success' });
     } catch (e) {
