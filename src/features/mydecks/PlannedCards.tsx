@@ -14,7 +14,7 @@ import { copyText } from '../../lib/clipboard';
 import { GotWhichDialog } from '../wishlist/GotWhichDialog';
 import { resolveDecklist } from '../../decks/resolve';
 import { formatMoney, unitPrice } from '../../lib/format';
-import { cardType, TYPE_ORDER } from '../../decks/building';
+import { cardType, elsewhereText, TYPE_ORDER } from '../../decks/building';
 import { isCube } from '../../decks/cube';
 import { frontFace, nameKey } from '../../lib/text';
 
@@ -59,7 +59,11 @@ export function PlanCardsForm({ deck, onDone }: { deck: PullList; onDone?: () =>
  * and ones still to get (on your wishlist; "Got it" puts the new card straight into the deck).
  */
 export function PlannedCards({ deck, planned, commanders = [] }: { deck: PullList; planned: Entry[]; commanders?: string[] }) {
-  const { cards, coverage, settings, index } = useCollection();
+  const { cards, coverage, settings, index, pullLists } = useCollection();
+  const deckName = useMemo(() => {
+    const names = new Map(pullLists.map((p) => [p.id, p.name]));
+    return (id: string) => names.get(id) ?? 'another deck';
+  }, [pullLists]);
   const toast = useToast();
   const [gotWhich, setGotWhich] = useState<Entry | null>(null);
   const itemById = useMemo(() => new Map(index.items.map((i) => [i.entry.id, i])), [index]);
@@ -73,7 +77,7 @@ export function PlannedCards({ deck, planned, commanders = [] }: { deck: PullLis
   const rows = useMemo(
     () =>
       planned
-        .map((e) => ({ e, card: cards.get(e.scryfallId), cov: coverage.get(e.id) ?? { covered: 0, short: e.quantity, spares: [] } }))
+        .map((e) => ({ e, card: cards.get(e.scryfallId), cov: coverage.get(e.id) ?? { covered: 0, short: e.quantity, spares: [], elsewhere: [] } }))
         .sort((a, b) => (a.card?.name ?? '').localeCompare(b.card?.name ?? '')),
     [planned, cards, coverage],
   );
@@ -88,6 +92,8 @@ export function PlannedCards({ deck, planned, commanders = [] }: { deck: PullLis
   }, [rows, deck, commanders]);
   const toGet = rows.reduce((s, r) => s + r.cov.short, 0);
   const owned = rows.reduce((s, r) => s + r.cov.covered, 0);
+  // Still to get here, though you own copies: they're in, or set aside for, other decks.
+  const busy = rows.reduce((s, r) => s + (r.cov.short > 0 ? Math.min(r.cov.short, r.cov.elsewhere.reduce((t, x) => t + x.quantity, 0)) : 0), 0);
   const cost = rows.reduce((s, r) => s + (unitPrice(r.card, r.e.finish, settings) ?? 0) * r.cov.short, 0);
 
   const take = async (spare: Entry, name: string, later: boolean) => {
@@ -113,7 +119,7 @@ export function PlannedCards({ deck, planned, commanders = [] }: { deck: PullLis
             <Link to="/wishlist" className="text-accent underline">
               wishlist
             </Link>
-            .
+            .{busy > 0 && <> {busy === 1 ? '1 of them is' : `${busy} of them are`} yours, but in or planned for other decks.</>}
           </>
         ) : (
           'Nothing left to get.'
@@ -144,6 +150,9 @@ export function PlannedCards({ deck, planned, commanders = [] }: { deck: PullLis
           const spare = cov.covered > 0 ? cov.spares.find((x) => !x.pendingMove) : undefined;
           const queued = cov.spares.some((x) => x.pendingMove?.destType === 'out' && x.pendingMove.destId === deck.id);
           const spareItem = spare ? itemById.get(spare.id) : undefined;
+          const elsewhere = cov.short > 0 ? elsewhereText(cov, deck.id, deckName) : '';
+          // Your copy is set aside for another deck's plan but still in a bag: you can use it here instead.
+          const claimedSpare = cov.short > 0 && !spare && cov.elsewhere.some((x) => x.kind === 'planned') ? cov.spares.find((x) => !x.pendingMove) : undefined;
           return (
             <li key={e.id} className="flex items-start gap-3 px-3 py-2">
               <span className="w-6 shrink-0 pt-1 text-right font-semibold tabular-nums">{e.quantity}</span>
@@ -163,7 +172,21 @@ export function PlannedCards({ deck, planned, commanders = [] }: { deck: PullLis
                       {cov.covered === e.quantity ? 'You own it' : `You own ${cov.covered}`}
                     </span>
                   )}
-                  {cov.short > 0 && <span className="rounded bg-warn/15 px-1.5 py-0.5 font-semibold text-warn">{cov.short === e.quantity ? 'To get' : `${cov.short} to get`} · {formatMoney(unitPrice(card, e.finish, settings), settings.currency)}</span>}
+                  {cov.short > 0 && elsewhere && (
+                    <span className="rounded bg-accent/15 px-1.5 py-0.5 font-semibold text-accent" title="You own it, but not to spare: each copy counts for one deck (older decks first)">
+                      Yours: {elsewhere}
+                    </span>
+                  )}
+                  {cov.short > 0 &&
+                    (elsewhere ? (
+                      <span className="text-muted">
+                        {cov.short === e.quantity ? 'another' : `${cov.short} more`} · {formatMoney(unitPrice(card, e.finish, settings), settings.currency)}
+                      </span>
+                    ) : (
+                      <span className="rounded bg-warn/15 px-1.5 py-0.5 font-semibold text-warn">
+                        {cov.short === e.quantity ? 'To get' : `${cov.short} to get`} · {formatMoney(unitPrice(card, e.finish, settings), settings.currency)}
+                      </span>
+                    ))}
                   {spareItem && (spareItem.entry.locationType === 'bag' ? <BagLabel size="sm" label={spareItem.locationLabel} /> : <LocationChip label={spareItem.locationLabel} />)}
                   {queued && <span className="text-muted">move in Tasks</span>}
                 </div>
@@ -177,6 +200,11 @@ export function PlannedCards({ deck, planned, commanders = [] }: { deck: PullLis
                         As a task
                       </button>
                     </>
+                  )}
+                  {claimedSpare && (
+                    <button className="btn btn-sm btn-ghost" onClick={() => take(claimedSpare, name, false)} title={`Move your ${name} from ${itemById.get(claimedSpare.id)?.locationLabel ?? 'your collection'} into ${deck.name} now (the other deck then needs one)`}>
+                      Use it here
+                    </button>
                   )}
                   {cov.short > 0 && (
                     <button

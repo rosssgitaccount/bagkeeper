@@ -22,7 +22,7 @@ import { CubeGrid, useDeviceState, type GridSize, type PlanInfo } from './CubeGr
 import { UseCopiesDialog } from './UseCopiesDialog';
 import { PullIntoDialog } from '../pull/PullIntoDialog';
 import { resolveDecklist } from '../../decks/resolve';
-import { cardType, TYPE_ORDER } from '../../decks/building';
+import { cardType, elsewhereText, TYPE_ORDER } from '../../decks/building';
 import { AddCardsBox } from './AddCardsBox';
 import { DeckStatsPanel } from './DeckStatsPanel';
 import { BrowseForDeck } from './BrowseForDeck';
@@ -183,7 +183,7 @@ export default function DeckDetailScreen() {
     const cov = coverage.get(wish.id);
     const tasked = !!cov?.spares.some((s) => s.pendingMove?.destType === 'out' && s.pendingMove.destId === id);
     const spare = cov?.spares.find((s) => !s.pendingMove) ?? cov?.spares[0];
-    return { yours: cov?.covered ?? 0, where: spare ? itemById.get(spare.id)?.locationLabel : undefined, tasked };
+    return { yours: cov?.covered ?? 0, where: spare ? itemById.get(spare.id)?.locationLabel : undefined, tasked, elsewhere: elsewhereText(cov, id, (d) => pullLists.find((p) => p.id === d)?.name ?? 'another deck') || undefined };
   };
   // Your own copies that could go in now (not already waiting in Tasks).
   const usable = planned.reduce((t, w) => {

@@ -98,7 +98,8 @@ export function matchDecklist(lines: TextLine[], inventory: InventoryItem[], opt
       candidates = candidates.filter(
         (i) => i.setCode === line.setCode && (!line.collectorNumber || (i.collectorNumber ?? '').toLowerCase() === line.collectorNumber.toLowerCase()),
       );
-      if (line.finish) candidates = candidates.filter((i) => i.finish === line.finish);
+      // A line that asks for a foil wants a foil; a plain line takes a foil of that printing when there's no plain one.
+      if (line.finish && line.finish !== 'nonfoil') candidates = candidates.filter((i) => i.finish === line.finish);
     }
     candidates.sort((a, b) => {
       const fa = line.finish ? Number(a.finish === line.finish) : Number(a.finish === 'nonfoil');

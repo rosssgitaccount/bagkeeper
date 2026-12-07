@@ -2,6 +2,28 @@ import { useMemo } from 'react';
 import { useCollection } from '../../db/hooks';
 import type { Entry } from '../../db/types';
 import { ownedByName, type OwnedCard, type PlaceInfo } from '../../decks/owned';
+import { nameKey } from '../../lib/text';
+
+/** Your copies that are in decks and cubes (they don't count as yours to build with), per card name. */
+export function useInDecksByName(): Map<string, { id: string; name: string; quantity: number }[]> {
+  const { entries, cards, pullLists } = useCollection();
+  return useMemo(() => {
+    const decks = new Map(pullLists.filter((p) => p.kind === 'deck').map((p) => [p.id, p.name]));
+    const out = new Map<string, { id: string; name: string; quantity: number }[]>();
+    for (const e of entries) {
+      if (e.locationType !== 'out' || e.quantity <= 0 || !decks.has(e.locationId)) continue;
+      const card = cards.get(e.scryfallId);
+      if (!card) continue;
+      const k = nameKey(card.name);
+      const list = out.get(k) ?? [];
+      const same = list.find((d) => d.id === e.locationId);
+      if (same) same.quantity += e.quantity;
+      else list.push({ id: e.locationId, name: decks.get(e.locationId)!, quantity: e.quantity });
+      out.set(k, list);
+    }
+    return out;
+  }, [entries, cards, pullLists]);
+}
 
 /** Your copies per card name, with the bags they're in. */
 export function useOwnedByName(): Map<string, OwnedCard> {

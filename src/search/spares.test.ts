@@ -8,7 +8,7 @@ describe('Spares', () => {
   it('keeps the most valuable free copies, skips deck copies and copies planned for decks', () => {
     const items = [item('deck', 'out', 2, 1), item('cheap', 'bag', 3, 1, 2), item('nice', 'binder', 1, 9, 1)];
     const wishes = [{ id: 'w', scryfallId: 'c' }] as never;
-    const coverage = new Map([['w', { covered: 1, short: 0, spares: [] }]]);
+    const coverage = new Map([['w', { covered: 1, short: 0, spares: [], elsewhere: [] }]]);
     const priceOf = (i: { entry: { price: number } }) => i.entry.price;
     const [r] = findSpares(items, wishes, coverage, new Map([['c', card]]), 1, priceOf as never);
     // 4 free copies: 1 for the planned deck, 1 kept (the $9 one), 2 spare (the $1 ones).

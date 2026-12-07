@@ -8,7 +8,7 @@ import type { Entry } from '../../db/types';
 import { SECTIONS, sectionOf } from '../../decks/draft';
 
 /** For a planned card: how many of your own copies cover it, where one is, and whether it's waiting in Tasks. */
-export type PlanInfo = (wish: Entry) => { yours: number; where?: string; tasked: boolean };
+export type PlanInfo = (wish: Entry) => { yours: number; where?: string; tasked: boolean; elsewhere?: string };
 
 export type GridSize = 'S' | 'M' | 'L' | 'XL';
 export const GRID_SIZES: { value: GridSize; label: string; px: number }[] = [
@@ -42,6 +42,7 @@ export function planStatus(i: SearchItem, planInfo?: PlanInfo): { faded: boolean
   if (i.entry.locationType !== 'wish') return null;
   const p = planInfo?.(i.entry) ?? { yours: 0, tasked: false };
   const q = i.entry.quantity;
+  if (!p.yours && p.elsewhere) return { faded: true, text: `Yours · ${p.elsewhere}`, title: `Yours, but not to spare: ${p.elsewhere}` };
   if (!p.yours) return { faded: true, text: 'To get', title: 'Not in your collection yet (on your wishlist)' };
   const text = p.tasked ? 'In Tasks' : p.yours >= q ? `Yours${p.where ? ` · ${p.where}` : ''}` : `${p.yours} of ${q} yours`;
   return { faded: false, text, title: p.tasked ? `Yours, waiting in Tasks to move in${p.where ? ` from ${p.where}` : ''}` : `Yours${p.where ? `, in ${p.where}` : ''}: not moved in yet` };

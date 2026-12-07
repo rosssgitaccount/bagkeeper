@@ -14,7 +14,7 @@ import { costToFinish, scoreDeck, type Board, type DeckLine, type OwnedCard } fr
 import { copyText } from '../../lib/clipboard';
 import { nameKey } from '../../lib/text';
 import { formatMoney, plural } from '../../lib/format';
-import { OwnedBar, pctText, shortDate, useOwnedByName } from './shared';
+import { OwnedBar, pctText, shortDate, useInDecksByName, useOwnedByName } from './shared';
 
 type Show = 'all' | 'have' | 'missing';
 
@@ -72,7 +72,7 @@ function Places({ owned }: { owned?: OwnedCard }) {
   );
 }
 
-function Line({ line, owned, price }: { line: DeckLine; owned?: OwnedCard; price?: number }) {
+function Line({ line, owned, price, inDecks }: { line: DeckLine; owned?: OwnedCard; price?: number; inDecks?: { id: string; name: string; quantity: number }[] }) {
   const full = line.owned >= line.quantity;
   const tone = full ? 'bg-ok/15 text-ok' : line.owned ? 'bg-warn/15 text-warn' : 'bg-raised text-muted';
   return (
@@ -95,6 +95,20 @@ function Line({ line, owned, price }: { line: DeckLine; owned?: OwnedCard; price
           </span>
         )}
         <Places owned={owned} />
+        {!full && !!inDecks?.length && (
+          <div className="mt-1 text-xs text-muted" title="Copies in your decks and cubes don't count here: they'd have to come out of that deck">
+            Yours, in{' '}
+            {inDecks.map((d, n) => (
+              <span key={d.id}>
+                {n > 0 && ', '}
+                <Link to={`/my-decks/${d.id}`} className="text-accent underline">
+                  {d.name}
+                </Link>
+                {d.quantity > 1 && ` ×${d.quantity}`}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
       <span className={`shrink-0 rounded px-2 py-0.5 text-xs font-semibold tabular-nums ${tone}`} title={`You have ${owned?.quantity ?? 0}`}>
         {full ? <Icon name="check" size={12} className="-mt-0.5 mr-0.5 inline" /> : null}
@@ -109,6 +123,7 @@ export default function DeckScreen() {
   const navigate = useNavigate();
   const toast = useToast();
   const owned = useOwnedByName();
+  const inDecks = useInDecksByName();
   const { deck, source, loading, error, prices } = useDeck(format, decodeURIComponent(id));
   const [sideboard, setSideboard] = useSessionState('decks.sideboard', false);
   const [show, setShow] = useState<Show>('all');
@@ -234,7 +249,7 @@ export default function DeckScreen() {
             {shownLines
               .filter((l) => l.board === b)
               .map((l, i) => (
-                <Line key={`${l.name}-${i}`} line={l} owned={owned.get(nameKey(l.name))} price={prices?.[l.name]} />
+                <Line key={`${l.name}-${i}`} line={l} owned={owned.get(nameKey(l.name))} price={prices?.[l.name]} inDecks={inDecks.get(nameKey(l.name))} />
               ))}
           </ul>
         </section>

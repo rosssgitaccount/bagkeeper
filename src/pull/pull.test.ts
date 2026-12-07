@@ -179,3 +179,12 @@ describe('Copy preference', () => {
     expect(r.picks.map((p) => p.sourceEntryId)).toEqual(['en']);
   });
 });
+
+describe('exact printings and foils', () => {
+  it('takes a foil of the named printing when there is no plain one, but a foil line wants a foil', () => {
+    const items = [inv('Hinterland Harbor', 1, 1, 1, 1, { setCode: 'dom', collectorNumber: '240', finish: 'foil' })];
+    expect(matchDecklist(lines('1 Hinterland Harbor (DOM) 240'), items, { ...opts, exactPrinting: true }).missing).toEqual([]);
+    const plain = [inv('Hinterland Harbor', 1, 1, 1, 2, { setCode: 'dom', collectorNumber: '240' })];
+    expect(matchDecklist(lines('1 Hinterland Harbor (DOM) 240 *F*'), plain, { ...opts, exactPrinting: true }).missing).toEqual([{ quantity: 1, name: 'Hinterland Harbor' }]);
+  });
+});

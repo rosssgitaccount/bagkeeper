@@ -11,6 +11,11 @@ export interface PlanCoverage {
   short: number;
   /** Your spare copies (stacks) of the card, best first: the exact printing, then any printing. */
   spares: Entry[];
+  /**
+   * Why copies you own don't count for this plan, when some are still to get: copies set aside for
+   * other decks' plans (older decks come first), and copies already in decks or cubes.
+   */
+  elsewhere: { deckId: string; quantity: number; kind: 'planned' | 'in' }[];
 }
 
 /** Card identity for matching any printing: oracle id, else the front-face name. */
@@ -34,6 +39,17 @@ export function planCoverage(wishes: Entry[], owned: Entry[], cards: Map<string,
     spareByKey.set(k, [...(spareByKey.get(k) ?? []), e]);
   }
   const left = new Map([...spareByKey].map(([k, list]) => [k, list.reduce((s, e) => s + e.quantity, 0)]));
+  // Copies in decks and cubes, per card.
+  const inDecks = new Map<string, Map<string, number>>();
+  for (const e of owned) {
+    if (e.locationType !== 'out' || !deckOrder.has(e.locationId) || e.quantity <= 0) continue;
+    const k = cardKey(cards.get(e.scryfallId));
+    const m = inDecks.get(k) ?? new Map<string, number>();
+    m.set(e.locationId, (m.get(e.locationId) ?? 0) + e.quantity);
+    inDecks.set(k, m);
+  }
+  // Spare copies set aside so far, per card and deck.
+  const claimed = new Map<string, Map<string, number>>();
   const out = new Map<string, PlanCoverage>();
   for (const w of planned) {
     const k = cardKey(cards.get(w.scryfallId));
@@ -41,9 +57,30 @@ export function planCoverage(wishes: Entry[], owned: Entry[], cards: Map<string,
     const covered = Math.min(free, w.quantity);
     left.set(k, free - covered);
     const spares = [...(spareByKey.get(k) ?? [])].sort((a, b) => Number(b.scryfallId === w.scryfallId) - Number(a.scryfallId === w.scryfallId) || Number(!!a.pendingMove) - Number(!!b.pendingMove));
-    out.set(w.id, { covered, short: w.quantity - covered, spares });
+    const elsewhere: PlanCoverage['elsewhere'] = [];
+    if (covered < w.quantity) {
+      for (const [deckId, quantity] of claimed.get(k) ?? []) elsewhere.push({ deckId, quantity, kind: 'planned' });
+      for (const [deckId, quantity] of inDecks.get(k) ?? []) elsewhere.push({ deckId, quantity, kind: 'in' });
+    }
+    if (covered) {
+      const m = claimed.get(k) ?? new Map<string, number>();
+      m.set(w.locationId, (m.get(w.locationId) ?? 0) + covered);
+      claimed.set(k, m);
+    }
+    out.set(w.id, { covered, short: w.quantity - covered, spares, elsewhere });
   }
   return out;
+}
+
+/** Where the copies you own are, for a planned card that's still to get: "planned for Izzet", "in Grixis", "already in this deck". */
+export function elsewhereText(cov: PlanCoverage | undefined, deckId: string, nameOf: (deckId: string) => string): string {
+  return (cov?.elsewhere ?? [])
+    .map((x) => {
+      const n = x.quantity > 1 ? `${x.quantity} ` : '';
+      if (x.deckId === deckId) return x.kind === 'in' ? `${n}already in this deck` : `${n}planned on another line here`;
+      return `${n}${x.kind === 'in' ? 'in' : 'planned for'} ${nameOf(x.deckId)}`;
+    })
+    .join('; ');
 }
 
 /** Copies on the wishlist: plain wishes and binder plans in full, deck plans only what you still need to get. */
