@@ -7,7 +7,7 @@ import { Dialog } from '../../components/Dialog';
 import { FillBar } from '../../components/FillBar';
 import { Icon } from '../../components/Icon';
 import { fillStatus } from '../../storage/health';
-import { formatMoney, unitPrice } from '../../lib/format';
+import { formatMoney, unitPrice, plural } from '../../lib/format';
 import type { Box, BoxType } from '../../db/types';
 import { useToast } from '../../components/Toast';
 import { undoLast } from '../../db/write';
@@ -142,7 +142,7 @@ function BoxDialog({ open, onClose, box }: { open: boolean; onClose: () => void;
           )}
           {overfull.length > 0 && (
             <span className="text-xs font-normal text-warn">
-              {overfull.map((x) => `Row ${x.r} already has ${x.n} bags (limit ${x.max})`).join(', ')}. Nothing is moved; only new bags follow the limit.
+              {overfull.map((x) => `Row ${x.r} already has ${plural(x.n, 'bag')} (limit ${x.max})`).join(', ')}. Nothing is moved; only new bags follow the limit.
             </span>
           )}
         </div>
@@ -219,7 +219,7 @@ function RowLimitDialog({ box, row, onClose }: { box: Box; row: number; onClose:
           </div>
           <span className="text-xs font-normal text-muted">Blank = same as the box ({boxLimit || 'no limit'}); 0 = no limit.</span>
         </div>
-        {typed !== undefined && typed > 0 && count > typed && <p className="text-xs text-warn">The row already has {count} bags. Nothing is moved; only new bags follow the limit.</p>}
+        {typed !== undefined && typed > 0 && count > typed && <p className="text-xs text-warn">The row already has {plural(count, 'bag')}. Nothing is moved; only new bags follow the limit.</p>}
         {own !== undefined && (
           <button className="btn btn-ghost btn-sm w-fit" onClick={() => save(undefined)}>
             Use the box's setting ({boxLimit || 'no limit'})
@@ -336,7 +336,7 @@ export default function StorageScreen() {
               <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
                 <h2 className="font-bold">{box.name}</h2>
                 <span className="text-xs text-muted">
-                  B{box.number} · {BOX_TYPES.find((t) => t.value === box.type)?.label} · {boxSlots.length} bags · {total} cards ·{' '}
+                  B{box.number} · {BOX_TYPES.find((t) => t.value === box.type)?.label} · {plural(boxSlots.length, 'bag')} · {plural(total, 'card')} ·{' '}
                   <b className="font-semibold text-ink">{formatMoney(boxValue, settings.currency)}</b>
                   {rowLimit(box, settings.maxBagsPerRow) ? ` · ${rowLimit(box, settings.maxBagsPerRow)} per row` : ''}
                   {hasRowLimits(box) ? ' (some rows differ)' : ''}
@@ -370,7 +370,7 @@ export default function StorageScreen() {
                           title="Change how many bags fit in this row"
                           onClick={() => setRowEditing({ boxId: box.id, row })}
                         >
-                          {limit > 0 ? `${rowSlots.length}/${limit} bags` : `${rowSlots.length} bags · no limit`}
+                          {limit > 0 ? `${rowSlots.length}/${plural(limit, 'bag')}` : `${plural(rowSlots.length, 'bag')} · no limit`}
                         </button>
                         {full && (
                           <span className="rounded bg-raised px-1.5 text-[10px] font-bold uppercase leading-4 text-muted" title="This row has reached its bags-per-row limit">
@@ -386,7 +386,7 @@ export default function StorageScreen() {
                         <button
                           className="btn btn-sm btn-ghost"
                           disabled={full}
-                          title={full ? `Row ${row} is full (${limit} bags). Tap the bag count next to "Row ${row}" to change how many fit.` : undefined}
+                          title={full ? `Row ${row} is full (${plural(limit, 'bag')}). Tap the bag count next to "Row ${row}" to change how many fit.` : undefined}
                           onClick={async () => {
                             const bag = await createBag({ boxId: box.id, row });
                             toast.show({ message: `Created ${formatLabel(settings.labelFormat, box.number, row, bag.position)}`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });

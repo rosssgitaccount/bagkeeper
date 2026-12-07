@@ -16,6 +16,7 @@ import { Dialog } from '../../components/Dialog';
 import { addTagToEntries } from '../../db/repo';
 import { SearchScopeButton, useScopedIndex } from './SearchScope';
 import { useToast } from '../../components/Toast';
+import { plural } from '../../lib/format';
 
 export const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: 'relevance', label: 'Relevance' },
@@ -133,7 +134,7 @@ export function SearchScreen() {
         </div>
         <div className="mt-2 flex items-center gap-2">
           <span className="flex-1 truncate text-xs text-muted" aria-live="polite">
-            {entries.length > 0 && `${result.groups.length} cards · ${result.matchedEntries} stacks · ${result.tookMs.toFixed(0)} ms`}
+            {entries.length > 0 && `${plural(result.groups.length, 'card')} · ${plural(result.matchedEntries, 'stack')} · ${result.tookMs.toFixed(0)} ms`}
           </span>
           <SortControl sort={sort} dir={dir} onSort={(s) => (setSort(s), setDir(defaultDir(s)))} onDir={setDir} />
           <button className="btn btn-sm" onClick={openFilters}>
@@ -217,7 +218,7 @@ export function SearchScreen() {
         <div className="fixed inset-x-0 bottom-[64px] z-30 px-4 min-[900px]:bottom-4 min-[900px]:left-60">
           <div className="mx-auto flex max-w-xl items-center gap-2 rounded-xl border border-accent/60 bg-raised p-2 shadow-xl">
             <span className="flex-1 px-2 text-sm">
-              {selected.size} stacks · {selectedCards} cards
+              {plural(selected.size, 'stack')} · {plural(selectedCards, 'card')}
             </span>
             <button className="btn btn-sm" onClick={() => setTagOpen(true)}>
               <Icon name="tag" size={16} /> Tag

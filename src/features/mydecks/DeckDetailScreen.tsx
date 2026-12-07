@@ -13,7 +13,7 @@ import { LangMark } from '../../components/LanguagePicker';
 import { useToast } from '../../components/Toast';
 import { undoLast } from '../../db/write';
 import { copyText } from '../../lib/clipboard';
-import { formatMoney, unitPrice } from '../../lib/format';
+import { formatMoney, unitPrice, plural } from '../../lib/format';
 import { frontFace, nameKey } from '../../lib/text';
 import { SuggestedUpgrades } from './SuggestedUpgrades';
 import { PlanCardsForm, PlannedCards } from './PlannedCards';
@@ -250,7 +250,7 @@ export default function DeckDetailScreen() {
         </div>
         {plannedCount > 0 && (
           <div className="mt-2">
-            <ProgressBar value={cards} max={cards + plannedCount} label={`Building: ${cards} of ${cards + plannedCount} cards in the ${cube ? 'cube' : 'deck'}`} />
+            <ProgressBar value={cards} max={cards + plannedCount} label={`Building: ${cards} of ${plural(cards + plannedCount, 'card')} in the ${cube ? 'cube' : 'deck'}`} />
             <div className="mt-1 flex flex-wrap items-center gap-2">
               <p className="flex-1 text-xs text-muted">
                 {plannedCount} planned: {plannedCount - toGet} in your collection{usable < plannedCount - toGet ? ` (${plannedCount - toGet - usable} already in Tasks)` : ''}, {toGet} to get.
@@ -417,13 +417,13 @@ export default function DeckDetailScreen() {
 
       <Dialog open={apart} onClose={() => setApart(false)} title={`Take ${deck.name} apart`}>
         <div className="flex flex-col gap-3 text-sm">
-          <p>All {cards} cards leave the deck. Cards that came from a bag or the Binder can go back there; the rest go to the Inbox to be bagged.</p>
+          <p>All {plural(cards, 'card')} leave the deck. Cards that came from a bag or the Binder can go back there; the rest go to the Inbox to be bagged.</p>
           <button
             className="btn btn-primary"
             onClick={async () => {
               const n = await returnDeck(deck.id, 'original');
               setApart(false);
-              toast.show({ message: `${n} cards returned`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+              toast.show({ message: `${plural(n, 'card')} returned`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
             }}
           >
             Back to their bags (rest to the Inbox)
@@ -433,7 +433,7 @@ export default function DeckDetailScreen() {
             onClick={async () => {
               const n = await returnDeck(deck.id, 'inbox');
               setApart(false);
-              toast.show({ message: `${n} cards moved to the Inbox`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+              toast.show({ message: `${plural(n, 'card')} moved to the Inbox`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
             }}
           >
             All to the Inbox

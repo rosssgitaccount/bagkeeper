@@ -7,7 +7,7 @@ import { BINDER_ID, INBOX_ID, type BinderDef } from '../../db/types';
 import type { SearchItem } from '../../search/matcher';
 import { binderAdvice, describeHold } from '../../prices/hold';
 import { usePriceTrends } from '../../prices/trends';
-import { formatMoney, usdPrice } from '../../lib/format';
+import { formatMoney, usdPrice, plural } from '../../lib/format';
 import { EmptyState, PageHeader } from '../../components/EmptyState';
 import { BagLabel, LocationChip } from '../../components/BagLabel';
 import { CardImage } from '../../components/CardImage';
@@ -236,7 +236,7 @@ export default function BinderScreen() {
                     </div>
                     <div className="truncate text-xs text-muted">
                       {b.cols} × {b.rows} · {b.type === 'fixed' ? 'fixed pages' : b.type === 'ring' ? 'ring binder' : 'kind not set'}
-                      {b.sheets > 0 && ` · ${b.sheets} sheets`} · {count(mine)} cards · {formatMoney(value(mine), 'USD')}
+                      {b.sheets > 0 && ` · ${plural(b.sheets, 'sheet')}`} · {plural(count(mine), 'card')} · {formatMoney(value(mine), 'USD')}
                     </div>
                     {total > 0 && (
                       <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-raised" aria-hidden>

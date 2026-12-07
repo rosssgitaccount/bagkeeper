@@ -9,6 +9,7 @@ import { normalizeName } from '../../lib/text';
 import { getSets } from '../../scryfall/cache';
 import type { ScryfallSet } from '../../scryfall/types';
 import { OwnedBar, pctText, useOwnedByName } from '../decks/shared';
+import { plural } from '../../lib/format';
 
 type Tab = 'precons' | 'sets';
 type PreconSort = 'exact' | 'any' | 'newest';
@@ -204,7 +205,7 @@ function SetsTab() {
                 <div className="truncate font-medium">{s.name}</div>
                 <div className="text-xs text-muted tabular-nums">
                   {s.code.toUpperCase()}
-                  {s.released && ` · ${year(s.released)}`} · {s.owned}/{s.total} cards · {s.copies.toLocaleString()} copies
+                  {s.released && ` · ${year(s.released)}`} · {s.owned}/{plural(s.total, 'card')} · {plural(s.copies, 'copy')}
                 </div>
                 <OwnedBar pct={s.pct} className="mt-1.5" />
               </div>

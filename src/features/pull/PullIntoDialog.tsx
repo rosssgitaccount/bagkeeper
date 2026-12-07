@@ -7,7 +7,7 @@ import { Dialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icon';
 import { Spinner } from '../../components/FillBar';
 import { useToast } from '../../components/Toast';
-import { FINISH_LABEL, formatMoney, unitPrice } from '../../lib/format';
+import { FINISH_LABEL, formatMoney, unitPrice, plural } from '../../lib/format';
 import { printingLooks } from '../../lib/printing';
 import { CardImage } from '../../components/CardImage';
 import { scryfall } from '../../scryfall/client';
@@ -110,7 +110,7 @@ export function PullIntoDialog({ dest: fixed, onClose }: { dest?: PullDest; onCl
       if (moves.length) {
         if (how === 'now') {
           if (to.type === 'out') await pullManyIntoDeck(to.id, moves);
-          else await moveEntries(moves, 'binder', to.id, `Pull ${picked} cards into ${destName}`);
+          else await moveEntries(moves, 'binder', to.id, `Pull ${plural(picked, 'card')} into ${destName}`);
         } else {
           // A deck or cube shows them as planned cards ("In Tasks") until they're ticked off and move in.
           if (to.type === 'out') await planDeckCards(to.id, preview.picks.map((p) => ({ quantity: p.quantity, fields: { scryfallId: p.scryfallId, finish: p.finish, condition: p.condition, language: p.language } })));
@@ -118,7 +118,7 @@ export function PullIntoDialog({ dest: fixed, onClose }: { dest?: PullDest; onCl
         }
       }
       const parts = [
-        moves.length ? (how === 'now' ? `${picked} cards moved into ${destName}` : `${picked} cards added to Tasks: pull them bag by bag, then tick them off there`) : `Nothing to pull for ${destName}`,
+        moves.length ? (how === 'now' ? `${plural(picked, 'card')} moved into ${destName}` : `${plural(picked, 'card')} added to Tasks: pull them bag by bag, then tick them off there`) : `Nothing to pull for ${destName}`,
         wished ? `${wished} still to get on its wishlist` : '',
         notFound.length ? `not recognised: ${notFound.join(', ')}` : '',
       ].filter(Boolean);
@@ -139,7 +139,7 @@ export function PullIntoDialog({ dest: fixed, onClose }: { dest?: PullDest; onCl
       </button>
       <button className="btn btn-primary flex-1" disabled={busy || unanswered > 0 || (!moves.length && !(wishMissing && toWish))} onClick={go}>
         {busy ? <Spinner /> : <Icon name="check" size={18} />}{' '}
-        {unanswered ? `Choose ${unanswered === 1 ? 'the printing' : `${unanswered} printings`} first` : moves.length ? (how === 'now' ? `Move ${picked} cards in` : `Add ${picked} cards to Tasks`) : `Add ${toWish} to the wishlist`}
+        {unanswered ? `Choose ${unanswered === 1 ? 'the printing' : `${unanswered} printings`} first` : moves.length ? (how === 'now' ? `Move ${plural(picked, 'card')} in` : `Add ${plural(picked, 'card')} to Tasks`) : `Add ${toWish} to the wishlist`}
       </button>
     </>
   ) : (

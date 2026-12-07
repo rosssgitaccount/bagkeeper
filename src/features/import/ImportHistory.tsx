@@ -5,7 +5,7 @@ import { undoImport } from '../../db/repo';
 import { useCollection } from '../../db/hooks';
 import { EmptyState, PageHeader } from '../../components/EmptyState';
 import { BagLabel } from '../../components/BagLabel';
-import { formatDateTime } from '../../lib/format';
+import { formatDateTime, plural } from '../../lib/format';
 import { useToast } from '../../components/Toast';
 import { Icon } from '../../components/Icon';
 import { useState } from 'react';
@@ -29,7 +29,7 @@ export default function ImportHistory() {
         {batches?.map((b) => (
           <li key={b.id} className={`card p-3 ${b.undone ? 'opacity-60' : ''}`}>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-semibold">{b.counts.cards} cards</span>
+              <span className="font-semibold">{plural(b.counts.cards, 'card')}</span>
               <span className="text-sm text-muted">
                 {b.source}
                 {b.filename ? ` · ${b.filename}` : ''} · {formatDateTime(b.date)}
@@ -82,7 +82,7 @@ export default function ImportHistory() {
         }
       >
         <p className="text-sm">
-          Removes the {confirm?.counts.cards} cards this import added (wherever they are now) and deletes bags it created if they end up empty.
+          Removes the {plural(confirm?.counts.cards ?? 0, 'card')} this import added (wherever they are now) and deletes bags it created if they end up empty.
         </p>
       </Dialog>
     </div>

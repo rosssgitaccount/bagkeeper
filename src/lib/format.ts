@@ -62,3 +62,10 @@ export function timeAgo(ts: number | undefined, now = Date.now()): string {
 }
 
 export const FINISH_LABEL: Record<Finish, string> = { nonfoil: 'Normal', foil: 'Foil', etched: 'Etched' };
+
+const PLURAL: Record<string, string> = { copy: 'copies' };
+
+/** "1 card", "2 cards", "1,204 copies". */
+export function plural(n: number, word: string, many?: string): string {
+  return `${n.toLocaleString()} ${n === 1 ? word : (many ?? PLURAL[word] ?? `${word}s`)}`;
+}

@@ -5,7 +5,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useCollection } from '../../db/hooks';
 import { db } from '../../db/db';
 import { PageHeader } from '../../components/EmptyState';
-import { formatDateTime, formatMoney, unitPrice } from '../../lib/format';
+import { formatDateTime, formatMoney, unitPrice, plural } from '../../lib/format';
 import { BagLabel, LocationChip } from '../../components/BagLabel';
 import { HealthCard } from '../storage/HealthCard';
 import { ColorDot } from '../../components/ManaCost';
@@ -149,7 +149,7 @@ export default function StatsScreen() {
             {imports.map((b) => (
               <li key={b.id} className={`flex justify-between ${b.undone ? 'text-muted line-through' : ''}`}>
                 <span>
-                  {b.counts.cards} cards · {b.source}
+                  {plural(b.counts.cards, 'card')} · {b.source}
                 </span>
                 <span className="text-muted">{formatDateTime(b.date)}</span>
               </li>

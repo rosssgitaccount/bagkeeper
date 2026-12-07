@@ -13,6 +13,7 @@ import { copyText } from '../../lib/clipboard';
 import { bindersOf } from '../../storage/binders';
 import { deleteShare, listShares, saveShare, ShareSetupNeeded, supabaseSqlEditorUrl, type ShareRow } from '../../share/api';
 import { binderSnapshot, collectionSnapshot, shareUrl, type ShareData } from '../../share/snapshot';
+import { plural } from '../../lib/format';
 
 function SetupSteps({ onDone }: { onDone: () => void }) {
   const toast = useToast();
@@ -225,7 +226,7 @@ export default function ShareScreen() {
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-semibold">{s.title}</div>
                   <div className="text-xs text-muted">
-                    {s.kind === 'binder' ? 'Binder' : 'Collection'} · {s.cards.toLocaleString()} cards · updated {new Date(s.updated_at).toLocaleDateString()}
+                    {s.kind === 'binder' ? 'Binder' : 'Collection'} · {plural(s.cards, 'card')} · updated {new Date(s.updated_at).toLocaleDateString()}
                   </div>
                 </div>
                 <button className="btn btn-sm" onClick={() => copyLink(shareUrl(s.token))}>

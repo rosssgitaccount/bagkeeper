@@ -19,7 +19,7 @@ import { loadDemoData } from './demo';
 import { syncConfigured, sendMagicLink, sendPasswordReset, signInWithPassword, signUpWithPassword } from '../../sync/supabase';
 import { deleteAccountAndSignOut, signOut, syncAfterSignIn, syncEngine } from '../../sync';
 import { useSyncState } from '../../components/SyncPill';
-import { formatDateTime, timeAgo } from '../../lib/format';
+import { formatDateTime, timeAgo, plural } from '../../lib/format';
 import { write } from '../../db/write';
 import { SYNCED_TABLES } from '../../db/types';
 import { db } from '../../db/db';
@@ -401,7 +401,7 @@ export default function SettingsScreen() {
     downloadText(`bagkeeper-backup-${dateStamp()}.json`, JSON.stringify(b), 'application/json');
     await setMeta('lastBackupAt', Date.now());
     await setMeta('importsSinceBackup', 0);
-    toast.show({ message: `Backup saved (${b.tables.entries.length} stacks)`, tone: 'success' });
+    toast.show({ message: `Backup saved (${plural(b.tables.entries.length, 'stack')})`, tone: 'success' });
   };
 
   const applyTheme = (t: string) => {
@@ -533,7 +533,7 @@ export default function SettingsScreen() {
               setRefresh({ done: 0, total: 0 });
               try {
                 const n = await refreshStalePrices((done, total) => setRefresh({ done, total }));
-                toast.show({ message: n ? `Refreshed prices for ${n} cards` : 'All prices are less than 7 days old', tone: 'success' });
+                toast.show({ message: n ? `Refreshed prices for ${plural(n, 'card')}` : 'All prices are less than 7 days old', tone: 'success' });
               } catch (e) {
                 toast.show({ message: `Price refresh failed: ${(e as Error).message}`, tone: 'error' });
               } finally {
@@ -606,7 +606,7 @@ export default function SettingsScreen() {
             onClick={async () => {
               try {
                 const r = await loadDemoData(setDemoMsg);
-                toast.show({ message: `Demo loaded: ${r.cards} cards in ${r.bags} bags`, tone: 'success' });
+                toast.show({ message: `Demo loaded: ${plural(r.cards, 'card')} in ${plural(r.bags, 'bag')}`, tone: 'success' });
               } catch (e) {
                 setDemoMsg('');
                 toast.show({ message: (e as Error).message, tone: 'error' });
@@ -644,7 +644,7 @@ export default function SettingsScreen() {
                 if (!restore) return;
                 const r = await importBackup(restore, restoreMode, Boolean(sync.userId));
                 setRestore(null);
-                toast.show({ message: `Restored ${r.entries} stacks in ${r.bags} bags`, tone: 'success' });
+                toast.show({ message: `Restored ${plural(r.entries, 'stack')} in ${plural(r.bags, 'bag')}`, tone: 'success' });
               }}
             >
               {restoreMode === 'replace' ? 'Replace everything' : 'Merge'}
@@ -655,8 +655,8 @@ export default function SettingsScreen() {
         {restore && (
           <div className="flex flex-col gap-3 text-sm">
             <p>
-              Backup from {formatDateTime(Date.parse(restore.exportedAt))}: {restore.tables.boxes.length} boxes, {restore.tables.bags.length} bags, {restore.tables.entries.length} stacks (
-              {restore.tables.entries.reduce((s, e) => s + e.quantity, 0)} cards).
+              Backup from {formatDateTime(Date.parse(restore.exportedAt))}: {restore.tables.boxes.length} boxes, {plural(restore.tables.bags.length, 'bag')}, {plural(restore.tables.entries.length, 'stack')} (
+              {plural(restore.tables.entries.reduce((s, e) => s + e.quantity, 0), 'card')}).
             </p>
             <label className="flex items-start gap-2">
               <input type="radio" name="mode" className="mt-1" checked={restoreMode === 'merge'} onChange={() => setRestoreMode('merge')} />

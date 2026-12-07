@@ -18,7 +18,7 @@ import { Icon } from '../../components/Icon';
 import { Dialog } from '../../components/Dialog';
 import { updateSettings } from '../../db/repo';
 import { uuid } from '../../lib/ids';
-import { FINISH_LABEL } from '../../lib/format';
+import { FINISH_LABEL, plural } from '../../lib/format';
 import { useToast } from '../../components/Toast';
 import { advancedCount, advancedQuery, combineQuery, EMPTY_ADVANCED, type AdvancedFilters } from '../../search/advanced';
 import { subtypesOf } from '../../search/advanced';
@@ -304,7 +304,7 @@ export default function BrowseScreen() {
 
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <span className="min-w-[8rem] flex-1 text-xs text-muted">
-          {result.groups.length} cards · {result.groups.reduce((s, g) => s + g.total, 0)} copies
+          {plural(result.groups.length, 'card')} · {plural(result.groups.reduce((s, g) => s + g.total, 0), 'copy')}
         </span>
         <SortControl sort={sort} dir={dir} onSort={(s) => (setSort(s), setDir(defaultDir(s)))} onDir={setDir} />
         <button className="icon-btn" aria-label={view === 'grid' ? 'Show as list' : 'Show as grid'} onClick={() => setView(view === 'grid' ? 'list' : 'grid')}>

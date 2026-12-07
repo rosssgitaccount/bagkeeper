@@ -14,6 +14,7 @@ import { FoilMark } from '../../components/FoilMark';
 import { ProgressBar } from '../../components/FillBar';
 import type { PullPick } from '../../db/types';
 import { copyText } from '../../lib/clipboard';
+import { plural } from '../../lib/format';
 
 export default function PullListScreen() {
   const { id = '' } = useParams();
@@ -74,7 +75,7 @@ export default function PullListScreen() {
           <span className={missingTotal ? 'text-warn' : 'text-muted'}>
             <strong>{missingTotal}</strong> missing
           </span>
-          {outCount > 0 && <span className="text-accent">{outCount} cards out with this deck</span>}
+          {outCount > 0 && <span className="text-accent">{plural(outCount, 'card')} out with this deck</span>}
           {list.status === 'returned' && <span className="text-ok">Returned</span>}
         </div>
         <div className="flex flex-wrap gap-2">
@@ -122,7 +123,7 @@ export default function PullListScreen() {
             <section key={`${g.locationType}:${g.locationId}`} className={`card overflow-hidden ${allPulled ? 'opacity-60' : ''}`}>
               <div className="flex items-center gap-2 border-b border-line px-3 py-2">
                 {g.locationType === 'bag' ? <BagLabel label={g.label} size="lg" to={`/bag/${encodeURIComponent(g.label)}`} /> : <LocationChip label={g.label} to="/bag/inbox" />}
-                <span className="flex-1 text-xs text-muted">{g.picks.reduce((s, p) => s + p.quantity, 0)} cards</span>
+                <span className="flex-1 text-xs text-muted">{plural(g.picks.reduce((s, p) => s + p.quantity, 0), 'card')}</span>
                 {!allPulled && (
                   <button className="btn btn-sm" onClick={() => toggle(g.picks.filter((p) => !p.pulled), true)}>
                     Pull bag
@@ -181,14 +182,14 @@ export default function PullListScreen() {
       </details>
 
       <Dialog open={returnOpen} onClose={() => setReturnOpen(false)} title={`Return ${list.name}`}>
-        <p className="mb-3 text-sm">{outCount} cards are out with this deck. Where should they go?</p>
+        <p className="mb-3 text-sm">{plural(outCount, 'card')} are out with this deck. Where should they go?</p>
         <div className="flex flex-col gap-2">
           <button
             className="btn btn-primary"
             onClick={async () => {
               const n = await returnDeck(list.id, 'original');
               setReturnOpen(false);
-              toast.show({ message: `Returned ${n} cards to their original bags`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+              toast.show({ message: `Returned ${plural(n, 'card')} to their original bags`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
             }}
           >
             Return to original bags
@@ -198,7 +199,7 @@ export default function PullListScreen() {
             onClick={async () => {
               const n = await returnDeck(list.id, 'inbox');
               setReturnOpen(false);
-              toast.show({ message: `Returned ${n} cards to the Inbox`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+              toast.show({ message: `Returned ${plural(n, 'card')} to the Inbox`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
             }}
           >
             Return to Inbox

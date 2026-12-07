@@ -11,6 +11,7 @@ import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import { Dialog } from '../../components/Dialog';
 import { summarizeHealth } from '../../storage/health';
+import { plural } from '../../lib/format';
 
 interface Applied {
   historyId: string;
@@ -120,7 +121,7 @@ export default function ConsolidateScreen() {
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm text-muted">Step {i + 1}</span>
-                      <span className="text-sm">Move all {s.cardCount} cards from</span>
+                      <span className="text-sm">Move all {plural(s.cardCount, 'card')} from</span>
                       <BagLabel label={src} size="sm" to={`/bag/${encodeURIComponent(src)}`} />
                       <span>→</span>
                       <BagLabel label={dst} size="sm" to={`/bag/${encodeURIComponent(dst)}`} />
@@ -128,10 +129,10 @@ export default function ConsolidateScreen() {
                         ({s.destBefore}→{s.destAfter} of {s.destCapacity})
                       </span>
                     </div>
-                    {s.reservedCount > 0 && <p className="mt-1 text-xs text-muted">{s.reservedCount} cards from {src} are out with decks; they'll return to {dst}.</p>}
+                    {s.reservedCount > 0 && <p className="mt-1 text-xs text-muted">{plural(s.reservedCount, 'card')} from {src} are out with decks; they'll return to {dst}.</p>}
                     {!done && cards.length > 0 && (
                       <details className="mt-2 text-sm">
-                        <summary className="cursor-pointer text-muted">Cards being moved ({cards.length} stacks)</summary>
+                        <summary className="cursor-pointer text-muted">Cards being moved ({plural(cards.length, 'stack')})</summary>
                         <ul className="mt-1 columns-1 text-xs sm:columns-2">
                           {cards.map((c) => (
                             <li key={c.entry.id}>

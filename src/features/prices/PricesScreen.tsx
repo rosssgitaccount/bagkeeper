@@ -8,7 +8,7 @@ import { CardImage } from '../../components/CardImage';
 import { FoilMark } from '../../components/FoilMark';
 import { BagLabel, LocationChip } from '../../components/BagLabel';
 import { useToast } from '../../components/Toast';
-import { formatDate, formatMoney, timeAgo, usdPrice } from '../../lib/format';
+import { formatDate, formatMoney, timeAgo, usdPrice, plural } from '../../lib/format';
 import { binderAdvice } from '../../prices/hold';
 import { priceChanges, type PriceChange } from '../../prices/changes';
 import { trendChanges, trendDate, usePriceTrends, type TrendChange } from '../../prices/trends';
@@ -154,7 +154,7 @@ export default function PricesScreen() {
     try {
       const r = await runPriceUpdate((done, total) => setBusy({ done, total }));
       const notes = describeUpdate(r, threshold);
-      toast.show({ message: r.updated ? `Updated prices for ${r.updated} cards.${notes.length ? ' ' + notes.map((n) => n.message).join(' ') : ''}` : 'Prices are already up to date (Scryfall updates them once a day).', tone: 'success' });
+      toast.show({ message: r.updated ? `Updated prices for ${plural(r.updated, 'card')}.${notes.length ? ' ' + notes.map((n) => n.message).join(' ') : ''}` : 'Prices are already up to date (Scryfall updates them once a day).', tone: 'success' });
     } catch (e) {
       toast.show({ message: `Price update failed: ${(e as Error).message}`, tone: 'error' });
     } finally {

@@ -6,6 +6,7 @@ import { fetchShare, ShareSetupNeeded } from '../../share/api';
 import { scryfallImage, type ShareCard, type ShareData } from '../../share/snapshot';
 import { languageShort } from '../../lib/languages';
 import { normalizeName } from '../../lib/text';
+import { plural } from '../../lib/format';
 
 const COLORS: [string, string][] = [
   ['W', 'White'],
@@ -159,7 +160,7 @@ export default function SharedView() {
           <div className="min-w-0 flex-1">
             <h1 className="text-xl font-bold">{data.title}</h1>
             <p className="text-sm text-muted">
-              {isBinder ? 'Binder' : 'Collection'} · {total.toLocaleString()} cards{hasPrices ? ` · about ${money(value)}` : ''} · updated {state.updatedAt ? new Date(state.updatedAt).toLocaleDateString() : ''}
+              {isBinder ? 'Binder' : 'Collection'} · {plural(total, 'card')}{hasPrices ? ` · about ${money(value)}` : ''} · updated {state.updatedAt ? new Date(state.updatedAt).toLocaleDateString() : ''}
             </p>
             {data.note && <p className="mt-1 whitespace-pre-line text-sm">{data.note}</p>}
           </div>

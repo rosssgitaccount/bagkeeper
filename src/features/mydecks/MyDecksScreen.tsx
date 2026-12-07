@@ -7,7 +7,7 @@ import { ProgressBar, Spinner } from '../../components/FillBar';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import { readFileText } from '../../lib/download';
-import { formatMoney, unitPrice } from '../../lib/format';
+import { formatMoney, unitPrice, plural } from '../../lib/format';
 import { resolveDecklist } from '../../decks/resolve';
 import { priceChanges } from '../../prices/changes';
 import { cubeCobraId, deckPath, isCube } from '../../decks/cube';
@@ -69,7 +69,7 @@ function AddDeckForm({ onCancel, cube }: { onCancel?: () => void; cube?: boolean
       const deck = await createDeck({ name, format, decklist, cards: r.cards, missing: r.unresolved, building });
       const n = r.cards.reduce((s, c) => s + c.quantity, 0);
       toast.show({
-        message: `${building ? 'Planned' : 'Added'} ${deck.name}: ${n} cards${r.unresolved.length ? `. ${r.unresolved.length} line${r.unresolved.length === 1 ? '' : 's'} not recognised: ${r.unresolved.map((u) => u.name).join(', ')}` : ''}`,
+        message: `${building ? 'Planned' : 'Added'} ${deck.name}: ${plural(n, 'card')}${r.unresolved.length ? `. ${r.unresolved.length} line${r.unresolved.length === 1 ? '' : 's'} not recognised: ${r.unresolved.map((u) => u.name).join(', ')}` : ''}`,
         tone: r.unresolved.length ? 'warn' : 'success',
         duration: r.unresolved.length ? 12000 : 5000,
       });
@@ -201,7 +201,7 @@ export default function MyDecksScreen({ cubes }: { cubes?: boolean }) {
                   <div className="truncate text-xs text-muted">
                     {[
                       cubes ? '' : d.format,
-                      planned ? `Building: ${s?.cards ?? 0} of ${(s?.cards ?? 0) + planned} cards${toGet ? `, ${toGet} to get` : ''}` : d.status === 'returned' ? 'taken apart' : `${s?.cards ?? 0} cards`,
+                      planned ? `Building: ${s?.cards ?? 0} of ${plural((s?.cards ?? 0) + planned, 'card')}${toGet ? `, ${toGet} to get` : ''}` : d.status === 'returned' ? 'taken apart' : `${plural(s?.cards ?? 0, 'card')}`,
                       formatMoney(s?.value ?? 0, settings.currency),
                     ]
                       .filter(Boolean)

@@ -22,7 +22,7 @@ import { useToast } from '../../components/Toast';
 import { ColumnMapper } from './ColumnMapper';
 import { ImportSummary } from './ImportSummary';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { formatDateTime } from '../../lib/format';
+import { formatDateTime, plural } from '../../lib/format';
 import { NameAutocomplete, PrintingPicker } from './CardSearch';
 import { TargetPicker, usePlan, TARGET_LABEL, type ImportTarget } from './TargetPicker';
 import { describeChunk } from '../../storage/model';
@@ -315,7 +315,7 @@ export default function ImportScreen() {
               <span className="min-w-0 flex-1 text-sm">
                 <span className="block font-semibold">View sorting instructions</span>
                 <span className="block truncate text-xs text-muted">
-                  Last import: {lastImport.counts.cards} cards{lastImport.filename ? ` · ${lastImport.filename}` : ''} · {formatDateTime(lastImport.date)}
+                  Last import: {plural(lastImport.counts.cards, 'card')}{lastImport.filename ? ` · ${lastImport.filename}` : ''} · {formatDateTime(lastImport.date)}
                 </span>
               </span>
               <Icon name="next" className="text-muted" />
@@ -408,7 +408,7 @@ export default function ImportScreen() {
             <span>
               <span className="text-ok">✓ {counts.exact}</span> · <span className="text-warn">~ {counts.fuzzy}</span> · <span className="text-danger">✗ {counts.unresolved}</span>
             </span>
-            <span className="text-muted">{totalCards} cards to import</span>
+            <span className="text-muted">{plural(totalCards, 'card')} to import</span>
             {parsed && parsed.issues.length > 0 && <span className="text-warn">{parsed.issues.length} lines skipped while reading</span>}
           </div>
 
@@ -502,9 +502,9 @@ export default function ImportScreen() {
             </select>
             <span className="w-full text-xs text-muted">
               {otherLanguageCards > 0 && stackLanguage !== 'mixed'
-                ? `All ${otherLanguageCards} cards are ${languageName(stackLanguage)}. `
+                ? `All ${plural(otherLanguageCards, 'card')} are ${languageName(stackLanguage)}. `
                 : otherLanguageCards > 0
-                  ? `${otherLanguageCards} cards aren't English (marked below). `
+                  ? `${plural(otherLanguageCards, 'card')} aren't English (marked below). `
                   : ''}
               Sets the language of every card in this import. To change just one card, tap Edit on its row.
             </span>
@@ -588,7 +588,7 @@ export default function ImportScreen() {
               Cancel
             </button>
             <button className="btn btn-primary flex-1" disabled={busy || !totalCards || (names.length > 0 && target.mode !== 'inbox' && !plan)} onClick={confirm}>
-              {busy ? <Spinner /> : <Icon name="check" size={18} />} Import {totalCards} cards
+              {busy ? <Spinner /> : <Icon name="check" size={18} />} Import {plural(totalCards, 'card')}
               {(() => {
                 const inBags = names.length + twinCount;
                 const bagsUsed = new Set([...(plan?.chunks.map((c) => c.bagId) ?? []), ...twinSplit.picks.map((p) => p.bagId)]).size;

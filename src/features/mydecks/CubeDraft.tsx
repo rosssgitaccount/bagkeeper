@@ -10,7 +10,7 @@ import { FilterChips } from '../../components/FilterChips';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import { copyText } from '../../lib/clipboard';
-import { usdPrice } from '../../lib/format';
+import { plural, usdPrice } from '../../lib/format';
 import type { SearchItem } from '../../search/matcher';
 import { cubeOrder, finishDraft, fitPackSize, makePick, poolColors, samplePack, SECTIONS, sectionOf, startDraft, type BotMode, type DraftCard, type DraftState } from '../../decks/draft';
 
@@ -131,7 +131,7 @@ function PoolView({ pool, cards, title }: { pool: DraftCard[]; cards: Map<string
             {colors.map((c) => (
               <ColorDot key={c} color={c} />
             ))}
-            {colors.map((c) => COLOR_LABEL[c]).join('-') || 'No colors yet'} · {pool.length} cards
+            {colors.map((c) => COLOR_LABEL[c]).join('-') || 'No colors yet'} · {plural(pool.length, 'card')}
           </div>
         </div>
         <Curve pool={pool} />
@@ -346,7 +346,7 @@ export default function CubeDraftScreen() {
   const mine = cubeOrder(state.pools[0]);
   const copyPool = async () => {
     const ok = await copyText(mine.map((c) => `1 ${c.name}`).join('\n'));
-    toast.show({ message: ok ? `Copied ${mine.length} cards` : "Couldn't copy", tone: ok ? 'success' : 'error' });
+    toast.show({ message: ok ? `Copied ${plural(mine.length, 'card')}` : "Couldn't copy", tone: ok ? 'success' : 'error' });
   };
   return (
     <div>

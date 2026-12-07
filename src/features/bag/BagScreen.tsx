@@ -11,7 +11,7 @@ import { Icon } from '../../components/Icon';
 import { CardImage } from '../../components/CardImage';
 import { FoilMark } from '../../components/FoilMark';
 import { LangMark } from '../../components/LanguagePicker';
-import { formatDate, formatMoney, unitPrice } from '../../lib/format';
+import { formatDate, formatMoney, unitPrice, plural } from '../../lib/format';
 import { EntryEditDialog } from './EntryEditDialog';
 import { BagCheck } from './BagCheck';
 import { BagQuickAdd } from './BagQuickAdd';
@@ -347,8 +347,8 @@ function BagScreen() {
           </>
         )}
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="font-semibold">{count} cards</span>
-          <span className="text-muted">{items.length} stacks</span>
+          <span className="font-semibold">{plural(count, 'card')}</span>
+          <span className="text-muted">{plural(items.length, 'stack')}</span>
           <span className="text-muted">{formatMoney(value, settings.currency)}</span>
         </div>
         {isInbox && items.length > 0 && (
@@ -713,7 +713,7 @@ function BagScreen() {
                 toast.show({ message: `Merged ${label} into ${labelOf(mergeDest.id)}`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
               }}
             >
-              Merge {count} cards
+              Merge {plural(count, 'card')}
             </button>
           }
         >
@@ -723,7 +723,7 @@ function BagScreen() {
       )}
       {dialog === 'delete' && bag && (
         <Dialog open onClose={() => setDialog(null)} title={`Delete ${label}?`}>
-          <p className="mb-3 text-sm">What should happen to the {count} cards in it?</p>
+          <p className="mb-3 text-sm">What should happen to the {plural(count, 'card')} in it?</p>
           <div className="flex flex-col gap-2">
             <button
               className="btn"

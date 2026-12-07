@@ -7,7 +7,7 @@ import type { Entry, PullList } from '../../db/types';
 import { Dialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
-import { FINISH_LABEL, formatMoney, unitPrice } from '../../lib/format';
+import { FINISH_LABEL, formatMoney, unitPrice, plural } from '../../lib/format';
 import { cardKey } from '../../decks/building';
 import { copyChoices, pickCopies, type CopyPolicy, type CopySource } from '../../decks/useCopies';
 import { isCube } from '../../decks/cube';
@@ -66,7 +66,7 @@ export function UseCopiesDialog({ deck, planned, onClose }: { deck: PullList; pl
         toast.show({ message: `✓ ${n} of your cards are now in ${deck.name}`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
       } else {
         await planMoves(moves, 'out', deck.id);
-        toast.show({ message: `${copies} cards added to Tasks: pull them out bag by bag, then tick them off there`, tone: 'success', duration: 8000, action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+        toast.show({ message: `${plural(copies, 'card')} added to Tasks: pull them out bag by bag, then tick them off there`, tone: 'success', duration: 8000, action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
       }
       onClose();
     } finally {
@@ -86,7 +86,7 @@ export function UseCopiesDialog({ deck, planned, onClose }: { deck: PullList; pl
             Cancel
           </button>
           <button className="btn btn-primary flex-1" disabled={busy || !copies} onClick={go}>
-            <Icon name="check" size={18} /> {how === 'now' ? `Move ${copies} cards in` : `Add ${copies} cards to Tasks`}
+            <Icon name="check" size={18} /> {how === 'now' ? `Move ${plural(copies, 'card')} in` : `Add ${plural(copies, 'card')} to Tasks`}
           </button>
         </>
       }

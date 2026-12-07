@@ -7,7 +7,7 @@ import { EmptyState, PageHeader } from '../../components/EmptyState';
 import { Dialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
-import { formatDateTime } from '../../lib/format';
+import { formatDateTime, plural } from '../../lib/format';
 import { ImportSummary } from './ImportSummary';
 
 /** Sorting instructions for a past import, so you can come back to them after leaving the import. */
@@ -36,7 +36,7 @@ export default function ImportBatchScreen() {
         </Link>
       </PageHeader>
       <p className="mb-3 text-sm text-muted">
-        {batch.counts.cards} cards · {batch.source}
+        {plural(batch.counts.cards, 'card')} · {batch.source}
         {batch.filename ? ` · ${batch.filename}` : ''} · {formatDateTime(batch.date)}
       </p>
       <ImportSummary batch={batch} />
@@ -67,7 +67,7 @@ export default function ImportBatchScreen() {
           </>
         }
       >
-        <p className="text-sm">Removes the {batch.counts.cards} cards this import added (wherever they are now) and deletes bags it created if they end up empty.</p>
+        <p className="text-sm">Removes the {plural(batch.counts.cards, 'card')} this import added (wherever they are now) and deletes bags it created if they end up empty.</p>
       </Dialog>
     </div>
   );

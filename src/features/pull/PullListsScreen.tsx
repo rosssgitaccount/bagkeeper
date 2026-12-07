@@ -4,7 +4,7 @@ import { useCollection } from '../../db/hooks';
 import { createPullList } from '../../db/repo';
 import { PageHeader } from '../../components/EmptyState';
 import { Icon } from '../../components/Icon';
-import { formatDate } from '../../lib/format';
+import { formatDate, plural } from '../../lib/format';
 import { readFileText } from '../../lib/download';
 import { PullIntoDialog } from './PullIntoDialog';
 
@@ -94,7 +94,7 @@ export default function PullListsScreen() {
                 <div className="min-w-0 flex-1">
                   <div className="font-semibold">{p.name}</div>
                   <div className="text-xs text-muted">
-                    {formatDate(p.createdAt)} · {pulled}/{p.picks.length} picks pulled · {p.missing.length} missing{out ? ` · ${out} cards out` : ''}
+                    {formatDate(p.createdAt)} · {pulled}/{p.picks.length} picks pulled · {p.missing.length} missing{out ? ` · ${plural(out, 'card')} out` : ''}
                   </div>
                 </div>
                 <span className={`rounded px-2 py-0.5 text-xs font-semibold uppercase ${p.status === 'active' ? (out ? 'bg-accent/20 text-accent' : 'bg-raised text-muted') : 'bg-ok/15 text-ok'}`}>
