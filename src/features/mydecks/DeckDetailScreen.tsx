@@ -312,8 +312,10 @@ export default function DeckDetailScreen() {
             <button
               className="btn btn-sm btn-danger"
               onClick={async () => {
+                if (plannedCount && !window.confirm(`Delete ${deck.name} and its plan of ${plural(plannedCount, 'card')}? (Undo brings it back.)`)) return;
                 await deletePullList(deck.id);
                 navigate(back);
+                toast.show({ message: `Deleted ${deck.name}`, action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
               }}
             >
               <Icon name="trash" size={16} /> Delete {cube ? 'cube' : 'deck'}
