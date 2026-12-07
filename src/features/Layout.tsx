@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { SyncPill } from '../components/SyncPill';
@@ -264,12 +264,64 @@ function LowBagToasts() {
   return null;
 }
 
+/** Where each page in the history was scrolled to (by history entry), for going back. */
+const scrollByKey = new Map<string, number>();
+
+/**
+ * A new page starts at the top; Back and Forward return to where you were on that page (waiting a moment
+ * for its cards to load, so the page is long enough).
+ */
+function useScrollMemory() {
+  const location = useLocation();
+  const navType = useNavigationType();
+  const keyRef = useRef(location.key);
+  const lastPath = useRef(location.pathname);
+  useEffect(() => {
+    let frame = 0;
+    const save = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => scrollByKey.set(keyRef.current, window.scrollY));
+    };
+    window.addEventListener('scroll', save, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', save);
+      cancelAnimationFrame(frame);
+    };
+  }, []);
+  useEffect(() => {
+    keyRef.current = location.key;
+    const samePage = lastPath.current === location.pathname;
+    lastPath.current = location.pathname;
+    const y = navType === 'POP' ? scrollByKey.get(location.key) : undefined;
+    if (y === undefined) {
+      if (!samePage) window.scrollTo(0, 0);
+      return;
+    }
+    let tries = 0;
+    let timer = 0;
+    // Stop trying as soon as you scroll yourself.
+    const stop = () => window.clearTimeout(timer);
+    const restore = () => {
+      window.scrollTo(0, y);
+      if (Math.abs(window.scrollY - y) > 2 && tries++ < 20) timer = window.setTimeout(restore, 50);
+    };
+    restore();
+    window.addEventListener('wheel', stop, { passive: true, once: true });
+    window.addEventListener('touchstart', stop, { passive: true, once: true });
+    window.addEventListener('keydown', stop, { once: true });
+    return () => {
+      stop();
+      window.removeEventListener('wheel', stop);
+      window.removeEventListener('touchstart', stop);
+      window.removeEventListener('keydown', stop);
+    };
+  }, [location.key, location.pathname, navType]);
+}
+
 export function Layout({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const online = useOnline();
-  useEffect(() => {
-    window.scrollTo(0, 0);
-  }, [pathname]);
+  useScrollMemory();
   return (
     <div className="min-h-[100dvh] min-[900px]:pl-60">
       <aside className="no-print fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-line bg-surface min-[900px]:flex">
