@@ -28,7 +28,11 @@ export function PopularWithCard({ name }: { name: string }) {
           </li>
         ))}
       </ul>
-      {found.length > shown.length && <p className="mt-1 text-xs text-muted">and {found.length - shown.length} more.</p>}
+      {found.length > shown.length && (
+        <Link to={`/decks?q=${encodeURIComponent(name)}`} className="mt-1 inline-block text-xs text-muted underline">
+          See all {found.length} in Deck ideas
+        </Link>
+      )}
     </section>
   );
 }

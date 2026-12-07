@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useCollection, useSessionState } from '../../db/hooks';
 import { PageHeader } from '../../components/EmptyState';
 import { Spinner } from '../../components/FillBar';
@@ -110,6 +110,15 @@ export default function DecksScreen() {
   const [sideboard, setSideboard] = useSessionState('decks.sideboard', false);
   const [query, setQuery] = useSessionState('decks.query', '');
   const [shown, setShown] = useState(PAGE);
+  // A link such as /decks?q=Sol%20Ring (from a card's page) searches every format for it.
+  const [params, setParams] = useSearchParams();
+  const linkQuery = params.get('q');
+  useEffect(() => {
+    if (linkQuery === null) return;
+    setQuery(linkQuery);
+    setFormatId(ALL);
+    setParams({}, { replace: true });
+  }, [linkQuery, setQuery, setFormatId, setParams]);
 
   const formats = useMemo(() => data?.formats ?? [], [data]);
   const all = formatId === ALL && formats.length > 0;
