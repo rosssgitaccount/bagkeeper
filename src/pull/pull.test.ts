@@ -171,3 +171,11 @@ describe('pull a list in: which printing', () => {
     expect(plan.missing).toEqual([]);
   });
 });
+
+describe('Copy preference', () => {
+  it('takes an English copy before a foreign one of the same card', () => {
+    const inv = (entryId: string, language: string, quantity: number, locSort: number) => ({ entryId, scryfallId: 's', name: 'Hoarding Dragon', finish: 'nonfoil' as const, condition: 'NM' as const, language, quantity, locationType: 'bag' as const, locationId: 'b', locSort, locationLabel: 'B1' });
+    const r = matchDecklist([{ quantity: 1, name: 'Hoarding Dragon', finish: 'nonfoil' }], [inv('ja', 'ja', 3, 1), inv('en', 'en', 1, 2)], { exactPrinting: false, ignoreBasics: false });
+    expect(r.picks.map((p) => p.sourceEntryId)).toEqual(['en']);
+  });
+});

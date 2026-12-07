@@ -32,7 +32,8 @@ export function copyChoices(planned: Entry[], coverage: Map<string, PlanCoverage
       .sort((a, b) => {
         if (policy === 'listed' && isListed(a, wish) !== isListed(b, wish)) return isListed(a, wish) ? -1 : 1;
         const d = policy === 'nicest' ? price(b) - price(a) : price(a) - price(b);
-        return d || Number(isListed(b, wish)) - Number(isListed(a, wish));
+        // Same price: the printing planned, then the planned language (English unless you said otherwise).
+        return d || Number(isListed(b, wish)) - Number(isListed(a, wish)) || Number(b.language === wish.language) - Number(a.language === wish.language);
       });
     const have = candidates.reduce((t, s) => t + s.quantity, 0);
     const need = Math.min(cov.covered - tasked, have);

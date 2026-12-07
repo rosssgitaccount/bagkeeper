@@ -73,8 +73,8 @@ function groupLines(lines: TextLine[], opts: MatchOptions): LineGroup[] {
 
 /**
  * Matches a decklist against the collection. Any printing counts unless exactPrinting is set.
- * Copies come preferably from the finish asked for, then from the biggest stacks (fewer stops),
- * then in walking order.
+ * Copies come preferably from the finish asked for, then English ones (a list rarely means a foreign copy),
+ * then bags before the Inbox, then the biggest stacks (fewer stops), then in walking order.
  */
 export function matchDecklist(lines: TextLine[], inventory: InventoryItem[], opts: MatchOptions): MatchResult {
   const byName = new Map<string, InventoryItem[]>();
@@ -105,7 +105,7 @@ export function matchDecklist(lines: TextLine[], inventory: InventoryItem[], opt
       const fb = line.finish ? Number(b.finish === line.finish) : Number(b.finish === 'nonfoil');
       const avA = a.quantity - (used.get(a.entryId) ?? 0);
       const avB = b.quantity - (used.get(b.entryId) ?? 0);
-      return fb - fa || Number(a.locationType === 'inbox') - Number(b.locationType === 'inbox') || avB - avA || a.locSort - b.locSort;
+      return fb - fa || Number(b.language === 'en') - Number(a.language === 'en') || Number(a.locationType === 'inbox') - Number(b.locationType === 'inbox') || avB - avA || a.locSort - b.locSort;
     });
     let need = line.quantity;
     for (const item of candidates) {
