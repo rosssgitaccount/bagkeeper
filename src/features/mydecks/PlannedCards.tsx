@@ -10,6 +10,7 @@ import { ProgressBar, Spinner } from '../../components/FillBar';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import { undoLast } from '../../db/write';
+import { copyText } from '../../lib/clipboard';
 import { resolveDecklist } from '../../decks/resolve';
 import { formatMoney, unitPrice } from '../../lib/format';
 import { cardType, TYPE_ORDER } from '../../decks/building';
@@ -107,6 +108,22 @@ export function PlannedCards({ deck, planned, commanders = [] }: { deck: PullLis
           </>
         ) : (
           'Nothing left to get.'
+        )}
+        {toGet > 0 && (
+          <button
+            className="ml-2 text-accent underline"
+            title="One card per line (“2 Sol Ring”): paste it into a shop's mass entry"
+            onClick={async () => {
+              const text = rows
+                .filter((r) => r.cov.short > 0 && r.card)
+                .map((r) => (r.e.anyPrinting ? `${r.cov.short} ${r.card!.name}` : `${r.cov.short} ${r.card!.name} (${r.card!.set.toUpperCase()}) ${r.card!.collector_number}`))
+                .join('\n');
+              const ok = await copyText(text);
+              toast.show({ message: ok ? `Copied the ${toGet === 1 ? 'card' : `${toGet} cards`} to get` : "Couldn't copy", tone: ok ? 'success' : 'error' });
+            }}
+          >
+            Copy the list to buy
+          </button>
         )}
       </p>
       {sections.map((sec) => (

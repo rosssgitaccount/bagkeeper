@@ -229,14 +229,14 @@ export function AddCardsBox({ deck, planned }: { deck: PullList; planned: Entry[
                   </div>
                 )}
                 <button type="button" className="min-w-0 flex-1 text-left" onMouseDown={(e) => e.preventDefault()} onClick={() => add(r)} disabled={!!busy}>
-                  <div className="truncate font-medium">{r.name}</div>
+                  <div className="break-words font-medium leading-tight">{r.name}</div>
                   <div className="flex flex-wrap items-center gap-1 text-xs text-muted">
                     {r.kind === 'owned' ? (
                       r.free > 0 ? (
                         <>
                           <span className="font-semibold text-ok">You have {r.free}</span>
-                          {r.where.slice(0, 3).map((i) => (i.entry.locationType === 'bag' ? <BagLabel key={i.entry.id} size="sm" label={i.locationLabel} /> : <LocationChip key={i.entry.id} label={i.locationLabel} />))}
-                          {r.where.length > 3 && <span>+{r.where.length - 3} more</span>}
+                          {r.where.slice(0, 2).map((i) => (i.entry.locationType === 'bag' ? <BagLabel key={i.entry.id} size="sm" label={i.locationLabel} /> : <LocationChip key={i.entry.id} label={i.locationLabel} />))}
+                          {r.where.length > 2 && <span>+{r.where.length - 2} more</span>}
                         </>
                       ) : (
                         <span className="text-warn">{r.inDecks > 0 ? 'Yours are all in decks: to get' : 'No spare copy: to get'}</span>
@@ -249,11 +249,12 @@ export function AddCardsBox({ deck, planned }: { deck: PullList; planned: Entry[
                     {plannedHere > 0 && <span>· planned ×{plannedHere}</span>}
                   </div>
                 </button>
-                <button type="button" className="btn btn-sm" onMouseDown={(e) => e.preventDefault()} onClick={() => setChoosing({ card: r.kind === 'owned' ? r.card : undefined, name: r.name })} title="Choose the printing, finish and language">
-                  Printing…
+                <button type="button" className="btn btn-sm px-2 sm:px-3" onMouseDown={(e) => e.preventDefault()} onClick={() => setChoosing({ card: r.kind === 'owned' ? r.card : undefined, name: r.name })} title="Choose the printing, finish and language" aria-label={`Choose the printing of ${r.name}`}>
+                  <Icon name="cards" size={16} className="sm:hidden" />
+                  <span className="hidden sm:inline">Printing…</span>
                 </button>
                 <button type="button" className="btn btn-sm btn-primary" disabled={!!busy} onMouseDown={(e) => e.preventDefault()} onClick={() => add(r)} aria-label={`Plan ${quantity > 1 ? `${quantity} ` : ''}${r.name}`}>
-                  {busy === r.key ? <Spinner /> : <Icon name="plus" size={16} />} {quantity > 1 ? quantity : 'Add'}
+                  {busy === r.key ? <Spinner /> : <Icon name="plus" size={16} />} {quantity > 1 ? quantity : <span className="hidden sm:inline">Add</span>}
                 </button>
               </li>
             );
