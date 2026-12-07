@@ -6,7 +6,7 @@ import { Spinner } from '../../components/FillBar';
 import { Icon } from '../../components/Icon';
 import { edhrecSlug, usePopularDecks, type PopularDeck } from '../../decks/popular';
 import { costToFinish, scoreDeck, type DeckScore, type FinishCost } from '../../decks/owned';
-import { formatDate, formatMoney } from '../../lib/format';
+import { formatDate, formatMoney, plural } from '../../lib/format';
 import { normalizeName } from '../../lib/text';
 import { OwnedBar, pctText, shortDate, useOwnedByName } from './shared';
 
@@ -32,7 +32,7 @@ function DeckRow({ row, showFormat }: { row: Row; showFormat: boolean }) {
     showFormat ? row.formatName : '',
     matched ? `plays ${matched.quantity} ${matched.name}` : '',
     deck.share !== undefined ? `${deck.share}% of the meta` : '',
-    deck.count !== undefined ? `${deck.count.toLocaleString()} decks` : '',
+    deck.count !== undefined ? plural(deck.count, 'deck') : '',
     deck.date ? `played ${shortDate(deck.date)}` : '',
   ].filter(Boolean);
   const toGo = score.missing ? [pctText(score.pct), finish && finish.cost > 0 ? `${finish.unpriced ? '≥' : ''}${formatMoney(finish.cost, 'USD')} to finish` : `${score.missing} to go`] : ['You have it all'];

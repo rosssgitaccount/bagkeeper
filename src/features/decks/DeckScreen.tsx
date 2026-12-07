@@ -13,7 +13,7 @@ import { deckToText, fetchEdhrecDeck, usePopularDecks, type PopularDeck } from '
 import { costToFinish, scoreDeck, type Board, type DeckLine, type OwnedCard } from '../../decks/owned';
 import { copyText } from '../../lib/clipboard';
 import { nameKey } from '../../lib/text';
-import { formatMoney } from '../../lib/format';
+import { formatMoney, plural } from '../../lib/format';
 import { OwnedBar, pctText, shortDate, useOwnedByName } from './shared';
 
 type Show = 'all' | 'have' | 'missing';
@@ -184,7 +184,7 @@ export default function DeckScreen() {
         <div className="mt-1 text-xs text-muted">
           {[
             deck.share !== undefined ? `${deck.share}% of the meta` : '',
-            deck.count !== undefined ? `${deck.count.toLocaleString()} decks` : '',
+            deck.count !== undefined ? plural(deck.count, 'deck') : '',
             deck.price !== undefined ? `about $${deck.price.toLocaleString()} to buy` : '',
             finish && finish.cost > 0 ? `${finish.unpriced ? 'at least ' : 'about '}${formatMoney(finish.cost, 'USD')} to finish with your cards` : '',
             deck.date ? `list from ${shortDate(deck.date)}` : '',
