@@ -25,6 +25,7 @@ import { resolveDecklist } from '../../decks/resolve';
 import { cardType, TYPE_ORDER } from '../../decks/building';
 import { AddCardsBox } from './AddCardsBox';
 import { DeckStatsPanel } from './DeckStatsPanel';
+import { BrowseForDeck } from './BrowseForDeck';
 import type { CachedCard } from '../../db/types';
 import { priceChanges } from '../../prices/changes';
 import type { SearchItem } from '../../search/matcher';
@@ -120,7 +121,7 @@ export default function DeckDetailScreen() {
   const deck = pullLists.find((p) => p.id === id);
   const planned = useMemo(() => wishes.filter((w) => w.locationId === id), [wishes, id]);
   const [removing, setRemoving] = useState<SearchItem | null>(null);
-  const [adding, setAdding] = useState<'new' | 'plan' | null>(null);
+  const [adding, setAdding] = useState<'new' | 'plan' | 'browse' | null>(null);
   const [editing, setEditing] = useState(false);
   const [apart, setApart] = useState(false);
   const [sampling, setSampling] = useState(false);
@@ -148,6 +149,14 @@ export default function DeckDetailScreen() {
     const legend = all.filter((c) => /Legendary/.test(c.card_faces?.[0]?.type_line ?? c.type_line ?? '') && /Creature|Planeswalker/.test(c.type_line ?? '')).map((c) => frontFace(c.name)).sort();
     return legend.length ? [legend[0]] : [];
   }, [deck?.commander, deck?.decklist, deck?.format, items, plannedCards]);
+  // The commander's color identity (for "only cards in its colors"), when the commander is known.
+  const identity = useMemo(() => {
+    if (!commanderNames.length) return null;
+    const want = new Set(commanderNames.map(nameKey));
+    const found = [...items.map((i) => i.card), ...plannedCards].filter((c): c is CachedCard => !!c && want.has(nameKey(frontFace(c.name))));
+    if (!found.length) return null;
+    return ['W', 'U', 'B', 'R', 'G'].filter((x) => found.some((c) => (c.color_identity ?? []).includes(x)));
+  }, [commanderNames, items, plannedCards]);
   // The deck with its plan, for the stats.
   const statRows = useMemo(() => [...items.map((i) => ({ card: i.card, quantity: i.entry.quantity, planned: false })), ...planned.map((w) => ({ card: cardData.get(w.scryfallId), quantity: w.quantity, planned: true }))], [items, planned, cardData]);
   const cube = deck ? isCube(deck) : false;
@@ -281,6 +290,9 @@ export default function DeckDetailScreen() {
           <AddCardsBox deck={deck} planned={planned} />
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
+          <button className="btn btn-sm" onClick={() => setAdding(adding === 'browse' ? null : 'browse')} aria-pressed={adding === 'browse'} title="Search the cards you have to spare (in the commander's colors) and plan them">
+            <Icon name="search" size={16} /> Browse my cards
+          </button>
           <button className="btn btn-sm" onClick={() => setAdding(adding === 'plan' ? null : 'plan')} aria-pressed={adding === 'plan'} title="Paste a list of cards to plan (nothing moves)">
             <Icon name="list" size={16} /> Paste a list
           </button>
@@ -312,6 +324,11 @@ export default function DeckDetailScreen() {
           <div className="mt-3 border-t border-line pt-3">
             <p className="mb-2 text-xs text-muted">Cards you're adding to the deck that aren't in Bagkeeper yet (new pickups).</p>
             <AddNewCards deck={deck} />
+          </div>
+        )}
+        {adding === 'browse' && (
+          <div className="mt-3 border-t border-line pt-3">
+            <BrowseForDeck deck={deck} planned={planned} identity={cube ? null : identity} commander={commanderNames.join(' + ') || undefined} />
           </div>
         )}
         {adding === 'plan' && (
