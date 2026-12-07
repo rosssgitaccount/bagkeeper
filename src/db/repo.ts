@@ -1484,6 +1484,8 @@ export async function cancelMoves(entryIds: string[]): Promise<void> {
 export interface DeckCardInput {
   fields: NewEntryFields;
   quantity: number;
+  /** The list named just the card (the printing is Scryfall's usual one): planned as any printing. */
+  anyPrinting?: boolean;
 }
 
 /** Records a deck you already have built: its cards are added to the collection, out in this deck. */
@@ -1535,6 +1537,7 @@ async function putDeckWishes(w: WriteContext, deckId: string, cards: DeckCardInp
       tags: [],
       addedAt: w.now,
       updatedAt: w.now,
+      ...(c.anyPrinting ? { anyPrinting: true } : {}),
     };
     here.push(entry);
     await w.put('entries', entry);

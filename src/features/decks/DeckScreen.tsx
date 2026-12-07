@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useSessionState } from '../../db/hooks';
 import { createPullList } from '../../db/repo';
+import { formatName, startBuilding } from '../../decks/startBuilding';
+import { deckPath } from '../../decks/cube';
 import { PageHeader } from '../../components/EmptyState';
 import { Spinner } from '../../components/FillBar';
 import { Icon } from '../../components/Icon';
@@ -138,6 +140,19 @@ export default function DeckScreen() {
     }
   };
 
+  const build = async () => {
+    setBusy(true);
+    try {
+      const { deck: d, unresolved } = await startBuilding(deck.name, formatName(format), deckToText(deck, { sideboard: sideboard && hasSide }));
+      toast.show({ message: `Started building ${d.name}: every card is planned, nothing has moved${unresolved.length ? `; not recognised: ${unresolved.map((u) => u.name).join(', ')}` : ''}`, tone: unresolved.length ? 'warn' : 'success' });
+      navigate(deckPath(d));
+    } catch (e) {
+      toast.show({ message: `Couldn't reach Scryfall: ${(e as Error).message}`, tone: 'error' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const copyMissing = async () => {
     const text = missingLines.map((l) => `${l.quantity - l.owned} ${l.name}`).join('\n');
     const ok = await copyText(text);
@@ -175,6 +190,9 @@ export default function DeckScreen() {
         <div className="mt-3 flex flex-wrap gap-2">
           <button className="btn btn-primary" disabled={busy || score.have === 0} onClick={makePullList}>
             <Icon name="pull" size={18} /> Make pull list
+          </button>
+          <button className="btn" disabled={busy} onClick={build} title="Make it a deck you're building: your copies are found and the rest go on your wishlist; nothing moves until you pull it out">
+            {busy ? <Spinner /> : <Icon name="deck" size={18} />} Start building it
           </button>
           <button className="btn" disabled={!missingLines.length} onClick={copyMissing}>
             <Icon name="copy" size={18} /> Copy missing cards

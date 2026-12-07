@@ -35,6 +35,7 @@ export async function resolveDecklist(text: string, onProgress?: (done: number, 
     if (r.printingGuessed) guessed += r.row.quantity;
     cards.push({
       quantity: r.row.quantity,
+      anyPrinting: r.printingGuessed || undefined,
       fields: { scryfallId: r.card.id, finish: r.row.finish, condition: r.row.condition, language: r.row.language || 'en', tags: r.row.tags ?? [] },
     });
   }

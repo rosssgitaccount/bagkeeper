@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useCollection, useSessionState } from '../../db/hooks';
 import { createPullList } from '../../db/repo';
+import { startBuilding } from '../../decks/startBuilding';
+import { deckPath } from '../../decks/cube';
 import { PageHeader } from '../../components/EmptyState';
 import { Spinner } from '../../components/FillBar';
 import { Icon } from '../../components/Icon';
@@ -94,6 +96,18 @@ export default function PreconScreen() {
       setBusy(false);
     }
   };
+  const build = async () => {
+    setBusy(true);
+    try {
+      const { deck: d, unresolved } = await startBuilding(deck.name, 'Commander', preconToText(score.lines, cards, { onlyCounted: false }));
+      toast.show({ message: `Started building ${d.name}: every card is planned, nothing has moved${unresolved.length ? `; not recognised: ${unresolved.map((u) => u.name).join(', ')}` : ''}`, tone: unresolved.length ? 'warn' : 'success' });
+      navigate(deckPath(d));
+    } catch (e) {
+      toast.show({ message: `Couldn't reach Scryfall: ${(e as Error).message}`, tone: 'error' });
+    } finally {
+      setBusy(false);
+    }
+  };
   const copyMissing = async () => {
     const text = missing.map((l) => `${l.quantity - l.exact} ${l.name}`).join('\n');
     const ok = await copyText(text);
@@ -127,6 +141,9 @@ export default function PreconScreen() {
           </button>
           <button className="btn" disabled={busy || score.any === 0} onClick={() => makePullList(false)} title="Pull any printing you have of each card">
             <Icon name="pull" size={18} /> Pull list: any printing
+          </button>
+          <button className="btn" disabled={busy} onClick={build} title="Make it a deck you're building (the precon's printings): your copies are found and the rest go on your wishlist; nothing moves until you pull it out">
+            <Icon name="deck" size={18} /> Start building it
           </button>
           <button className="btn" disabled={!missing.length} onClick={copyMissing}>
             <Icon name="copy" size={18} /> Copy missing cards
