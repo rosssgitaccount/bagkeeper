@@ -163,6 +163,7 @@ export default function BrowseScreen() {
         <Icon name="search" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
         <input
           className="input pl-10 pr-10"
+          data-search-box
           type="search"
           autoCapitalize="off"
           autoCorrect="off"

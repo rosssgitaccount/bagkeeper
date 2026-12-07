@@ -318,10 +318,42 @@ function useScrollMemory() {
   }, [location.key, location.pathname, navType]);
 }
 
+/** "/" (when you're not typing): the page's search box (a deck's add-a-card box), or Search. */
+function useSearchShortcut() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      e.preventDefault();
+      const box = () => document.querySelector<HTMLInputElement>('input[data-search-box]');
+      const here = box();
+      if (here) {
+        here.focus();
+        here.select();
+        return;
+      }
+      navigate('/');
+      let tries = 0;
+      const focus = () => {
+        const b = box();
+        if (b) b.focus();
+        else if (tries++ < 20) window.setTimeout(focus, 50);
+      };
+      focus();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [navigate]);
+}
+
 export function Layout({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const online = useOnline();
   useScrollMemory();
+  useSearchShortcut();
   return (
     <div className="min-h-[100dvh] min-[900px]:pl-60">
       <aside className="no-print fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-line bg-surface min-[900px]:flex">

@@ -181,6 +181,7 @@ export function AddCardsBox({ deck, planned }: { deck: PullList; planned: Entry[
         <Icon name="search" size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
         <input
           ref={input}
+          data-search-box
           className="input pl-10 pr-10"
           placeholder={`Add a card to the ${deck.format === 'Cube' ? 'cube' : 'deck'}: type its name (e.g. 4 Lightning Bolt)`}
           aria-label="Add a card"

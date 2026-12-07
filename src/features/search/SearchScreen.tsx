@@ -112,6 +112,7 @@ export function SearchScreen() {
           <Icon name="search" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
           <input
             ref={inputRef}
+            data-search-box
             type="search"
             enterKeyHint="search"
             autoCapitalize="off"

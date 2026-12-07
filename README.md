@@ -31,11 +31,13 @@ Everything is in a few sections:
 | **Add cards** | Import · Quick add · Import history |
 | **Storage** | Bags · Inbox · Binders · Tasks · Consolidate · Labels |
 | **Decks** | My decks · Cubes · Pull lists · Deck ideas · Precons & sets |
-| **Insights** | Overview (collection value, totals, colors, top cards) · Price changes |
+| **Insights** | Overview (collection value, totals, colors, top cards) · Price changes · Spares |
 | **Social** | Share links (friends will go here) |
 | Settings | Settings · Undo history |
 
 On a computer the sidebar lists the sections; each folds open to its pages (the one you're in stays open, and the ones you open are remembered). Settings and Undo history are the icons at the bottom. On a phone the bottom bar has **Collection · Add · Storage · Decks · More**; More lists everything, starting with Insights, Social and Settings. Inside a section, tabs across the top switch between its pages (with counts, e.g. bags, binder cards, tasks to do).
+
+On a keyboard, **/** jumps to the search box (on a deck, its add-a-card box; elsewhere Search). **Back** returns to where you were on the page you left, e.g. the same spot in a long search.
 
 ## Quick start
 
