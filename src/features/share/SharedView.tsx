@@ -26,9 +26,19 @@ function scryfallPage(c: ShareCard): string {
   return c.s && c.c ? `https://scryfall.com/card/${encodeURIComponent(c.s)}/${encodeURIComponent(c.c)}` : `https://scryfall.com/search?q=${encodeURIComponent(`!"${c.n}"`)}`;
 }
 
-function CardPic({ c, quantity, dim }: { c: ShareCard; quantity: number; dim?: boolean }) {
+function CardPic({ c, quantity, dim, onOpen }: { c: ShareCard; quantity: number; dim?: boolean; onOpen?: () => void }) {
   return (
-    <a href={scryfallPage(c)} target="_blank" rel="noreferrer" className={`relative block overflow-hidden rounded-[4.75%] bg-raised ${dim ? 'opacity-30' : ''}`} title={`${c.n} · ${c.s.toUpperCase()} #${c.c}${c.p != null ? ` · ${money(c.p)}` : ''}`}>
+    <a
+      href={scryfallPage(c)}
+      target="_blank"
+      rel="noreferrer"
+      onClick={(e) => {
+        // Opens the card big (with the next and previous ones); the link still works with a modifier key.
+        if (!onOpen || e.metaKey || e.ctrlKey || e.shiftKey) return;
+        e.preventDefault();
+        onOpen();
+      }}
+      className={`relative block overflow-hidden rounded-[4.75%] bg-raised ${dim ? 'opacity-30' : ''}`} title={`${c.n} · ${c.s.toUpperCase()} #${c.c}${c.p != null ? ` · ${money(c.p)}` : ''}`}>
       <img src={scryfallImage(c.id)} alt={c.n} loading="lazy" className="aspect-[488/680] w-full object-cover" />
       <span className="absolute left-1 top-1 flex gap-0.5">
         {c.f && <span className="rounded bg-gradient-to-r from-amber-300 via-pink-300 to-sky-300 px-1 text-[10px] font-bold uppercase text-black">{c.f === 'etched' ? 'Etched' : 'Foil'}</span>}
@@ -36,6 +46,72 @@ function CardPic({ c, quantity, dim }: { c: ShareCard; quantity: number; dim?: b
       </span>
       {quantity > 1 && <span className="absolute right-1 top-1 rounded bg-black/75 px-1.5 text-xs font-bold text-white">×{quantity}</span>}
     </a>
+  );
+}
+
+/** One card big, with the card before and after it (buttons, ← →, or a swipe). */
+function CardViewer({ list, index, onIndex, onClose }: { list: { c: ShareCard; quantity: number; where?: string }[]; index: number; onIndex: (i: number) => void; onClose: () => void }) {
+  const cur = list[index];
+  const [touchX, setTouchX] = useState<number | null>(null);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+      else if (e.key === 'ArrowRight' && index < list.length - 1) onIndex(index + 1);
+      else if (e.key === 'ArrowLeft' && index > 0) onIndex(index - 1);
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [index, list.length, onIndex, onClose]);
+  if (!cur) return null;
+  const { c, quantity, where } = cur;
+  return (
+    <div
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black/85 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={c.n}
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+      onTouchStart={(e) => setTouchX(e.touches[0].clientX)}
+      onTouchEnd={(e) => {
+        if (touchX == null) return;
+        const dx = e.changedTouches[0].clientX - touchX;
+        setTouchX(null);
+        if (dx < -50 && index < list.length - 1) onIndex(index + 1);
+        else if (dx > 50 && index > 0) onIndex(index - 1);
+      }}
+    >
+      <button className="icon-btn absolute right-3 top-3 text-white" aria-label="Close" onClick={onClose}>
+        <Icon name="close" />
+      </button>
+      <img key={c.id} src={scryfallImage(c.id)} alt={c.n} className="max-h-[70dvh] w-auto max-w-full rounded-[4.75%] shadow-2xl" />
+      <div className="text-center text-sm text-white">
+        <div className="font-semibold">
+          {c.n}
+          {quantity > 1 ? ` ×${quantity}` : ''}
+        </div>
+        <div className="text-white/70">
+          {c.s.toUpperCase()} #{c.c}
+          {c.f ? ` · ${c.f === 'etched' ? 'Etched' : 'Foil'}` : ''}
+          {c.l ? ` · ${languageShort(c.l)}` : ''}
+          {c.p != null ? ` · ${money(c.p)}` : ''}
+          {where ? ` · ${where}` : ''}
+        </div>
+      </div>
+      <div className="flex items-center gap-2">
+        <button className="btn btn-sm" disabled={index <= 0} onClick={() => onIndex(index - 1)} aria-label="Previous card">
+          <Icon name="back" size={16} />
+        </button>
+        <span className="min-w-[4rem] text-center text-xs tabular-nums text-white/70">
+          {index + 1} / {list.length}
+        </span>
+        <button className="btn btn-sm" disabled={index >= list.length - 1} onClick={() => onIndex(index + 1)} aria-label="Next card">
+          <Icon name="next" size={16} />
+        </button>
+        <a className="btn btn-sm" href={scryfallPage(c)} target="_blank" rel="noreferrer">
+          On Scryfall
+        </a>
+      </div>
+    </div>
   );
 }
 
@@ -67,6 +143,14 @@ function BinderView({ data, query }: { data: ShareData; query: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pagesWithMatch]);
   const pocketsOf = (p: number) => Array.from({ length: per }, (_, k) => bySlot.get((p - 1) * per + k));
+  // The card viewer steps through every pocket in binder order, turning the page as it goes.
+  const ordered = useMemo(() => [...bySlot].sort((x, y) => x[0] - y[0]).map(([slot, c]) => ({ slot, c, quantity: b.stack ? c.q : 1, where: `page ${Math.floor(slot / per) + 1}` })), [bySlot, b.stack, per]);
+  const [viewing, setViewing] = useState<number | null>(null);
+  const view = (i: number) => {
+    setViewing(i);
+    const s = ordered[i]?.slot;
+    if (s !== undefined) setPage(Math.floor(s / per) + 1);
+  };
   const sections = (p: number) => [...new Set(pocketsOf(p).filter(Boolean).map((c) => c!.sec).filter(Boolean))];
   return (
     <div>
@@ -90,12 +174,13 @@ function BinderView({ data, query }: { data: ShareData; query: string }) {
       <div className="mx-auto grid gap-1.5 rounded-xl border border-line bg-raised/60 p-2" style={{ gridTemplateColumns: `repeat(${b.cols}, minmax(0, 1fr))`, maxWidth: `${Math.max(b.cols, 2) * 16}rem` }}>
         {pocketsOf(page).map((c, k) =>
           c ? (
-            <CardPic key={k} c={c} quantity={b.stack ? c.q : 1} dim={Boolean(query) && !normalizeName(c.n).includes(query)} />
+            <CardPic key={k} c={c} quantity={b.stack ? c.q : 1} dim={Boolean(query) && !normalizeName(c.n).includes(query)} onOpen={() => view(ordered.findIndex((o) => o.slot === (page - 1) * per + k))} />
           ) : (
             <div key={k} className="aspect-[488/680] rounded-[4.75%] border border-dashed border-line/80 bg-surface/40" aria-label="Empty pocket" />
           ),
         )}
       </div>
+      {viewing !== null && <CardViewer list={ordered} index={viewing} onIndex={view} onClose={() => setViewing(null)} />}
     </div>
   );
 }
@@ -107,6 +192,7 @@ export default function SharedView() {
   const [colors, setColors] = useState<Set<string>>(new Set());
   const [sort, setSort] = useState<'name' | 'price' | 'set'>('name');
   const [view, setView] = useState<'pages' | 'all'>('pages');
+  const [viewing, setViewing] = useState<number | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -215,7 +301,7 @@ export default function SharedView() {
             <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
               {cards.slice(0, 600).map((c) => (
                 <li key={`${c.id}|${c.f ?? ''}|${c.l ?? ''}`}>
-                  <CardPic c={c} quantity={c.q} />
+                  <CardPic c={c} quantity={c.q} onOpen={() => setViewing(cards.indexOf(c))} />
                   <div className="mt-0.5 truncate text-xs">
                     <span className="uppercase text-muted">{c.s}</span>
                     {c.p != null && <span className="float-right tabular-nums">{money(c.p)}</span>}
@@ -224,6 +310,7 @@ export default function SharedView() {
               ))}
             </ul>
             {cards.length > 600 && <p className="mt-3 text-center text-sm text-muted">Showing the first 600. Search or filter to find others.</p>}
+            {viewing !== null && <CardViewer list={cards.slice(0, 600).map((c) => ({ c, quantity: c.q }))} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} />}
           </>
         )}
         <p className="mt-6 text-center text-xs text-muted">Shared with Bagkeeper. Prices are TCGplayer market prices via Scryfall at the time it was shared.</p>

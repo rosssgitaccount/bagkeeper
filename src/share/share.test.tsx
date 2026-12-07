@@ -72,6 +72,30 @@ describe('shared view', () => {
     expect(screen.getAllByAltText('Counterspell')).toHaveLength(1);
   });
 
+  it('opens a card big and steps through the binder, turning the page', async () => {
+    share.current = {
+      v: 1,
+      kind: 'binder',
+      title: 'Trade binder',
+      binder: { cols: 2, rows: 1, sheets: 2, type: 'fixed', stack: false },
+      cards: [
+        { id: 'a1', n: 'Counterspell', s: 'tst', c: '7', q: 1, p: 2.5, slots: [0] },
+        { id: 'b2', n: 'Opt', s: 'tst', c: '8', q: 1, slots: [3] },
+      ],
+    };
+    await view();
+    fireEvent.click(await screen.findByAltText('Counterspell'));
+    const dialog = screen.getByRole('dialog', { name: 'Counterspell' });
+    expect(dialog.textContent).toContain('1 / 2');
+    expect(dialog.textContent).toContain('page 1');
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(screen.getByRole('dialog', { name: 'Opt' }).textContent).toContain('page 2');
+    // The binder turned to page 2 behind it.
+    expect(screen.getByLabelText('Go to page')).toHaveProperty('value', '2');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('says so when a link no longer works', async () => {
     share.current = null;
     await view();
