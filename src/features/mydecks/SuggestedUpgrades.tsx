@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useCollection, useOnline } from '../../db/hooks';
-import { planMoves, pullIntoDeck, updateDeck } from '../../db/repo';
-import type { PullList } from '../../db/types';
+import { addWish, pullIntoDeck, updateDeck } from '../../db/repo';
+import type { CachedCard, PullList } from '../../db/types';
 import { CardImage } from '../../components/CardImage';
 import { BagLabel, LocationChip } from '../../components/BagLabel';
 import { Icon } from '../../components/Icon';
@@ -23,7 +23,7 @@ function pct(n: number): string {
  * Cards you own (in bags, binders or the Inbox) that EDHREC says decks with this commander play, and
  * that aren't in the deck yet, best first.
  */
-export function SuggestedUpgrades({ deck, deckItems, plannedNames = [], defaultCommanders }: { deck: PullList; deckItems: SearchItem[]; plannedNames?: string[]; defaultCommanders: string[] }) {
+export function SuggestedUpgrades({ deck, deckItems, plannedCards = [], defaultCommanders }: { deck: PullList; deckItems: SearchItem[]; /** Cards planned for the deck (not pulled in yet). */ plannedCards?: CachedCard[]; defaultCommanders: string[] }) {
   const { index, settings } = useCollection();
   const online = useOnline();
   const toast = useToast();
@@ -31,10 +31,12 @@ export function SuggestedUpgrades({ deck, deckItems, plannedNames = [], defaultC
   const [state, setState] = useState<'idle' | 'loading' | 'none' | 'error'>('idle');
   const [showAll, setShowAll] = useState(false);
 
+  const plannedNames = plannedCards.map((c) => c.name);
+  // Commander candidates: legendary creatures (and planeswalkers) in the deck or planned for it.
   const legendaries = useMemo(
     () =>
-      [...new Set(deckItems.filter((i) => /Legendary/.test(i.card?.card_faces?.[0]?.type_line ?? i.card?.type_line ?? '') && /Creature|Planeswalker/.test(i.card?.type_line ?? '')).map((i) => frontFace(i.name)))].sort(),
-    [deckItems],
+      [...new Set([...deckItems.map((i) => i.card), ...plannedCards].filter((c): c is CachedCard => !!c && /Legendary/.test(c.card_faces?.[0]?.type_line ?? c.type_line ?? '') && /Creature|Planeswalker/.test(c.type_line ?? '')).map((c) => frontFace(c.name)))].sort(),
+    [deckItems, plannedCards],
   );
   const commanders = deck.commander?.length ? deck.commander : defaultCommanders.length ? defaultCommanders : legendaries.slice(0, 1);
   const key = commanderSlug(commanders);
@@ -75,10 +77,10 @@ export function SuggestedUpgrades({ deck, deckItems, plannedNames = [], defaultC
 
   if (!commanders.length && deck.format !== 'Commander') return null;
 
-  const take = async (copy: SearchItem, later: boolean) => {
-    if (later) {
-      await planMoves([{ entryId: copy.entry.id, quantity: 1 }], 'out', deck.id);
-      toast.show({ message: `Task added: move ${copy.name} from ${copy.locationLabel} to ${deck.name}`, tone: 'info', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
+  const take = async (copy: SearchItem, plan: boolean) => {
+    if (plan) {
+      await addWish({ scryfallId: copy.entry.scryfallId, finish: copy.entry.finish, language: copy.entry.language, deckId: deck.id, anyPrinting: true });
+      toast.show({ message: `Planned ${copy.name} for ${deck.name} (it stays in ${copy.locationLabel} for now)`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
     } else {
       await pullIntoDeck(deck.id, copy.entry.id, 1);
       toast.show({ message: `✓ Moved: ${copy.name} ${copy.locationLabel} → ${deck.name}`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
@@ -110,7 +112,7 @@ export function SuggestedUpgrades({ deck, deckItems, plannedNames = [], defaultC
         )}
       </div>
       <div className="card">
-        {!commanders.length && <p className="p-3 text-sm text-muted">Add the commander to the deck (a legendary creature) to get suggestions.</p>}
+        {!commanders.length && <p className="p-3 text-sm text-muted">Add the commander to the deck or its plan (a legendary creature) to get suggestions.</p>}
         {state === 'loading' && (
           <div className="flex items-center gap-2 p-3 text-sm text-muted">
             <Spinner /> Checking EDHREC for {commanders.join(' + ')}…
@@ -150,11 +152,11 @@ export function SuggestedUpgrades({ deck, deckItems, plannedNames = [], defaultC
                       </div>
                     </div>
                     <div className="flex gap-1.5">
-                      <button className="btn btn-sm" title={`Move one from ${best.locationLabel} into the deck now`} onClick={() => take(best, false)}>
-                        <Icon name="plus" size={16} /> Take now
+                      <button className="btn btn-sm btn-primary" title="Plan it for the deck; it stays where it is until you pull the deck out" onClick={() => take(best, true)}>
+                        <Icon name="plus" size={16} /> Plan it
                       </button>
-                      <button className="btn btn-sm" title="Add the move to Tasks; it happens when you confirm the card has been moved" onClick={() => take(best, true)}>
-                        Add as task
+                      <button className="btn btn-sm btn-ghost" title={`Move one from ${best.locationLabel} into the deck now`} onClick={() => take(best, false)}>
+                        Take now
                       </button>
                     </div>
                   </li>

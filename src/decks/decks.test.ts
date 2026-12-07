@@ -144,3 +144,33 @@ describe('Deck builder search', () => {
     expect(splitQuantity('1996 World Champion')).toEqual({ quantity: 1, name: '1996 World Champion' });
   });
 });
+
+describe('Deck stats', () => {
+  it('counts against the format, draws the curve, and flags Commander problems', async () => {
+    const { deckStats } = await import('./stats');
+    const c = (name: string, cmc: number, type: string, colors: string[], extra: object = {}) => ({ id: name, name, cmc, type_line: type, colors, color_identity: colors, ...extra }) as never;
+    const rows = [
+      { card: c('Atraxa, Praetors\' Voice', 4, 'Legendary Creature — Phyrexian Angel Horror', ['W', 'U', 'B', 'G']), quantity: 1, planned: false },
+      { card: c('Sol Ring', 1, 'Artifact', []), quantity: 2, planned: true },
+      { card: c('Lightning Bolt', 1, 'Instant', ['R']), quantity: 1, planned: true },
+      { card: c('Forest', 0, 'Basic Land — Forest', []), quantity: 10, planned: false },
+      { card: c('Relentless Rats', 3, 'Creature — Rat', ['B'], { oracle_text: 'A deck can have any number of cards named Relentless Rats.' }), quantity: 5, planned: false },
+      { card: c('Mana Crypt', 0, 'Artifact', [], { legalities: { commander: 'banned' } }), quantity: 1, planned: true },
+    ];
+    const s = deckStats(rows, 'Commander', ["Atraxa, Praetors' Voice"]);
+    expect(s.total).toBe(20);
+    expect(s.planned).toBe(4);
+    expect(s.target).toBe(100);
+    expect(s.lands).toBe(10);
+    expect(s.curve[1]).toEqual([0, 3]);
+    expect(s.curve[3]).toEqual([5, 0]);
+    expect(s.colors.R).toBe(1);
+    expect(s.colors.M).toBe(1);
+    expect(s.warnings.join(' ')).toContain('2 Sol Ring');
+    expect(s.warnings.join(' ')).not.toContain('Forest');
+    expect(s.warnings.join(' ')).not.toContain('Relentless Rats');
+    expect(s.warnings.join(' ')).toContain("Outside Atraxa, Praetors' Voice's colors: Lightning Bolt");
+    expect(s.warnings.join(' ')).toContain('Not legal in Commander: Mana Crypt');
+    expect(deckStats(rows, 'Casual').warnings).toEqual([]);
+  });
+});

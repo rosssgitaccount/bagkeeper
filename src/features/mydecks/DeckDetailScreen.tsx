@@ -24,6 +24,8 @@ import { PullIntoDialog } from '../pull/PullIntoDialog';
 import { resolveDecklist } from '../../decks/resolve';
 import { cardType, TYPE_ORDER } from '../../decks/building';
 import { AddCardsBox } from './AddCardsBox';
+import { DeckStatsPanel } from './DeckStatsPanel';
+import type { CachedCard } from '../../db/types';
 import { priceChanges } from '../../prices/changes';
 import type { SearchItem } from '../../search/matcher';
 import { DECK_FORMATS, isCube } from './MyDecksScreen';
@@ -128,6 +130,7 @@ export default function DeckDetailScreen() {
   const [format, setFormat] = useState('');
 
   const items = useMemo(() => index.items.filter((i) => i.entry.locationType === 'out' && i.entry.locationId === id), [index, id]);
+  const plannedCards = useMemo(() => planned.map((w) => cardData.get(w.scryfallId)).filter((c): c is CachedCard => !!c), [planned, cardData]);
   // Commander(s): chosen on the deck, else the decklist's Commander section.
   const commanderNames = useMemo(() => {
     if (deck?.commander?.length) return deck.commander;
@@ -137,8 +140,16 @@ export default function DeckDetailScreen() {
         .filter((block) => /^\s*commanders?\s*$/im.test(block.split('\n')[0] ?? ''))
         .flatMap((block) => block.split('\n').slice(1).map((l) => nameKey(l.replace(/^\s*\d+x?\s+/, '').replace(/\s*\(.*$/, '')))),
     );
-    return [...new Set(items.filter((i) => listed.has(nameKey(i.name))).map((i) => frontFace(i.name)))];
-  }, [deck?.commander, deck?.decklist, items]);
+    const all = [...items.map((i) => i.card), ...plannedCards].filter((c): c is CachedCard => !!c);
+    const fromList = [...new Set(all.map((c) => c.name).filter((n) => listed.has(nameKey(n))).map(frontFace))];
+    if (fromList.length || deck?.format !== 'Commander') return fromList;
+    // A Commander deck you're building with no commander chosen yet: its legendary creature (the same one
+    // the suggestions use), so it's listed as the commander and the color checks work.
+    const legend = all.filter((c) => /Legendary/.test(c.card_faces?.[0]?.type_line ?? c.type_line ?? '') && /Creature|Planeswalker/.test(c.type_line ?? '')).map((c) => frontFace(c.name)).sort();
+    return legend.length ? [legend[0]] : [];
+  }, [deck?.commander, deck?.decklist, deck?.format, items, plannedCards]);
+  // The deck with its plan, for the stats.
+  const statRows = useMemo(() => [...items.map((i) => ({ card: i.card, quantity: i.entry.quantity, planned: false })), ...planned.map((w) => ({ card: cardData.get(w.scryfallId), quantity: w.quantity, planned: true }))], [items, planned, cardData]);
   const cube = deck ? isCube(deck) : false;
   const back = cube ? '/cubes' : '/my-decks';
   // A cube's cards include the ones planned for it, so a cube you're building can be drafted and viewed too.
@@ -191,11 +202,21 @@ export default function DeckDetailScreen() {
   const week = priceChanges(items, settings, Date.now() - 7 * 864e5).reduce((s, c) => s + c.change * c.quantity, 0);
   const plannedCount = planned.reduce((s, w) => s + w.quantity, 0);
   const toGet = planned.reduce((s, w) => s + (coverage.get(w.id)?.short ?? w.quantity), 0);
-  const plannedNames = planned.map((w) => cardData.get(w.scryfallId)?.name ?? '').filter(Boolean);
   const fromBags = items.filter((i) => i.entry.originLocationType === 'bag' || i.entry.originLocationType === 'binder').reduce((s, i) => s + i.entry.quantity, 0);
 
   const copyList = async () => {
-    const text = groups.flatMap((g) => g.items.map((i) => `${i.entry.quantity} ${i.name} (${i.card?.set.toUpperCase()}) ${i.card?.collector_number}${i.entry.finish === 'foil' ? ' *F*' : i.entry.finish === 'etched' ? ' *E*' : ''}`)).join('\n');
+    const finish = (f: string) => (f === 'foil' ? ' *F*' : f === 'etched' ? ' *E*' : '');
+    // The deck as planned: the cards in it, then the planned ones (any printing: just the name).
+    const text = [
+      ...groups.flatMap((g) => g.items.map((i) => `${i.entry.quantity} ${i.name} (${i.card?.set.toUpperCase()}) ${i.card?.collector_number}${finish(i.entry.finish)}`)),
+      ...planned.map((w) => {
+        const c = cardData.get(w.scryfallId);
+        if (!c) return '';
+        return w.anyPrinting ? `${w.quantity} ${c.name}` : `${w.quantity} ${c.name} (${c.set.toUpperCase()}) ${c.collector_number}${finish(w.finish)}`;
+      }),
+    ]
+      .filter(Boolean)
+      .join('\n');
     const ok = await copyText(text);
     toast.show({ message: ok ? 'Decklist copied' : "Couldn't copy", tone: ok ? 'success' : 'error' });
   };
@@ -269,7 +290,7 @@ export default function DeckDetailScreen() {
           <button className="btn btn-sm" onClick={() => setAdding(adding === 'new' ? null : 'new')} aria-pressed={adding === 'new'} title="Cards you just got that aren't in Bagkeeper yet">
             <Icon name="plus" size={16} /> New pickups
           </button>
-          <button className="btn btn-sm" disabled={!cards} onClick={copyList}>
+          <button className="btn btn-sm" disabled={!cards && !plannedCount} onClick={copyList} title={plannedCount ? 'Copies the cards in the deck and the planned ones' : undefined}>
             <Icon name="copy" size={16} /> Copy list
           </button>
           <button className="btn btn-sm" disabled={!cards} onClick={() => setApart(true)}>
@@ -328,9 +349,11 @@ export default function DeckDetailScreen() {
 
       {grid && <CubeGrid items={cubeItems} size={gridSize} planInfo={planInfo} />}
 
-      {!grid && <PlannedCards deck={deck} planned={planned} />}
+      {!cube && <DeckStatsPanel rows={statRows} format={deck.format} commanders={commanderNames} />}
 
-      {!cube && <SuggestedUpgrades deck={deck} deckItems={items} plannedNames={plannedNames} defaultCommanders={commanderNames} />}
+      {!grid && <PlannedCards deck={deck} planned={planned} commanders={commanderNames} />}
+
+      {!cube && <SuggestedUpgrades deck={deck} deckItems={items} plannedCards={plannedCards} defaultCommanders={commanderNames} />}
 
       {deck.missing.length > 0 && (
         <div className="card mb-3 border-warn/50 p-3 text-sm">

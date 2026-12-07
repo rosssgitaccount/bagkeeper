@@ -14,6 +14,7 @@ import { resolveDecklist } from '../../decks/resolve';
 import { formatMoney, unitPrice } from '../../lib/format';
 import { cardType, TYPE_ORDER } from '../../decks/building';
 import { isCube } from '../../decks/cube';
+import { frontFace, nameKey } from '../../lib/text';
 
 /** Paste a list of cards to plan for the deck (owned or not). */
 export function PlanCardsForm({ deck, onDone }: { deck: PullList; onDone?: () => void }) {
@@ -55,7 +56,7 @@ export function PlanCardsForm({ deck, onDone }: { deck: PullList; onDone?: () =>
  * The deck's planned cards: ones you own (with where your spare copies are, to take now or as a task)
  * and ones still to get (on your wishlist; "Got it" puts the new card straight into the deck).
  */
-export function PlannedCards({ deck, planned }: { deck: PullList; planned: Entry[] }) {
+export function PlannedCards({ deck, planned, commanders = [] }: { deck: PullList; planned: Entry[]; commanders?: string[] }) {
   const { cards, coverage, settings, index } = useCollection();
   const toast = useToast();
   const itemById = useMemo(() => new Map(index.items.map((i) => [i.entry.id, i])), [index]);
@@ -70,9 +71,11 @@ export function PlannedCards({ deck, planned }: { deck: PullList; planned: Entry
   const sections = useMemo(() => {
     if (isCube(deck)) return [{ type: '', rows }];
     const by = new Map<string, typeof rows>();
-    for (const r of rows) by.set(cardType(r.card), [...(by.get(cardType(r.card)) ?? []), r]);
+    const cmd = new Set(commanders.map(nameKey));
+    const typeOf = (r: (typeof rows)[number]) => (r.card && cmd.has(nameKey(frontFace(r.card.name))) ? 'Commander' : cardType(r.card));
+    for (const r of rows) by.set(typeOf(r), [...(by.get(typeOf(r)) ?? []), r]);
     return TYPE_ORDER.filter((t) => by.has(t)).map((t) => ({ type: t, rows: by.get(t)! }));
-  }, [rows, deck]);
+  }, [rows, deck, commanders]);
   const toGet = rows.reduce((s, r) => s + r.cov.short, 0);
   const owned = rows.reduce((s, r) => s + r.cov.covered, 0);
   const cost = rows.reduce((s, r) => s + (unitPrice(r.card, r.e.finish, settings) ?? 0) * r.cov.short, 0);

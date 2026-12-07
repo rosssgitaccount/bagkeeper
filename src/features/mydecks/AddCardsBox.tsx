@@ -32,7 +32,7 @@ interface OwnedResult {
   free: number;
   /** Where they are, in walking order. */
   where: SearchItem[];
-  /** Copies in your other decks and cubes. */
+  /** Copies in your other decks and cubes (not this one). */
   inDecks: number;
   /** The copy used as the planned printing (the cheapest free one). */
   sample: SearchItem;
@@ -89,7 +89,6 @@ export function AddCardsBox({ deck, planned }: { deck: PullList; planned: Entry[
     const groups = new Map<string, SearchItem[]>();
     for (const i of index.items) {
       if (!i.nameNorm.includes(q)) continue;
-      if (i.entry.locationType === 'out' && i.entry.locationId === deck.id) continue;
       const k = cardKey(i.card, i.name);
       groups.set(k, [...(groups.get(k) ?? []), i]);
     }
@@ -105,7 +104,7 @@ export function AddCardsBox({ deck, planned }: { deck: PullList; planned: Entry[
           card: sorted[0].card,
           free: free.reduce((t, i) => t + i.entry.quantity, 0),
           where: [...free].sort((a, b) => a.locSort - b.locSort),
-          inDecks: items.filter((i) => i.entry.locationType === 'out').reduce((t, i) => t + i.entry.quantity, 0),
+          inDecks: items.filter((i) => i.entry.locationType === 'out' && i.entry.locationId !== deck.id).reduce((t, i) => t + i.entry.quantity, 0),
           sample: sorted[0],
         };
       })
@@ -166,7 +165,7 @@ export function AddCardsBox({ deck, planned }: { deck: PullList; planned: Entry[
       const same = plannedByKey.get(key);
       if (same) await updateWish(same.id, { quantity: same.quantity + quantity });
       else await addWish({ scryfallId: card.id, quantity, finish: sample?.finish ?? 'nonfoil', language: sample?.language ?? 'en', deckId: deck.id, anyPrinting: true });
-      const note = r.kind === 'owned' && r.free > 0 ? ` (yours: ${r.where[0]?.locationLabel ?? 'in your collection'}; it stays there for now)` : r.kind === 'owned' ? ' (your copies are in other decks: on your wishlist)' : ' (on your wishlist until you get it)';
+      const note = r.kind === 'owned' && r.free > 0 ? ` (yours: ${r.where[0]?.locationLabel ?? 'in your collection'}; it stays there for now)` : r.kind === 'owned' && r.inDecks > 0 ? ' (your copies are in other decks: on your wishlist)' : ' (on your wishlist until you get it)';
       done(card.name, quantity, note);
     } catch (e) {
       toast.show({ message: (e as Error).message || "Couldn't reach Scryfall", tone: 'error' });
@@ -240,7 +239,7 @@ export function AddCardsBox({ deck, planned }: { deck: PullList; planned: Entry[
                           {r.where.length > 3 && <span>+{r.where.length - 3} more</span>}
                         </>
                       ) : (
-                        <span className="text-warn">Yours are all in decks: to get</span>
+                        <span className="text-warn">{r.inDecks > 0 ? 'Yours are all in decks: to get' : 'No spare copy: to get'}</span>
                       )
                     ) : (
                       <span className="text-warn">Not in your collection: to get</span>
