@@ -37,18 +37,21 @@ export function useDeviceState<T extends string>(key: string, initial: () => T):
   return [value, setValue];
 }
 
+/** How a planned card stands: still to get (faded), or yours but not moved in yet (and where it is). Null for cards in the deck. */
+export function planStatus(i: SearchItem, planInfo?: PlanInfo): { faded: boolean; text: string; title: string } | null {
+  if (i.entry.locationType !== 'wish') return null;
+  const p = planInfo?.(i.entry) ?? { yours: 0, tasked: false };
+  const q = i.entry.quantity;
+  if (!p.yours) return { faded: true, text: 'To get', title: 'Not in your collection yet (on your wishlist)' };
+  const text = p.tasked ? 'In Tasks' : p.yours >= q ? `Yours${p.where ? ` · ${p.where}` : ''}` : `${p.yours} of ${q} yours`;
+  return { faded: false, text, title: p.tasked ? `Yours, waiting in Tasks to move in${p.where ? ` from ${p.where}` : ''}` : `Yours${p.where ? `, in ${p.where}` : ''}: not moved in yet` };
+}
+
 const sectionKey = (i: SearchItem) => sectionOf({ colors: i.card?.colors ?? [], typeLine: i.card?.card_faces?.[0]?.type_line ?? i.card?.type_line ?? '' });
 
 /** The cube as pictures, by color like CubeCobra, in a size you choose. Planned cards you own are tagged with where they are; ones still to get are faded. */
 export function CubeGrid({ items, size, planInfo }: { items: SearchItem[]; size: GridSize; planInfo?: PlanInfo }) {
-  const status = (i: SearchItem) => {
-    if (i.entry.locationType !== 'wish') return null;
-    const p = planInfo?.(i.entry) ?? { yours: 0, tasked: false };
-    const q = i.entry.quantity;
-    if (!p.yours) return { faded: true, text: 'To get', title: 'Not in your collection yet (on your wishlist)' };
-    const text = p.tasked ? 'In Tasks' : p.yours >= q ? `Yours${p.where ? ` · ${p.where}` : ''}` : `${p.yours} of ${q} yours`;
-    return { faded: false, text, title: p.tasked ? `Yours, waiting in Tasks to move in${p.where ? ` from ${p.where}` : ''}` : `Yours${p.where ? `, in ${p.where}` : ''}: not moved into the cube yet` };
-  };
+  const status = (i: SearchItem) => planStatus(i, planInfo);
   const sections = useMemo(() => {
     const map = new Map<string, SearchItem[]>();
     for (const i of items) map.set(sectionKey(i), [...(map.get(sectionKey(i)) ?? []), i]);

@@ -18,7 +18,7 @@ import { frontFace, nameKey } from '../../lib/text';
 import { SuggestedUpgrades } from './SuggestedUpgrades';
 import { PlanCardsForm, PlannedCards } from './PlannedCards';
 import { cubeCards, SamplePackDialog, useCubeItems } from './CubeDraft';
-import { CubeGrid, GRID_SIZES, useDeviceState, type GridSize, type PlanInfo } from './CubeGrid';
+import { CubeGrid, useDeviceState, type GridSize, type PlanInfo } from './CubeGrid';
 import { UseCopiesDialog } from './UseCopiesDialog';
 import { PullIntoDialog } from '../pull/PullIntoDialog';
 import { resolveDecklist } from '../../decks/resolve';
@@ -26,6 +26,9 @@ import { cardType, TYPE_ORDER } from '../../decks/building';
 import { AddCardsBox } from './AddCardsBox';
 import { DeckStatsPanel } from './DeckStatsPanel';
 import { BrowseForDeck } from './BrowseForDeck';
+import { DeckViewBar, DeckVisual, type DeckView } from './DeckVisual';
+import { SampleHandDialog } from './SampleHand';
+import type { GroupBy, SortBy } from '../../decks/visual';
 import type { CachedCard } from '../../db/types';
 import { priceChanges } from '../../prices/changes';
 import type { SearchItem } from '../../search/matcher';
@@ -124,6 +127,7 @@ export default function DeckDetailScreen() {
   const [editing, setEditing] = useState(false);
   const [apart, setApart] = useState(false);
   const [sampling, setSampling] = useState(false);
+  const [handOpen, setHandOpen] = useState(false);
   const [usingCopies, setUsingCopies] = useState(false);
   const [pullingList, setPullingList] = useState(false);
   const [name, setName] = useState('');
@@ -163,9 +167,17 @@ export default function DeckDetailScreen() {
   // A cube's cards include the ones planned for it, so a cube you're building can be drafted and viewed too.
   const cubeItems = useCubeItems(id).all;
   const draftable = useMemo(() => (cube ? cubeCards(cubeItems) : []), [cube, cubeItems]);
-  const [cubeView, setCubeView] = useDeviceState<'grid' | 'list'>('cube.view', () => (window.matchMedia?.('(min-width: 1024px)').matches ? 'grid' : 'list'));
+  const [cubeView, setCubeView] = useDeviceState<DeckView>('cube.view', () => (window.matchMedia?.('(min-width: 1024px)').matches ? 'grid' : 'list'));
   const [gridSize, setGridSize] = useDeviceState<GridSize>('cube.gridSize', () => 'L');
+  const [deckView, setDeckView] = useDeviceState<DeckView>('deck.view', () => 'list');
+  const [deckSize, setDeckSize] = useDeviceState<GridSize>('deck.size', () => 'M');
+  const [groupBy, setGroupBy] = useDeviceState<GroupBy>(cube ? 'cube.groupBy' : 'deck.groupBy', () => (cube ? 'color' : 'mv'));
+  const [sortBy, setSortBy] = useDeviceState<SortBy>('deck.sortBy', () => 'name');
+  const view = cube ? cubeView : deckView;
+  const size = cube ? gridSize : deckSize;
+  // A cube's Pictures are its color sections (CubeGrid); everything else that isn't the list is DeckVisual.
   const grid = cube && cubeView === 'grid';
+  const visual = view !== 'list';
   const itemById = useMemo(() => new Map(index.items.map((i) => [i.entry.id, i])), [index]);
   const planInfo: PlanInfo = (wish) => {
     const cov = coverage.get(wish.id);
@@ -211,6 +223,21 @@ export default function DeckDetailScreen() {
   const plannedCount = planned.reduce((s, w) => s + w.quantity, 0);
   const toGet = planned.reduce((s, w) => s + (coverage.get(w.id)?.short ?? w.quantity), 0);
   const fromBags = items.filter((i) => i.entry.originLocationType === 'bag' || i.entry.originLocationType === 'binder').reduce((s, i) => s + i.entry.quantity, 0);
+
+  const viewBar =
+    cubeItems.length > 0 ? (
+      <DeckViewBar
+        view={view}
+        setView={cube ? setCubeView : setDeckView}
+        groupBy={grid ? undefined : groupBy}
+        setGroupBy={setGroupBy}
+        sortBy={grid ? undefined : sortBy}
+        setSortBy={setSortBy}
+        size={size}
+        setSize={cube ? setGridSize : setDeckSize}
+      />
+    ) : null;
+  const pictures = visual && !grid && cubeItems.length > 0 ? <DeckVisual items={cubeItems} layout={view === 'stacks' ? 'stacks' : 'grid'} groupBy={groupBy} sortBy={sortBy} size={size} commanders={cube ? [] : commanderNames} planInfo={planInfo} /> : null;
 
   const copyList = async () => {
     const finish = (f: string) => (f === 'foil' ? ' *F*' : f === 'etched' ? ' *E*' : '');
@@ -301,6 +328,11 @@ export default function DeckDetailScreen() {
           <button className="btn btn-sm" onClick={() => setAdding(adding === 'new' ? null : 'new')} aria-pressed={adding === 'new'} title="Cards you just got that aren't in Bagkeeper yet">
             <Icon name="plus" size={16} /> New pickups
           </button>
+          {!cube && cubeItems.length > 0 && (
+            <button className="btn btn-sm" onClick={() => setHandOpen(true)} title="Draw opening hands from the deck (planned cards included)">
+              <Icon name="cards" size={16} /> Sample hand
+            </button>
+          )}
           <button className="btn btn-sm" disabled={!cards && !plannedCount} onClick={copyList} title={plannedCount ? 'Copies the cards in the deck and the planned ones' : undefined}>
             <Icon name="copy" size={16} /> Copy list
           </button>
@@ -340,36 +372,17 @@ export default function DeckDetailScreen() {
         )}
       </div>
 
-      {cube && cubeItems.length > 0 && (
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          <div className="flex gap-1" role="radiogroup" aria-label="View">
-            {(['grid', 'list'] as const).map((v) => (
-              <button key={v} role="radio" aria-checked={cubeView === v} className={`btn btn-sm ${cubeView === v ? 'btn-primary' : ''}`} onClick={() => setCubeView(v)}>
-                <Icon name={v === 'grid' ? 'grid' : 'list'} size={16} /> {v === 'grid' ? 'Pictures' : 'List'}
-              </button>
-            ))}
-          </div>
-          {grid && (
-            <label className="flex items-center gap-2 text-sm">
-              Card size
-              <select className="select h-9 min-h-[36px] py-0" value={gridSize} onChange={(e) => setGridSize(e.target.value as GridSize)}>
-                {GRID_SIZES.map((g) => (
-                  <option key={g.value} value={g.value}>
-                    {g.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          {grid && <span className="hidden text-xs text-muted lg:inline">Z blows up the card under the mouse (← → for the next card)</span>}
-        </div>
-      )}
-
+      {cube && viewBar}
+      {grid && <p className="mb-2 hidden text-xs text-muted lg:block">Z blows up the card under the mouse (← → for the next card)</p>}
       {grid && <CubeGrid items={cubeItems} size={gridSize} planInfo={planInfo} />}
+      {cube && pictures}
 
       {!cube && <DeckStatsPanel rows={statRows} format={deck.format} commanders={commanderNames} />}
 
-      {!grid && <PlannedCards deck={deck} planned={planned} commanders={commanderNames} />}
+      {!cube && viewBar}
+      {!cube && pictures}
+
+      {!visual && <PlannedCards deck={deck} planned={planned} commanders={commanderNames} />}
 
       {!cube && <SuggestedUpgrades deck={deck} deckItems={items} plannedCards={plannedCards} defaultCommanders={commanderNames} />}
 
@@ -386,7 +399,7 @@ export default function DeckDetailScreen() {
         </div>
       )}
 
-      {!grid && groups.map((g) => (
+      {!visual && groups.map((g) => (
         <section key={g.type} className="mb-4">
           <h2 className="section-title mb-1.5">
             {g.type} · {g.items.reduce((s, i) => s + i.entry.quantity, 0)}
@@ -431,6 +444,7 @@ export default function DeckDetailScreen() {
       {pullingList && <PullIntoDialog dest={{ type: 'out', id: deck.id }} onClose={() => setPullingList(false)} />}
       {usingCopies && <UseCopiesDialog deck={deck} planned={planned} onClose={() => setUsingCopies(false)} />}
       {sampling && <SamplePackDialog cube={draftable} onClose={() => setSampling(false)} />}
+      {handOpen && <SampleHandDialog items={cubeItems} commanders={commanderNames} onClose={() => setHandOpen(false)} />}
       {removing && <RemoveDialog item={removing} deck={deck} onClose={() => setRemoving(null)} />}
 
       <Dialog open={apart} onClose={() => setApart(false)} title={`Take ${deck.name} apart`}>
