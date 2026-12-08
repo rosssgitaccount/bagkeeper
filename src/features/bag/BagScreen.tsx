@@ -28,6 +28,8 @@ import { undoLast } from '../../db/write';
 import { fillStatus } from '../../storage/health';
 import { BoxRowSelect } from '../import/TargetPicker';
 import type { SearchItem } from '../../search/matcher';
+import { CardSizeControl, cardColumns, useCardSize } from '../../components/CardSize';
+import { useLongPress } from '../../components/useLongPress';
 
 function EditBagDialog({ bag, onClose }: { bag: Bag; onClose: () => void }) {
   const { settings } = useCollection();
@@ -235,6 +237,14 @@ function BagScreen() {
     setChecking(true);
   };
   const reservedItems = useMemo(() => (bag ? index.items.filter((i) => i.entry.locationType === 'out' && i.entry.originLocationId === bag.id) : []), [index, bag]);
+  const { px } = useCardSize();
+  // In the grid, a phone's tap opens the card to swipe through (nothing selected yet); press and hold selects.
+  const longPress = useLongPress((id) => setSelected((s) => {
+    const next = new Set(s);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  }));
 
   if (!isInbox && !bag) {
     return (
@@ -499,6 +509,7 @@ function BagScreen() {
               Select all
             </label>
             <span className="flex-1" />
+            {view === 'grid' && <CardSizeControl />}
             {!isInbox && (
               <select className="select min-w-0 text-sm" aria-label="Sort cards" value={sort} onChange={(e) => setSort(e.target.value as BagSort)}>
                 <option value="order">Bag order: card 1 first</option>
@@ -510,7 +521,7 @@ function BagScreen() {
             </button>
           </div>
           {view === 'list' ? (
-            <ul className="card divide-y divide-line" ref={(el) => void (drag.listRef.current = el)}>
+            <ul className="card divide-y divide-line" ref={(el) => void (drag.listRef.current = el)} data-swipe="bag">
               {shownItems.map((i) => (
                 <li
                   key={i.entry.id}
@@ -574,9 +585,22 @@ function BagScreen() {
               ))}
             </ul>
           ) : (
-            <div className="grid grid-cols-3 gap-2 min-[520px]:grid-cols-4 md:grid-cols-6">
+            <>
+            <p className="mb-2 text-xs text-muted sm:hidden">Tap a card to see it big and swipe through; press and hold to select.</p>
+            <div className="grid gap-2" style={{ gridTemplateColumns: cardColumns(px) }} data-swipe="bag">
               {items.map((i) => (
-                <button key={i.entry.id} className={`relative rounded-lg p-0.5 ${selected.has(i.entry.id) ? 'ring-2 ring-accent' : ''}`} onClick={() => toggle(i.entry.id)} aria-pressed={selected.has(i.entry.id)} aria-label={`Select ${i.name}`}>
+                <button
+                  key={i.entry.id}
+                  className={`relative rounded-lg p-0.5 ${selected.has(i.entry.id) ? 'ring-2 ring-accent' : ''}`}
+                  data-swipe-id={selected.size === 0 && i.card ? i.card.id : undefined}
+                  {...longPress.bind(i.entry.id)}
+                  onClick={(e) => {
+                    if (longPress.fired()) return e.preventDefault();
+                    toggle(i.entry.id);
+                  }}
+                  aria-pressed={selected.has(i.entry.id)}
+                  aria-label={`Select ${i.name}`}
+                >
                   <CardImage card={i.card} name={i.name} lang={i.entry.language} />
                   <span className="absolute right-1 top-1 rounded bg-black/75 px-1 text-xs font-bold text-white">×{i.entry.quantity}</span>
                   {positions.size > 0 && <span className="absolute left-1 top-1 rounded bg-black/75 px-1 font-mono text-xs font-bold text-white">{positions.get(i.entry.id)}</span>}
@@ -587,6 +611,7 @@ function BagScreen() {
                 </button>
               ))}
             </div>
+            </>
           )}
           {reservedItems.length > 0 && (
             <p className="mt-3 text-sm text-muted">

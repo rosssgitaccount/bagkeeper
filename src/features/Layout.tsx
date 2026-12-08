@@ -10,6 +10,7 @@ import { onBagsBecameLow } from '../db/repo';
 import { useToast } from '../components/Toast';
 import { FirstSyncDialog } from './settings/FirstSyncDialog';
 import { getMeta, setMeta } from '../db/db';
+import { CardSwipeHost } from '../components/CardSwipe';
 import { DAILY_PRICE_AGE_MS } from '../scryfall/cache';
 import { CARD_DETAILS_KEY, PRICES_UPDATED_KEY, describeUpdate, runPriceUpdate } from '../prices/update';
 import { SectionTabs, useNavCounts } from '../components/SectionTabs';
@@ -389,6 +390,7 @@ export function Layout({ children }: { children: ReactNode }) {
         </div>
       )}
       <CardFetcher />
+      <CardSwipeHost />
       <PriceUpdater />
       <LowBagToasts />
       <FailedActionToasts />

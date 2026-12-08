@@ -1,5 +1,7 @@
 import { useDeferredValue, useMemo, useState } from 'react';
 import { ScryfallEmpty, ScryfallStatus, useQueryScryfall } from '../search/ScryfallStatus';
+import { useSwipeList } from '../../components/CardSwipe';
+import { CardSizeControl, useCardSize } from '../../components/CardSize';
 import { sharedLanguage } from '../../lib/languages';
 import { Link } from 'react-router-dom';
 import { useCollection, useSessionState } from '../../db/hooks';
@@ -84,6 +86,14 @@ export default function BrowseScreen() {
   const scry = useQueryScryfall(fullQuery);
   const result = useMemo(() => search(scope.index, fullQuery, chipFilters, sort, dir, scry.results), [scope.index, fullQuery, chipFilters, sort, dir, scry.results]);
   const flipItems = useMemo(() => (flipAt !== null ? flattenItems(result.groups) : []), [flipAt, result.groups]);
+  const { px } = useCardSize();
+  // Tapping a card on a phone swipes through the results: the grid one per card, the list one per printing.
+  const swipeGrid = useMemo(() => result.groups.filter((g) => g.card).map((g) => ({ id: g.card!.id, card: g.card, name: g.name })), [result.groups]);
+  const swipeList = useMemo(() => {
+    const seen = new Set<string>();
+    return flattenItems(result.groups).filter((i) => i.card && !seen.has(i.card.id) && seen.add(i.card.id)).map((i) => ({ id: i.card!.id, card: i.card, name: i.name, lang: i.entry.language, finish: i.entry.finish }));
+  }, [result.groups]);
+  useSwipeList('browse', view === 'grid' ? swipeGrid : swipeList);
 
   const { sets, tags, languages, commonSubtypes } = useMemo(() => {
     const subCounts = new Map<string, number>();
@@ -309,6 +319,7 @@ export default function BrowseScreen() {
           {scry.loading && ' so far'}
         </span>
         <SortControl sort={sort} dir={dir} onSort={(s) => (setSort(s), setDir(defaultDir(s)))} onDir={setDir} />
+        {view === 'grid' && <CardSizeControl />}
         <button className="icon-btn" aria-label={view === 'grid' ? 'Show as list' : 'Show as grid'} onClick={() => setView(view === 'grid' ? 'list' : 'grid')}>
           <Icon name={view === 'grid' ? 'list' : 'grid'} />
         </button>
@@ -322,9 +333,13 @@ export default function BrowseScreen() {
           <EmptyState icon="filter" title="No cards match these filters" />
         </ScryfallEmpty>
       ) : view === 'grid' ? (
-        <VirtualGrid items={result.groups} minColumnWidth={104} rowHeightRatio={680 / 488 + 0.28} getKey={(g) => g.key} renderItem={(g) => <GridTile group={g} />} />
+        <div data-swipe="browse" data-swipe-title="Browse">
+        <VirtualGrid items={result.groups} minColumnWidth={px} rowHeightRatio={680 / 488 + 0.28} getKey={(g) => g.key} renderItem={(g) => <GridTile group={g} />} />
+        </div>
       ) : (
-        <VirtualList items={result.groups} estimateSize={110} getKey={(g) => g.key} renderItem={(g) => <ResultRow group={g} />} />
+        <div data-swipe="browse" data-swipe-title="Browse">
+          <VirtualList items={result.groups} estimateSize={110} getKey={(g) => g.key} renderItem={(g) => <ResultRow group={g} />} />
+        </div>
       )}
 
       <Dialog

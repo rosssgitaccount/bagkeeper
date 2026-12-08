@@ -37,6 +37,8 @@ Everything is in a few sections:
 
 On a computer the sidebar lists the sections; each folds open to its pages (the one you're in stays open, and the ones you open are remembered). Settings and Undo history are the icons at the bottom. On a phone the bottom bar has **Collection · Add · Storage · Decks · More**; More lists everything, starting with Insights, Social and Settings. Inside a section, tabs across the top switch between its pages (with counts, e.g. bags, binder cards, tasks to do).
 
+**Looking through cards**: on a phone or tablet, tap a card in any list or grid (Search, Browse, a bag, a deck, its planned cards and pictures, a cube, a set, the wishlist, price changes, spares, tasks, the binder) and it opens big with its set, price and where your copies are; swipe to the next card in that list (**Open card page** for the rest). In a bag's grid, press and hold a card to select it. On a computer a click opens the card's page as before. Picture grids (Browse, bags, sets) have **− size +** to make cards bigger (fewer per row) or smaller (more per row); the size is kept on the device for every grid. On a card's page, **Printing** under each of your copies changes which printing it is (as well as foil, condition and language).
+
 On a keyboard, **/** jumps to the search box (on a deck, its add-a-card box; elsewhere Search). **Back** returns to where you were on the page you left, e.g. the same spot in a long search.
 
 ## Quick start

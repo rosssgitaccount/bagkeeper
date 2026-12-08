@@ -260,7 +260,7 @@ export default function BinderScreen() {
             No cards over ${threshold.toFixed(2)} are in your bags or the Inbox.
           </EmptyState>
         ) : (
-          <div className="flex flex-col gap-3 pb-24">
+          <div className="flex flex-col gap-3 pb-24" data-swipe="binder-pull" data-swipe-title="To the binder">
             <p className="text-sm text-muted">Grouped by bag in walking order. Take these out, put them in the binder, then tap Move.</p>
             {groups.map((g) => {
               const allOn = g.items.every((i) => selected.has(i.entry.id));
@@ -325,7 +325,7 @@ export default function BinderScreen() {
                 )}
               </div>
             )}
-            <ul className="card px-3">
+            <ul className="card px-3" data-swipe="binder" data-swipe-title="Binder">
               {inBinder.map((i) => (
                 <CardRow
                   key={i.entry.id}

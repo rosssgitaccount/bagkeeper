@@ -77,7 +77,7 @@ export function BrowseForDeck({ deck, planned, identity, commander }: { deck: Pu
       <p className="text-xs text-muted">
         {plural(groups.length, 'card')} you have to spare{groups.length ? '' : ' match'}{scry.loading ? ' so far' : ''}, leaving out the ones already in the deck or planned.
       </p>
-      <ul className="card divide-y divide-line">
+      <ul className="card divide-y divide-line" data-swipe="spare">
         {groups.slice(0, shown).map((g) => {
           const copy = g.free[0];
           return (

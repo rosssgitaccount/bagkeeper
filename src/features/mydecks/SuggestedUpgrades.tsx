@@ -90,7 +90,7 @@ export function SuggestedUpgrades({ deck, deckItems, plannedCards = [], defaultC
   const shown = showAll ? suggestions.slice(0, 100) : suggestions.slice(0, 12);
 
   return (
-    <section className="mb-4">
+    <section className="mb-4" data-swipe="upgrades" data-swipe-title="Suggestions">
       <div className="mb-1.5 flex flex-wrap items-center gap-2">
         <h2 className="section-title flex-1">Suggested upgrades from your collection</h2>
         {legendaries.length > 0 && (

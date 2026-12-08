@@ -14,7 +14,7 @@ import type { SearchItem } from '../../search/matcher';
 import { PrintingPicker } from '../import/CardSearch';
 import { scryfall } from '../../scryfall/client';
 
-/** Edit one stack in a bag or binder: version (printing), foil, condition, language and quantity. */
+/** Edit one stack in a bag, binder, the Inbox or a deck: version (printing), foil, condition, language and quantity. */
 export function EntryEditDialog({ item, onClose }: { item: SearchItem; onClose: () => void }) {
   const { settings } = useCollection();
   const online = useOnline();
@@ -31,7 +31,7 @@ export function EntryEditDialog({ item, onClose }: { item: SearchItem; onClose: 
   useEffect(() => {
     if (online && printsName) scryfall.printsCached(printsName).catch(() => undefined);
   }, [online, printsName]);
-  const place = item.entry.locationType === 'binder' ? 'binder' : item.entry.locationType === 'inbox' ? 'Inbox' : 'bag';
+  const place = item.entry.locationType === 'binder' ? 'binder' : item.entry.locationType === 'inbox' ? 'Inbox' : item.entry.locationType === 'out' ? 'deck' : item.entry.locationType === 'wish' ? 'wishlist' : 'bag';
 
   const changed =
     card?.id !== item.entry.scryfallId ||

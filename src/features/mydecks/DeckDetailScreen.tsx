@@ -399,7 +399,7 @@ export default function DeckDetailScreen() {
         </div>
       )}
 
-      {!visual && groups.map((g) => (
+      {!visual && <div data-swipe="deck" data-swipe-title={deck.name}>{groups.map((g) => (
         <section key={g.type} className="mb-4">
           <h2 className="section-title mb-1.5">
             {g.type} · {g.items.reduce((s, i) => s + i.entry.quantity, 0)}
@@ -434,7 +434,7 @@ export default function DeckDetailScreen() {
             })}
           </ul>
         </section>
-      ))}
+      ))}</div>}
       {!items.length && !planned.length && deck.status !== 'returned' && (
         <EmptyState icon="deck" title="No cards in this deck yet">
           Search for cards above to plan them, owned or not. Nothing leaves your bags until you press Pull it all out.

@@ -177,7 +177,7 @@ export function DeckVisual({
   const count = (list: SearchItem[]) => list.reduce((t, i) => t + i.entry.quantity, 0);
 
   return (
-    <div className="mb-4">
+    <div className="mb-4" data-swipe="deck-pictures">
       {hasPlanned && (
         <p className="mb-2 text-xs text-muted">
           Planned cards are included: <span className="font-semibold">faded</span> ones are still to get, <span className="font-semibold">outlined</span> ones are yours but not in the deck yet. Switch to List to change

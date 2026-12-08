@@ -160,7 +160,7 @@ export default function WishlistScreen() {
           )}
           <input className="input mb-3 w-full" placeholder="Find on your wishlist" aria-label="Find on your wishlist" value={query} onChange={(e) => setQuery(e.target.value)} />
           {ownedForDecks > 0 && <p className="mb-3 text-xs text-muted">{ownedForDecks} more card{ownedForDecks === 1 ? '' : 's'} planned for your decks are already in your collection, so they aren't listed here (see each deck).</p>}
-          {groups.map((g) => (
+          <div data-swipe="wishlist" data-swipe-title="Wishlist">{groups.map((g) => (
             <section key={g.key} className="mb-4">
               {g.title && (
                 <h2 className="section-title mb-1.5">
@@ -243,7 +243,7 @@ export default function WishlistScreen() {
             })}
           </ul>
             </section>
-          ))}
+          ))}</div>
           {!rows.length && <p className="card p-4 text-sm text-muted">{query ? 'Nothing matches.' : 'Nothing left to get.'}</p>}
           <p className="mt-2 pb-6 text-xs text-muted">“Got it” turns a wanted card into one you own: a card for a deck you're building goes straight into the deck, a card planned in a binder into its pocket, anything else into your Inbox.</p>
         </>

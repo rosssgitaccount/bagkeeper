@@ -64,7 +64,7 @@ export function CubeGrid({ items, size, planInfo }: { items: SearchItem[]; size:
   let n = 0;
   const z = zoom.at !== null ? flat[zoom.at] : undefined;
   return (
-    <div>
+    <div data-swipe="cube">
       {sections.map((s) => (
         <section key={s.name} className="mb-5">
           <h2 className="section-title mb-1.5">

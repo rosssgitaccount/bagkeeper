@@ -13,6 +13,8 @@ import { scryfall } from '../../scryfall/client';
 import type { CachedCard } from '../../db/types';
 import type { ScryfallSet } from '../../scryfall/types';
 import { OwnedBar, pctText } from '../decks/shared';
+import { useSwipeCards } from '../../components/CardSwipe';
+import { CardSizeControl, cardColumns, useCardSize } from '../../components/CardSize';
 
 type Show = 'all' | 'have' | 'missing';
 
@@ -53,6 +55,8 @@ export default function SetScreen() {
     return m;
   }, [index, code]);
 
+  const { px } = useCardSize();
+  useSwipeCards(cards);
   const name = set?.name ?? code.toUpperCase();
   if (!cards) {
     return (
@@ -108,12 +112,13 @@ export default function SetScreen() {
           </button>
         ))}
         <span className="flex-1" />
+        {grid && <CardSizeControl />}
         <button className="icon-btn" aria-label={grid ? 'List view' : 'Grid view'} onClick={() => setGrid(!grid)}>
           <Icon name={grid ? 'list' : 'grid'} />
         </button>
       </div>
       {grid ? (
-        <div className="grid grid-cols-3 gap-2 pb-6 min-[520px]:grid-cols-4 md:grid-cols-6">
+        <div className="grid gap-2 pb-6" style={{ gridTemplateColumns: cardColumns(px) }} data-swipe="set" data-swipe-title={set?.name}>
           {shown.map((c) => {
             const q = owned.get(c.collector_number) ?? 0;
             return (
@@ -126,7 +131,7 @@ export default function SetScreen() {
           })}
         </div>
       ) : (
-        <ul className="card mb-6 divide-y divide-line">
+        <ul className="card mb-6 divide-y divide-line" data-swipe="set" data-swipe-title={set?.name}>
           {shown.map((c) => {
             const q = owned.get(c.collector_number) ?? 0;
             return (

@@ -300,7 +300,7 @@ export default function PricesScreen() {
           </div>
 
           {shown.length ? (
-            <ul className="card divide-y divide-line">
+            <ul className="card divide-y divide-line" data-swipe="prices" data-swipe-title="Prices">
               {shown.map((c) => (
                 <ChangeRow key={c.key} c={c} currency={currency} threshold={threshold} />
               ))}

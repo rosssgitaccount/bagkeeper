@@ -101,7 +101,7 @@ export default function SparesScreen() {
           <p className="mb-2 text-sm">
             <b>{plural(copies, 'spare copy', 'spare copies')}</b> of {plural(rows.length, 'card')}, worth about <b>{formatMoney(value, settings.currency)}</b>.
           </p>
-          <ul className="card divide-y divide-line">
+          <ul className="card divide-y divide-line" data-swipe="spares" data-swipe-title="Spares">
             {rows.slice(0, shown).map((r) => (
               <li key={r.key} className="flex items-start gap-3 px-3 py-2">
                 <Link to={r.card ? `/card/${r.card.id}` : '#'} className="w-10 shrink-0" aria-label={`Open ${r.name}`}>

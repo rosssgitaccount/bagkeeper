@@ -9,6 +9,7 @@ import { EmptyState } from '../../components/EmptyState';
 import { Icon } from '../../components/Icon';
 import { Carousel } from '../../components/Carousel';
 import { FlipSlide, ResultRow, flattenItems } from './ResultViews';
+import { useSwipeList } from '../../components/CardSwipe';
 import { HealthCard } from '../storage/HealthCard';
 import { BackupReminder } from '../settings/BackupReminder';
 import { MoveDialog } from './MoveDialog';
@@ -85,6 +86,12 @@ export function SearchScreen() {
     return search(index, deferred, EMPTY_FILTERS, effectiveSort, sort === 'relevance' ? 'asc' : dir, scry.results);
   }, [index, deferred, sort, dir, scry.results]);
   const flipItems = useMemo(() => (flipAt !== null ? flattenItems(result.groups) : []), [flipAt, result.groups]);
+  // Tapping a card on a phone swipes through the results, one slide per printing.
+  const swipeItems = useMemo(() => {
+    const seen = new Set<string>();
+    return flattenItems(result.groups).filter((i) => i.card && !seen.has(i.card.id) && seen.add(i.card.id)).map((i) => ({ id: i.card!.id, card: i.card, name: i.name, lang: i.entry.language, finish: i.entry.finish }));
+  }, [result.groups]);
+  useSwipeList('search', selecting ? [] : swipeItems);
 
   const toggle = (id: string) =>
     setSelected((s) => {
@@ -211,12 +218,14 @@ export function SearchScreen() {
           </div>
         </EmptyState>
       ) : (
-        <VirtualList
-          items={result.groups}
-          estimateSize={110}
-          getKey={(g) => g.key}
-          renderItem={(g) => <ResultRow group={g} selectable={selecting} selected={selected} onToggle={toggle} onToggleGroup={toggleGroup} />}
-        />
+        <div data-swipe={selecting ? undefined : 'search'} data-swipe-title="Search">
+          <VirtualList
+            items={result.groups}
+            estimateSize={110}
+            getKey={(g) => g.key}
+            renderItem={(g) => <ResultRow group={g} selectable={selecting} selected={selected} onToggle={toggle} onToggleGroup={toggleGroup} />}
+          />
+        </div>
       )}
 
       {selecting && selected.size > 0 && (

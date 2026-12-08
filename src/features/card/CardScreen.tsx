@@ -28,6 +28,8 @@ import { normalizeName } from '../../lib/text';
 import { PopularWithCard } from '../decks/PopularWithCard';
 import { PendingMoveNote } from '../../components/PendingMoveNote';
 import { PriceTrend } from '../prices/PriceTrend';
+import { EntryEditDialog } from '../bag/EntryEditDialog';
+import type { SearchItem } from '../../search/matcher';
 
 function TagEditor({ entry }: { entry: Entry }) {
   const [text, setText] = useState('');
@@ -117,6 +119,7 @@ export default function CardScreen() {
   // with copies in several languages, a button for each.
   const [pictureLang, setPictureLang] = useState<string | undefined>(undefined);
   const [moveEntry, setMoveEntry] = useState<Entry | null>(null);
+  const [editItem, setEditItem] = useState<SearchItem | null>(null);
   const [pullOpen, setPullOpen] = useState(false);
   const [wishOpen, setWishOpen] = useState(false);
   const [fetching, setFetching] = useState(false);
@@ -296,6 +299,9 @@ export default function CardScreen() {
                         ))}
                       </select>
                       <LanguageSelect className="select h-9 min-h-[36px] py-0 text-sm" value={e.language} onChange={(l) => updateEntry(e.id, { language: l })} />
+                      <button className="btn btn-sm" onClick={() => setEditItem(item)} title="Change which printing (set, version) this copy is">
+                        <Icon name="flip" size={16} /> Printing
+                      </button>
                       <span className="text-muted">{formatMoney(unitPrice(item.card, e.finish, settings), settings.currency)} ea</span>
                       <span className="flex-1" />
                       {(e.locationType !== 'out' || deckIds.has(e.locationId)) && (
@@ -326,6 +332,7 @@ export default function CardScreen() {
           <PopularWithCard name={card.name} />
         </div>
       </div>
+      {editItem && <EntryEditDialog item={editItem} onClose={() => setEditItem(null)} />}
       {moveEntry && (
         <MoveDialog
           open

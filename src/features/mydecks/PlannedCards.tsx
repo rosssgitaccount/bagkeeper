@@ -109,7 +109,7 @@ export function PlannedCards({ deck, planned, commanders = [] }: { deck: PullLis
 
   if (!rows.length) return null;
   return (
-    <section className="mb-4">
+    <section className="mb-4" data-swipe="planned" data-swipe-title={`Planned for ${deck.name}`}>
       <h2 className="section-title mb-1">Planned cards · {rows.reduce((s, r) => s + r.e.quantity, 0)}</h2>
       <p className="mb-1.5 text-xs text-muted">
         {owned > 0 && <>{owned} you own: they stay where they are until you pull them out. </>}
