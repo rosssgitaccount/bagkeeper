@@ -6,6 +6,8 @@ import { updatePrices } from '../scryfall/cache';
 import { binderAlerts } from './changes';
 
 export const PRICES_UPDATED_KEY = 'pricesUpdatedAt';
+/** Set once every owned card has been fetched with the details the promo / reprint filters need. */
+export const CARD_DETAILS_KEY = 'cardDetailsV';
 
 export interface PriceUpdateResult {
   updated: number;

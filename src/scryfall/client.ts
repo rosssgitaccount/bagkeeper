@@ -17,6 +17,8 @@ export interface ScryfallClientOptions {
   fetch?: typeof fetch;
   /** Minimum gap between requests (Scryfall asks for 50–100 ms). */
   minIntervalMs?: number;
+  /** Minimum gap between searches, card lookups by name and batch fetches (Scryfall allows about 2 a second). */
+  heavyIntervalMs?: number;
   maxRetries?: number;
   /** Base backoff in ms for retries (doubles each attempt). */
   backoffMs?: number;
@@ -39,6 +41,8 @@ export function chunk<T>(items: T[], size: number): T[][] {
 export class ScryfallClient {
   private readonly fetchImpl: typeof fetch;
   private readonly minInterval: number;
+  private readonly heavyInterval: number;
+  private lastHeavyStart = 0;
   private readonly maxRetries: number;
   private readonly backoff: number;
   private readonly sleep: (ms: number) => Promise<void>;
@@ -54,30 +58,34 @@ export class ScryfallClient {
   constructor(opts: ScryfallClientOptions = {}) {
     this.fetchImpl = opts.fetch ?? ((...args: Parameters<typeof fetch>) => globalThis.fetch(...args));
     this.minInterval = opts.minIntervalMs ?? 100;
+    this.heavyInterval = opts.heavyIntervalMs ?? 550;
     this.maxRetries = opts.maxRetries ?? 4;
     this.backoff = opts.backoffMs ?? 500;
     this.sleep = opts.sleep ?? defaultSleep;
     this.base = opts.baseUrl ?? SCRYFALL_API;
   }
 
-  /** Waits for this request's turn to start: starts are spaced by minInterval, in order. */
-  private slot(): Promise<void> {
-    const turn = this.queue.then(() => this.throttle());
+  /** Waits for this request's turn to start: starts are spaced by minInterval (heavyInterval for searches), in order. */
+  private slot(heavy: boolean): Promise<void> {
+    const turn = this.queue.then(() => this.throttle(heavy));
     this.queue = turn.catch(() => undefined);
     return turn;
   }
 
-  private async throttle() {
-    const wait = Math.max(this.lastStart + this.minInterval, this.pausedUntil) - Date.now();
+  private async throttle(heavy: boolean) {
+    const wait = Math.max(this.lastStart + this.minInterval, heavy ? this.lastHeavyStart + this.heavyInterval : 0, this.pausedUntil) - Date.now();
     if (wait > 0) await this.sleep(wait);
     this.lastStart = Date.now();
+    if (heavy) this.lastHeavyStart = this.lastStart;
   }
 
   async request<T>(path: string, init: RequestInit = {}, opts: { allow404?: boolean } = {}): Promise<T | null> {
     {
       let attempt = 0;
+      // Scryfall's stricter limit: searches, lookups by name, random cards and batch fetches.
+      const heavy = /\/cards\/(search|named|random|collection)/.test(path);
       for (;;) {
-        await this.slot();
+        await this.slot(heavy);
         this.requestCount++;
         let res: Response;
         try {
@@ -87,8 +95,11 @@ export class ScryfallClient {
           });
         } catch (err) {
           if ((err as Error)?.name === 'AbortError') throw err;
-          if (attempt >= this.maxRetries) throw new ScryfallError(`Network error talking to Scryfall: ${(err as Error)?.message ?? err}`, 0);
-          await this.sleep(this.backoff * 2 ** attempt);
+          if (attempt >= this.maxRetries) throw new ScryfallError(navigator.onLine === false ? "You're offline" : 'Scryfall is busy right now. Try again in a minute.', 0);
+          // When Scryfall says "slow down", the browser often only sees a failed request: pause everything, not just this one.
+          const wait = this.backoff * 2 ** (attempt + 1);
+          this.pausedUntil = Math.max(this.pausedUntil, Date.now() + wait);
+          await this.sleep(wait);
           attempt++;
           continue;
         }

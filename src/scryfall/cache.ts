@@ -62,6 +62,10 @@ export function toCachedCard(c: ScryfallCard, now = Date.now()): CachedCard {
     border_color: c.border_color,
     frame_effects: c.frame_effects?.length ? c.frame_effects : undefined,
     full_art: c.full_art || undefined,
+    promo: c.promo ?? false,
+    promo_types: c.promo_types?.length ? c.promo_types : undefined,
+    reprint: c.reprint ?? false,
+    textless: c.textless || undefined,
     finishes: c.finishes,
     released_at: c.released_at,
     fetchedAt: now,
@@ -165,7 +169,8 @@ export async function updatePrices(
   const unique = [...new Set(ids)];
   const cutoff = Date.now() - maxAgeMs;
   const cards = await db.cardCache.bulkGet(unique);
-  const stale = unique.filter((_, i) => cards[i] && cards[i]!.fetchedAt < cutoff);
+  // Cards cached before promo / reprint were kept are fetched again too.
+  const stale = unique.filter((_, i) => cards[i] && (cards[i]!.fetchedAt < cutoff || cards[i]!.promo === undefined));
   onProgress?.(0, stale.length);
   let done = 0;
   for (const batch of chunk(stale, 75)) {

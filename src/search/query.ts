@@ -72,10 +72,15 @@ const FIELD_ALIASES: Record<string, string> = {
   location: 'loc',
   cn: 'cn',
   number: 'cn',
+  border: 'border',
 };
 
 /** is: values answered from your own data (anything else is asked of Scryfall). */
-export const LOCAL_IS = new Set(['foil', 'nonfoil', 'etched', 'dfc', 'doublefaced', 'mdfc', 'transform', 'split', 'multicolor', 'multi', 'colorless', 'commander', 'inbox', 'binder', 'out', 'pulled', 'bagged', 'tagged', 'unresolved']);
+export const LOCAL_IS = new Set([
+  'foil', 'nonfoil', 'etched', 'dfc', 'doublefaced', 'mdfc', 'transform', 'split', 'multicolor', 'multi', 'colorless', 'commander', 'inbox', 'binder', 'out', 'pulled', 'bagged', 'tagged', 'unresolved',
+  // About the printing, from the card details Bagkeeper keeps (Scryfall would list tens of thousands).
+  'promo', 'reprint', 'firstprint', 'firstprinting', 'fullart', 'full', 'borderless', 'showcase', 'extendedart', 'extended', 'retro', 'oldframe', 'textless', 'serialized',
+]);
 
 /** A Scryfall search term, quoting the value when it has spaces. */
 function scryTerm(key: string, op: string, value: string): string {

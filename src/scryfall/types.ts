@@ -43,6 +43,10 @@ export interface ScryfallCard {
   border_color?: string;
   frame_effects?: string[];
   full_art?: boolean;
+  promo?: boolean;
+  promo_types?: string[];
+  reprint?: boolean;
+  textless?: boolean;
   released_at?: string;
 }
 

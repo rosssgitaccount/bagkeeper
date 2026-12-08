@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo, useState } from 'react';
-import { ScryfallStatus, useQueryScryfall } from '../search/ScryfallStatus';
+import { ScryfallEmpty, ScryfallStatus, useQueryScryfall } from '../search/ScryfallStatus';
 import { sharedLanguage } from '../../lib/languages';
 import { Link } from 'react-router-dom';
 import { useCollection, useSessionState } from '../../db/hooks';
@@ -306,6 +306,7 @@ export default function BrowseScreen() {
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <span className="min-w-[8rem] flex-1 text-xs text-muted">
           {plural(result.groups.length, 'card')} · {plural(result.groups.reduce((s, g) => s + g.total, 0), 'copy')}
+          {scry.loading && ' so far'}
         </span>
         <SortControl sort={sort} dir={dir} onSort={(s) => (setSort(s), setDir(defaultDir(s)))} onDir={setDir} />
         <button className="icon-btn" aria-label={view === 'grid' ? 'Show as list' : 'Show as grid'} onClick={() => setView(view === 'grid' ? 'list' : 'grid')}>
@@ -317,7 +318,9 @@ export default function BrowseScreen() {
       </div>
 
       {result.groups.length === 0 ? (
-        <EmptyState icon="filter" title="No cards match these filters" />
+        <ScryfallEmpty loading={scry.loading} failed={scry.failed}>
+          <EmptyState icon="filter" title="No cards match these filters" />
+        </ScryfallEmpty>
       ) : view === 'grid' ? (
         <VirtualGrid items={result.groups} minColumnWidth={104} rowHeightRatio={680 / 488 + 0.28} getKey={(g) => g.key} renderItem={(g) => <GridTile group={g} />} />
       ) : (

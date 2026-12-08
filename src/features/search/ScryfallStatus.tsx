@@ -4,10 +4,30 @@ import { parseQuery, scryTerms } from '../../search/query';
 import { useScryfallTerms, type ScryTermResult } from '../../search/scryfallTerms';
 
 /** The Scryfall-only terms in a query (otag:, art:, …) and their lookups. */
-export function useQueryScryfall(query: string): { terms: string[]; results: Map<string, ScryTermResult> } {
+export function useQueryScryfall(query: string): { terms: string[]; results: Map<string, ScryTermResult>; loading: boolean; failed: boolean } {
   const terms = useMemo(() => scryTerms(parseQuery(query).ast), [query]);
   const results = useScryfallTerms(terms);
-  return { terms, results };
+  // Still asking Scryfall (or about to): an empty result doesn't mean nothing matches yet.
+  const loading = terms.some((t) => results.get(t)?.status !== 'done' && results.get(t)?.status !== 'error');
+  const failed = terms.some((t) => results.get(t)?.status === 'error');
+  return { terms, results, loading, failed };
+}
+
+/** What to show instead of "no cards" while Scryfall is still being asked, or when it couldn't be. */
+export function ScryfallEmpty({ loading, failed, children }: { loading: boolean; failed: boolean; children: React.ReactNode }) {
+  if (loading)
+    return (
+      <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted" role="status">
+        <Spinner className="h-4 w-4" /> Looking it up on Scryfall…
+      </div>
+    );
+  if (failed)
+    return (
+      <div className="py-10 text-center text-sm text-muted" role="status">
+        Couldn't check with Scryfall, so this may be missing cards. Try again in a minute.
+      </div>
+    );
+  return <>{children}</>;
 }
 
 /** One line per Scryfall term: looking it up, how many cards Scryfall found, or its error. */

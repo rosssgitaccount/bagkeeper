@@ -9,9 +9,9 @@ import { ensureCards } from '../scryfall/cache';
 import { onBagsBecameLow } from '../db/repo';
 import { useToast } from '../components/Toast';
 import { FirstSyncDialog } from './settings/FirstSyncDialog';
-import { getMeta } from '../db/db';
+import { getMeta, setMeta } from '../db/db';
 import { DAILY_PRICE_AGE_MS } from '../scryfall/cache';
-import { PRICES_UPDATED_KEY, describeUpdate, runPriceUpdate } from '../prices/update';
+import { CARD_DETAILS_KEY, PRICES_UPDATED_KEY, describeUpdate, runPriceUpdate } from '../prices/update';
 import { SectionTabs, useNavCounts } from '../components/SectionTabs';
 import { BOTTOM_TABS, NAV, locate } from './nav';
 
@@ -194,9 +194,12 @@ function PriceUpdater() {
     let cancelled = false;
     const timer = setTimeout(async () => {
       const last = await getMeta<number>(PRICES_UPDATED_KEY, 0);
-      if (cancelled || Date.now() - last < DAILY_PRICE_AGE_MS) return;
+      // Also as soon as some cards lack the details the promo / reprint filters need (kept since Dec 2026).
+      const detailsDone = await getMeta<number>(CARD_DETAILS_KEY, 0);
+      if (cancelled || (Date.now() - last < DAILY_PRICE_AGE_MS && detailsDone >= 1)) return;
       try {
         const result = await runPriceUpdate((done, total) => !cancelled && total > 0 && setProgress(done < total ? { done, total } : null));
+        await setMeta(CARD_DETAILS_KEY, 1);
         for (const t of describeUpdate(result, settings.binderThreshold).slice(0, 2))
           toast.show({ message: t.message, tone: t.tone, duration: 12000, action: { label: t.label, onClick: () => navigate(t.to) } });
       } catch {

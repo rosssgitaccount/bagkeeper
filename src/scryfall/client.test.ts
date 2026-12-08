@@ -188,7 +188,7 @@ describe('ensureCards', () => {
     });
     const client = new ScryfallClient({ fetch: fetchMock as unknown as typeof fetch, sleep: async () => {}, maxRetries: 1 });
     const ids = [...Array.from({ length: 170 }, (_, i) => uuid(i)), 'not-a-scryfall-id'];
-    await expect(ensureCards(ids, client)).rejects.toThrow(/Load failed/);
+    await expect(ensureCards(ids, client)).rejects.toThrow(/Scryfall is busy/);
     // Batches 1 and 2 saved (minus the refused card); batch 3 failed on the network and is left for later.
     expect(await db.cardCache.count()).toBe(149);
     expect(await db.cardCache.get(bad)).toBeUndefined();

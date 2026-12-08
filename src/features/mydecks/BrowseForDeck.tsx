@@ -75,7 +75,7 @@ export function BrowseForDeck({ deck, planned, identity, commander }: { deck: Pu
         </label>
       )}
       <p className="text-xs text-muted">
-        {plural(groups.length, 'card')} you have to spare{groups.length ? '' : ' match'}, leaving out the ones already in the deck or planned.
+        {plural(groups.length, 'card')} you have to spare{groups.length ? '' : ' match'}{scry.loading ? ' so far' : ''}, leaving out the ones already in the deck or planned.
       </p>
       <ul className="card divide-y divide-line">
         {groups.slice(0, shown).map((g) => {
@@ -100,7 +100,7 @@ export function BrowseForDeck({ deck, planned, identity, commander }: { deck: Pu
             </li>
           );
         })}
-        {!groups.length && <li className="px-3 py-2 text-sm text-muted">Nothing you have to spare matches.</li>}
+        {!groups.length && <li className="px-3 py-2 text-sm text-muted">{scry.loading ? 'Looking it up on Scryfall…' : scry.failed ? "Couldn't check with Scryfall. Try again in a minute." : 'Nothing you have to spare matches.'}</li>}
       </ul>
       {groups.length > shown && (
         <button className="btn btn-sm btn-ghost w-fit" onClick={() => setShown(shown + 60)}>

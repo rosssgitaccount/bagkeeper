@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo, useRef, useState } from 'react';
-import { ScryfallStatus, useQueryScryfall } from './ScryfallStatus';
+import { ScryfallEmpty, ScryfallStatus, useQueryScryfall } from './ScryfallStatus';
 import { Link, useNavigate } from 'react-router-dom';
 import { useCollection, useSessionState } from '../../db/hooks';
 import { EMPTY_FILTERS, type SortKey } from '../../db/types';
@@ -135,7 +135,7 @@ export function SearchScreen() {
         </div>
         <div className="mt-2 flex items-center gap-2">
           <span className="flex-1 truncate text-xs text-muted" aria-live="polite">
-            {entries.length > 0 && `${plural(result.groups.length, 'card')} · ${plural(result.matchedEntries, 'stack')} · ${result.tookMs.toFixed(0)} ms`}
+            {entries.length > 0 && `${plural(result.groups.length, 'card')} · ${plural(result.matchedEntries, 'stack')} · ${result.tookMs.toFixed(0)} ms${scry.loading ? " · checking Scryfall…" : ""}`}
           </span>
           <SortControl sort={sort} dir={dir} onSort={(s) => (setSort(s), setDir(defaultDir(s)))} onDir={setDir} />
           <button className="btn btn-sm" onClick={openFilters}>
@@ -195,6 +195,10 @@ export function SearchScreen() {
             Scan a bag's worth of cards in ManaBox, export a CSV and import it. Or load demo data in Settings.
           </EmptyState>
         )
+      ) : result.groups.length === 0 && (scry.loading || scry.failed) ? (
+        <ScryfallEmpty loading={scry.loading} failed={scry.failed}>
+          {null}
+        </ScryfallEmpty>
       ) : result.groups.length === 0 ? (
         <EmptyState icon="search" title="No matches">
           <p>Try fewer words, or one of these:</p>

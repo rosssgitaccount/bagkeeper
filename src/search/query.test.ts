@@ -88,11 +88,11 @@ describe('query parser', () => {
   it('hands filters it doesn\'t know to Scryfall (tags, art, power, unknown is: values, …)', () => {
     expect(parseQuery('foo:bar').errors).toEqual([]);
     // Filters Scryfall also understands (t:creature) go along with each lookup to narrow it.
-    expect(scryTerms(parseQuery('otag:ramp t:creature -is:fullart artist:"rebecca guay" pow>=4 is:foil').ast)).toEqual(['otag:ramp artist:"rebecca guay" pow>=4 t:creature', 'is:fullart']);
+    expect(scryTerms(parseQuery('otag:ramp t:creature -is:hires artist:"rebecca guay" pow>=4 is:foil').ast)).toEqual(['otag:ramp artist:"rebecca guay" pow>=4 t:creature', 'is:hires']);
     expect(scryTerms(parseQuery('otag:removal c:b -t:creature bag:B1*').ast)).toEqual(['otag:removal c:b -t:creature']);
     expect(scryTerms(parseQuery('otag:ramp or c:g').ast)).toEqual(['otag:ramp']);
     expect(astToString(parseQuery('-otag:removal').ast)).toBe('-scryfall(otag:removal)');
-    expect(astToString(parseQuery('not:reprint').ast)).toBe('-scryfall(is:reprint)');
+    expect(astToString(parseQuery('not:hires').ast)).toBe('-scryfall(is:hires)');
   });
 });
 
@@ -332,5 +332,31 @@ describe('Browse advanced fields', () => {
   it('keeps a typed "or" together so the form narrows all of it', () => {
     expect(combineQuery('c:u or c:b', 't:wizard')).toBe('(c:u or c:b) t:wizard');
     expect(run({ typeLine: 'wizard' }, EMPTY_FILTERS, 'c:u or c:b')).toEqual(['Lim-Dûl the Necromancer', 'Zur the Enchanter']);
+  });
+});
+
+describe('printing filters from your own card details', () => {
+  it('answers is:promo, is:fullart, border: and friends without asking Scryfall', () => {
+    expect(scryTerms(parseQuery('is:promo is:fullart is:borderless border:black is:showcase is:retro is:serialized -is:reprint').ast)).toEqual([]);
+  });
+});
+
+describe('promo and border filters on your cards', () => {
+  it('matches the printing details kept with each card', () => {
+    const cards = [card('p', 'Promo Bolt', { promo: true, reprint: true, border_color: 'borderless', type_line: 'Instant' }), card('n', 'Plain Bolt', { promo: false, reprint: false, border_color: 'black', type_line: 'Instant' })];
+    const idx = buildIndex({ ...data, entries: [entry('p', 1), entry('n', 1)], cards: new Map(cards.map((c) => [c.id, c])) });
+    const find = (q: string) => search(idx, q, EMPTY_FILTERS, 'name').groups.map((g) => g.name);
+    expect(find('is:promo')).toEqual(['Promo Bolt']);
+    expect(find('-is:promo')).toEqual(['Plain Bolt']);
+    expect(find('is:firstprint')).toEqual(['Plain Bolt']);
+    expect(find('border:borderless')).toEqual(['Promo Bolt']);
+  });
+});
+
+describe('promos on cards fetched before the promo flag was kept', () => {
+  it('goes by the collector number or a promo set', () => {
+    const cards = [card('a', 'Prerelease', { collector_number: '141s', set: 'dom' }), card('b', 'Promo pack', { collector_number: '240p', set: 'dom' }), card('c', 'Promo set', { collector_number: '1', set: 'pdom' }), card('d', 'Plain', { collector_number: '141', set: 'dom' })];
+    const idx = buildIndex({ ...data, entries: cards.map((c) => entry(c.id, 1)), cards: new Map(cards.map((c) => [c.id, c])) });
+    expect(search(idx, 'is:promo', EMPTY_FILTERS, 'name').groups.map((g) => g.name)).toEqual(['Prerelease', 'Promo pack', 'Promo set']);
   });
 });

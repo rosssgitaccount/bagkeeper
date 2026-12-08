@@ -143,6 +143,11 @@ export interface CachedCard {
   border_color?: string;
   frame_effects?: string[];
   full_art?: boolean;
+  /** Promo printing, its kinds (serialized, prerelease, …), reprint and textless. Undefined on cards cached before these were kept. */
+  promo?: boolean;
+  promo_types?: string[];
+  reprint?: boolean;
+  textless?: boolean;
   released_at?: string;
   fetchedAt: number;
   /** Earlier prices, oldest first (the current ones are `prices` at `fetchedAt`). */

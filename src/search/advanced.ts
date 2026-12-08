@@ -89,7 +89,7 @@ export const FORMATS: { value: string; label: string }[] = [
   { value: 'premodern', label: 'Premodern' },
 ];
 
-/** Printing and card properties Scryfall knows (each checked against Scryfall). */
+/** Printing and card properties (promo, full art, … from your own card details; the rest checked against Scryfall). */
 export const PRINTING_OPTIONS: { value: string; label: string }[] = [
   { value: 'is:firstprint', label: 'First printing' },
   { value: 'is:reprint', label: 'Reprint' },

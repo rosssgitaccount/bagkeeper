@@ -227,6 +227,8 @@ function compileTerm(field: string, op: Op, rawValue: string, _ctx: MatchContext
       const neg = (field === 'not') !== (op === '!=');
       return neg ? (item) => !p(item) : p;
     }
+    case 'border':
+      return op === '!=' ? (item) => item.card?.border_color !== lower : (item) => item.card?.border_color === lower;
     case 'tag':
       return op === '!=' ? (item) => !item.entry.tags.includes(lower) : (item) => item.entry.tags.some((t) => t.toLowerCase() === lower);
     case 'bag':
@@ -280,6 +282,16 @@ function compileTerm(field: string, op: Op, rawValue: string, _ctx: MatchContext
   }
 }
 
+/**
+ * A promo printing: Scryfall's flag, or (for cards fetched before it was kept) the usual signs: a
+ * collector number ending in p, s or ★ (141p, 240s) or a promo set (PDOM, PLST is not one).
+ */
+export function isPromo(c: SearchItem['card']): boolean {
+  if (!c) return false;
+  if (c.promo !== undefined) return c.promo;
+  return /[ps★]$/i.test(c.collector_number) || (/^p[a-z0-9]{3}$/.test(c.set) && c.set !== 'plst');
+}
+
 function isPredicate(v: string): ((item: SearchItem) => boolean) | null {
   switch (v) {
     case 'foil':
@@ -318,6 +330,30 @@ function isPredicate(v: string): ((item: SearchItem) => boolean) | null {
       return (i) => i.entry.locationType === 'bag';
     case 'tagged':
       return (i) => i.entry.tags.length > 0;
+    case 'promo':
+      return (i) => isPromo(i.card);
+    case 'reprint':
+      return (i) => !!i.card?.reprint;
+    case 'firstprint':
+    case 'firstprinting':
+      return (i) => i.card?.reprint === false;
+    case 'fullart':
+    case 'full':
+      return (i) => !!i.card?.full_art;
+    case 'borderless':
+      return (i) => i.card?.border_color === 'borderless';
+    case 'showcase':
+      return (i) => !!i.card?.frame_effects?.includes('showcase');
+    case 'extendedart':
+    case 'extended':
+      return (i) => !!i.card?.frame_effects?.includes('extendedart');
+    case 'retro':
+    case 'oldframe':
+      return (i) => i.card?.frame === '1993' || i.card?.frame === '1997';
+    case 'textless':
+      return (i) => !!i.card?.textless;
+    case 'serialized':
+      return (i) => !!i.card?.promo_types?.includes('serialized');
     case 'unresolved':
       return (i) => !i.card;
     default:
