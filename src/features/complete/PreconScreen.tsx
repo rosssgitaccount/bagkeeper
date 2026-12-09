@@ -3,6 +3,9 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useCollection, useSessionState } from '../../db/hooks';
 import { createPullList } from '../../db/repo';
 import { startBuilding } from '../../decks/startBuilding';
+import { db } from '../../db/db';
+import type { CachedCard } from '../../db/types';
+import { ensureCards } from '../../scryfall/cache';
 import { deckPath } from '../../decks/cube';
 import { PageHeader } from '../../components/EmptyState';
 import { Spinner } from '../../components/FillBar';
@@ -87,10 +90,20 @@ export default function PreconScreen() {
   const boards = (['c', 'm', 's', 'x'] as PreconBoard[]).filter((b) => shownLines.some((l) => l.board === b));
   const missing = score.lines.filter((l) => l.counted && l.exact < l.quantity);
 
+  /**
+   * The precon as a list with each card's set and number. Its printings are looked up first: a card
+   * this device hasn't seen yet would otherwise go in by name only, and come out as any printing.
+   */
+  const preconList = async () => {
+    const ids = [...new Set(score.lines.map((l) => l.scryfallId))];
+    await ensureCards(ids).catch(() => undefined);
+    const found = (await db.cardCache.bulkGet(ids)).filter((c): c is CachedCard => !!c);
+    return preconToText(score.lines, new Map([...cards, ...found.map((c) => [c.id, c] as const)]), { onlyCounted: false });
+  };
   const makePullList = async (exactPrinting: boolean) => {
     setBusy(true);
     try {
-      const list = await createPullList({ name: deck.name, decklist: preconToText(score.lines, cards, { onlyCounted: false }), exactPrinting, ignoreBasics: !basics });
+      const list = await createPullList({ name: deck.name, decklist: await preconList(), exactPrinting, ignoreBasics: !basics });
       navigate(`/pull/${list.id}`);
     } finally {
       setBusy(false);
@@ -99,7 +112,7 @@ export default function PreconScreen() {
   const build = async () => {
     setBusy(true);
     try {
-      const { deck: d, unresolved } = await startBuilding(deck.name, 'Commander', preconToText(score.lines, cards, { onlyCounted: false }));
+      const { deck: d, unresolved } = await startBuilding(deck.name, 'Commander', await preconList());
       toast.show({ message: `Started building ${d.name}: every card is planned, nothing has moved${unresolved.length ? `; not recognised: ${unresolved.map((u) => u.name).join(', ')}` : ''}`, tone: unresolved.length ? 'warn' : 'success' });
       navigate(deckPath(d));
     } catch (e) {

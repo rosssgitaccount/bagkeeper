@@ -779,6 +779,62 @@ export async function editEntry(entryId: string, patch: Partial<Pick<Entry, 'scr
 }
 
 /**
+ * Changes the printing (and finish) of some copies, e.g. back to a precon's printings. A stack whose
+ * copies go to different printings is split; in a deck or binder, stacks that end up the same are joined.
+ * One undo step.
+ */
+export async function changePrintings(changes: { entryId: string; quantity: number; to: { scryfallId: string; finish: Entry['finish'] } }[], label = 'Change printings'): Promise<number> {
+  if (!changes.length) return 0;
+  const ids = [...new Set(changes.map((c) => c.entryId))];
+  const touched = await bagsOfEntries(ids);
+  let moved = 0;
+  await withHealthCheck(touched, () =>
+    write(async (w) => {
+      const places = new Set<string>();
+      for (const id of ids) {
+        const e = await w.get<Entry>('entries', id);
+        if (!e) continue;
+        const mine = changes.filter((c) => c.entryId === id);
+        let rest = e.quantity;
+        const parts: Entry[] = [];
+        for (const c of mine) {
+          const q = Math.min(c.quantity, rest);
+          if (q <= 0) continue;
+          rest -= q;
+          moved += q;
+          parts.push({ ...e, id: uuid(), quantity: q, scryfallId: c.to.scryfallId, finish: c.to.finish, binderSlots: undefined });
+        }
+        if (!parts.length) continue;
+        // The stack itself keeps its id (and pockets) for its first part when nothing is left over.
+        if (rest > 0) await w.put('entries', { ...e, quantity: rest });
+        else parts[0] = { ...parts[0], id: e.id, binderSlots: e.binderSlots };
+        for (const p of parts) await w.put('entries', p);
+        if (e.locationType !== 'bag' && e.locationType !== 'inbox') places.add(`${e.locationType}|${e.locationId}`);
+      }
+      // Join stacks that are now the same (not in bags: those cards are physically apart).
+      for (const place of places) {
+        const [type, locId] = place.split('|');
+        const here = await db.entries.where('[locationType+locationId]').equals([type, locId]).toArray();
+        const current = (await Promise.all(here.map((x) => w.get<Entry>('entries', x.id)))).filter((x): x is Entry => !!x);
+        const seen = new Map<string, Entry>();
+        for (const x of current) {
+          const k = mergeKey(x);
+          const first = seen.get(k);
+          if (!first) seen.set(k, x);
+          else {
+            const joined = { ...first, quantity: first.quantity + x.quantity, tags: [...new Set([...first.tags, ...x.tags])] };
+            seen.set(k, joined);
+            await w.put('entries', joined);
+            await w.remove('entries', x.id);
+          }
+        }
+      }
+    }, { label, kind: 'edit' }),
+  );
+  return moved;
+}
+
+/**
  * Moves a stack in a bag (or the Inbox) to right behind another stack there (e.g. the same card in
  * another printing), so the same cards sit together. An identical stack takes the copies instead.
  * Returns the moved (or merged-into) stack's id.

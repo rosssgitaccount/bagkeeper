@@ -158,3 +158,69 @@ export function usePrecons(): { data: PreconFile | null; loading: boolean; faile
   }, []);
   return { data, loading, failed };
 }
+
+/** One stack's copies moved onto a precon's printing (a stack can be split over several printings). */
+export interface PrintingChange {
+  entryId: string;
+  name: string;
+  quantity: number;
+  from: { scryfallId: string; finish: Entry['finish'] };
+  to: { scryfallId: string; finish: Entry['finish'] };
+}
+
+export interface PrintingPlan {
+  changes: PrintingChange[];
+  /** Copies already on the precon's printing. */
+  matching: number;
+  /** Cards the precon doesn't have (or more copies than it has): left as they are. */
+  other: { entryId: string; name: string; quantity: number }[];
+}
+
+/**
+ * Puts copies you own back on a precon's printings: each card the precon has (by name) gets the
+ * precon's printing and finish (its foil commander foil, the rest not). Copies already right stay;
+ * cards the precon doesn't have, or extra copies, are left alone.
+ */
+export function planPreconPrintings(deck: Precon, names: string[], stacks: { entry: Pick<Entry, 'id' | 'scryfallId' | 'finish' | 'quantity'>; name: string }[]): PrintingPlan {
+  const lines = new Map<string, { sid: string; foil: boolean; left: number }[]>();
+  for (const [quantity, n, sid, board, foil] of deck.cards) {
+    if (board === 'x') continue;
+    const key = nameKey(names[n] ?? '');
+    const list = lines.get(key) ?? [];
+    const same = list.find((l) => l.sid === sid && l.foil === (foil === 1));
+    if (same) same.left += quantity;
+    else list.push({ sid, foil: foil === 1, left: quantity });
+    lines.set(key, list);
+  }
+  const isFoil = (f: Entry['finish']) => f !== 'nonfoil';
+  const finishOf = (foil: boolean, current: Entry['finish']): Entry['finish'] => (foil ? (isFoil(current) ? current : 'foil') : 'nonfoil');
+  const left = new Map(stacks.map((s) => [s.entry.id, s.entry.quantity]));
+  let matching = 0;
+  // Copies already on a precon printing (and finish) keep it.
+  for (const s of stacks) {
+    for (const l of lines.get(nameKey(s.name)) ?? []) {
+      if (l.sid !== s.entry.scryfallId || l.foil !== isFoil(s.entry.finish)) continue;
+      const take = Math.min(l.left, left.get(s.entry.id) ?? 0);
+      l.left -= take;
+      left.set(s.entry.id, (left.get(s.entry.id) ?? 0) - take);
+      matching += take;
+    }
+  }
+  const changes: PrintingChange[] = [];
+  const other: PrintingPlan['other'] = [];
+  for (const s of stacks) {
+    let rest = left.get(s.entry.id) ?? 0;
+    if (rest <= 0) continue;
+    const options = [...(lines.get(nameKey(s.name)) ?? [])].sort((a, b) => Number(b.foil === isFoil(s.entry.finish)) - Number(a.foil === isFoil(s.entry.finish)));
+    for (const l of options) {
+      if (rest <= 0) break;
+      const take = Math.min(l.left, rest);
+      if (take <= 0) continue;
+      l.left -= take;
+      rest -= take;
+      changes.push({ entryId: s.entry.id, name: s.name, quantity: take, from: { scryfallId: s.entry.scryfallId, finish: s.entry.finish }, to: { scryfallId: l.sid, finish: finishOf(l.foil, s.entry.finish) } });
+    }
+    if (rest > 0) other.push({ entryId: s.entry.id, name: s.name, quantity: rest });
+  }
+  return { changes, matching, other };
+}

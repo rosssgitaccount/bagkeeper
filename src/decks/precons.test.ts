@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CachedCard, Entry } from '../db/types';
 import type { SearchItem } from '../search/matcher';
 import type { OwnedCard } from './owned';
-import { ownedByPrinting, preconToText, scorePrecon, type Precon } from './precons';
+import { ownedByPrinting, planPreconPrintings, preconToText, scorePrecon, type Precon } from './precons';
 import { setProgress } from './sets';
 import { nameKey } from '../lib/text';
 
@@ -61,5 +61,44 @@ describe('set progress', () => {
     const e01 = rows.find((r) => r.code === 'e01')!;
     expect(e01).toMatchObject({ owned: 2, total: 106, copies: 4, name: 'Archenemy: Nicol Bolas' });
     expect(rows.find((r) => r.code === 'm19')).toMatchObject({ owned: 1, copies: 1 });
+  });
+});
+
+describe('putting copies on a precon printing', () => {
+  const names = ['Sol Ring', 'Island', 'Hashaton, Scarab’s Fist', 'Desert'];
+  const deck: Precon = {
+    id: 'x',
+    name: 'Test',
+    code: 'TST',
+    type: 'Commander Deck',
+    cards: [
+      [1, 0, 'ring-tst', 'm'],
+      [3, 1, 'isl-a', 'm'],
+      [2, 1, 'isl-b', 'm'],
+      [1, 2, 'hash-foil', 'c', 1],
+    ],
+  };
+  const stack = (id: string, scryfallId: string, name: string, quantity = 1, finish: Entry['finish'] = 'nonfoil') => ({ entry: { id, scryfallId, finish, quantity }, name });
+
+  it('moves each card to the precon printing and finish', () => {
+    const plan = planPreconPrintings(deck, names, [stack('e1', 'ring-c21', 'Sol Ring'), stack('e2', 'hash-plain', 'Hashaton, Scarab’s Fist')]);
+    expect(plan.changes).toEqual([
+      { entryId: 'e1', name: 'Sol Ring', quantity: 1, from: { scryfallId: 'ring-c21', finish: 'nonfoil' }, to: { scryfallId: 'ring-tst', finish: 'nonfoil' } },
+      { entryId: 'e2', name: 'Hashaton, Scarab’s Fist', quantity: 1, from: { scryfallId: 'hash-plain', finish: 'nonfoil' }, to: { scryfallId: 'hash-foil', finish: 'foil' } },
+    ]);
+    expect(plan.other).toEqual([]);
+  });
+
+  it('keeps what is already right, splits a stack over printings and leaves the rest', () => {
+    const plan = planPreconPrintings(deck, names, [stack('a', 'isl-a', 'Island', 2), stack('b', 'isl-z', 'Island', 4), stack('d', 'desert-mh3', 'Desert'), stack('r', 'ring-tst', 'Sol Ring')]);
+    expect(plan.matching).toBe(3);
+    expect(plan.changes.map((c) => [c.entryId, c.to.scryfallId, c.quantity])).toEqual([
+      ['b', 'isl-a', 1],
+      ['b', 'isl-b', 2],
+    ]);
+    expect(plan.other).toEqual([
+      { entryId: 'b', name: 'Island', quantity: 1 },
+      { entryId: 'd', name: 'Desert', quantity: 1 },
+    ]);
   });
 });

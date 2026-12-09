@@ -30,6 +30,7 @@ import { BoxRowSelect } from '../import/TargetPicker';
 import type { SearchItem } from '../../search/matcher';
 import { CardSizeControl, cardColumns, useCardSize } from '../../components/CardSize';
 import { useLongPress } from '../../components/useLongPress';
+import { PreconPrintingsDialog } from '../complete/PreconPrintingsDialog';
 
 function EditBagDialog({ bag, onClose }: { bag: Bag; onClose: () => void }) {
   const { settings } = useCollection();
@@ -131,7 +132,7 @@ function BagScreen() {
   const [view, setView] = useSessionState<'list' | 'grid'>('bag.view', 'list');
   const [savedSort, setSort] = useSessionState<BagSort>('bag.sort', 'order');
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [dialog, setDialog] = useState<null | 'edit' | 'move' | 'merge' | 'delete' | 'moveCards' | 'overflow' | 'bagInbox'>(null);
+  const [dialog, setDialog] = useState<null | 'edit' | 'move' | 'merge' | 'delete' | 'moveCards' | 'overflow' | 'bagInbox' | 'printings'>(null);
   const [mergeDest, setMergeDest] = useState<PickedLocation | null>(null);
   const [editing, setEditing] = useState<SearchItem | null>(null);
   const [checking, setChecking] = useState(false);
@@ -409,6 +410,9 @@ function BagScreen() {
             </button>
             <button className="btn btn-sm" onClick={() => setDialog('move')}>
               <Icon name="move" size={16} /> Move bag
+            </button>
+            <button className="btn btn-sm" disabled={!items.length} onClick={() => setDialog('printings')} title="Put the cards back on a preconstructed deck's printings (set, number, foil)">
+              <Icon name="flip" size={16} /> Use a precon's printings
             </button>
             {st === 'low' && (
               <Link className="btn btn-sm" to={`/consolidate?bag=${bag.id}`}>
@@ -722,6 +726,7 @@ function BagScreen() {
       )}
       {dialog === 'overflow' && bag && slot && <OverflowDialog bag={bag} items={items} capacity={slot.capacity} onClose={() => setDialog(null)} />}
       {dialog === 'move' && bag && <MoveBagDialog bag={bag} onClose={() => setDialog(null)} />}
+      {dialog === 'printings' && <PreconPrintingsDialog place="in this bag" stacks={items.map((i) => ({ entry: i.entry, name: i.name }))} onClose={() => setDialog(null)} />}
       {dialog === 'merge' && bag && (
         <Dialog
           open

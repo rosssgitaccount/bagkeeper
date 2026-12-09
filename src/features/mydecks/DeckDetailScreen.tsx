@@ -33,6 +33,7 @@ import type { CachedCard } from '../../db/types';
 import { priceChanges } from '../../prices/changes';
 import type { SearchItem } from '../../search/matcher';
 import { DECK_FORMATS, isCube } from './MyDecksScreen';
+import { PreconPrintingsDialog } from '../complete/PreconPrintingsDialog';
 import { binderName } from '../../storage/binders';
 
 const COLOR_ORDER = ['White', 'Blue', 'Black', 'Red', 'Green', 'Multicolor', 'Colorless', 'Land'];
@@ -126,6 +127,7 @@ export default function DeckDetailScreen() {
   const [adding, setAdding] = useState<'new' | 'plan' | 'browse' | null>(null);
   const [editing, setEditing] = useState(false);
   const [apart, setApart] = useState(false);
+  const [printings, setPrintings] = useState(false);
   const [sampling, setSampling] = useState(false);
   const [handOpen, setHandOpen] = useState(false);
   const [usingCopies, setUsingCopies] = useState(false);
@@ -336,6 +338,9 @@ export default function DeckDetailScreen() {
           <button className="btn btn-sm" disabled={!cards && !plannedCount} onClick={copyList} title={plannedCount ? 'Copies the cards in the deck and the planned ones' : undefined}>
             <Icon name="copy" size={16} /> Copy list
           </button>
+          <button className="btn btn-sm" disabled={!items.length && !planned.length} onClick={() => setPrintings(true)} title="Put the cards back on a preconstructed deck's printings (set, number, foil)">
+            <Icon name="flip" size={16} /> Use a precon's printings
+          </button>
           <button className="btn btn-sm" disabled={!cards} onClick={() => setApart(true)}>
             <Icon name="undo" size={16} /> Take apart
           </button>
@@ -447,6 +452,13 @@ export default function DeckDetailScreen() {
       {handOpen && <SampleHandDialog items={cubeItems} commanders={commanderNames} onClose={() => setHandOpen(false)} />}
       {removing && <RemoveDialog item={removing} deck={deck} onClose={() => setRemoving(null)} />}
 
+      {printings && (
+        <PreconPrintingsDialog
+          place="in this deck"
+          stacks={[...items.map((i) => ({ entry: i.entry, name: i.name })), ...planned.map((w) => ({ entry: w, name: cardData.get(w.scryfallId)?.name ?? '' })).filter((s) => s.name)]}
+          onClose={() => setPrintings(false)}
+        />
+      )}
       <Dialog open={apart} onClose={() => setApart(false)} title={`Take ${deck.name} apart`}>
         <div className="flex flex-col gap-3 text-sm">
           <p>All {plural(cards, 'card')} leave the deck. Cards that came from a bag or the Binder can go back there; the rest go to the Inbox to be bagged.</p>
