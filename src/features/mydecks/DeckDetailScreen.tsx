@@ -384,7 +384,7 @@ export default function DeckDetailScreen() {
 
       {!visual && <PlannedCards deck={deck} planned={planned} commanders={commanderNames} />}
 
-      {!cube && <SuggestedUpgrades deck={deck} deckItems={items} plannedCards={plannedCards} defaultCommanders={commanderNames} />}
+      {!cube && <SuggestedUpgrades deck={deck} deckItems={items} plannedCards={plannedCards} defaultCommanders={commanderNames} rows={statRows} />}
 
       {deck.missing.length > 0 && (
         <div className="card mb-3 border-warn/50 p-3 text-sm">

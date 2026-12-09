@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { useCollection, useOnline } from '../../db/hooks';
-import { addWish, pullIntoDeck, updateDeck } from '../../db/repo';
+import { addWish, pullIntoDeck, removeWish, updateDeck } from '../../db/repo';
 import type { CachedCard, PullList } from '../../db/types';
 import { CardImage } from '../../components/CardImage';
 import { BagLabel, LocationChip } from '../../components/BagLabel';
@@ -14,6 +13,8 @@ import { formatMoney, unitPrice } from '../../lib/format';
 import { frontFace, nameKey } from '../../lib/text';
 import { isBasicLand } from '../../pull/match';
 import type { SearchItem } from '../../search/matcher';
+import type { DeckRow } from '../../decks/stats';
+import { SuggestionSwiper, type Suggestion } from './SuggestionSwiper';
 
 function pct(n: number): string {
   return `${Math.round(n * 100)}%`;
@@ -23,13 +24,15 @@ function pct(n: number): string {
  * Cards you own (in bags, binders or the Inbox) that EDHREC says decks with this commander play, and
  * that aren't in the deck yet, best first.
  */
-export function SuggestedUpgrades({ deck, deckItems, plannedCards = [], defaultCommanders }: { deck: PullList; deckItems: SearchItem[]; /** Cards planned for the deck (not pulled in yet). */ plannedCards?: CachedCard[]; defaultCommanders: string[] }) {
-  const { index, settings } = useCollection();
+export function SuggestedUpgrades({ deck, deckItems, plannedCards = [], defaultCommanders, rows = [] }: { deck: PullList; deckItems: SearchItem[]; /** Cards planned for the deck (not pulled in yet). */ plannedCards?: CachedCard[]; defaultCommanders: string[]; /** The deck and its plan, for the deck bar while swiping. */ rows?: DeckRow[] }) {
+  const { index, settings, wishes, cards } = useCollection();
   const online = useOnline();
   const toast = useToast();
   const [data, setData] = useState<EdhrecCard[] | null>(null);
   const [state, setState] = useState<'idle' | 'loading' | 'none' | 'error'>('idle');
   const [showAll, setShowAll] = useState(false);
+  // Swiping through the suggestions: the list as it was when you started (cards you add stay in it).
+  const [swipe, setSwipe] = useState<{ items: Suggestion[]; index: number } | null>(null);
 
   const plannedNames = plannedCards.map((c) => c.name);
   // Commander candidates: legendary creatures (and planeswalkers) in the deck or planned for it.
@@ -77,12 +80,14 @@ export function SuggestedUpgrades({ deck, deckItems, plannedCards = [], defaultC
 
   if (!commanders.length && deck.format !== 'Commander') return null;
 
-  const take = async (copy: SearchItem, plan: boolean) => {
+  const take = async (copy: SearchItem, plan: boolean, quiet = false) => {
     if (plan) {
       await addWish({ scryfallId: copy.entry.scryfallId, finish: copy.entry.finish, language: copy.entry.language, deckId: deck.id, anyPrinting: true });
+      if (quiet) return;
       toast.show({ message: `Planned ${copy.name} for ${deck.name} (it stays in ${copy.locationLabel} for now)`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
     } else {
       await pullIntoDeck(deck.id, copy.entry.id, 1);
+      if (quiet) return;
       toast.show({ message: `✓ Moved: ${copy.name} ${copy.locationLabel} → ${deck.name}`, tone: 'success', action: { label: 'Undo', onClick: async () => void (await undoLast()) } });
     }
   };
@@ -90,9 +95,14 @@ export function SuggestedUpgrades({ deck, deckItems, plannedCards = [], defaultC
   const shown = showAll ? suggestions.slice(0, 100) : suggestions.slice(0, 12);
 
   return (
-    <section className="mb-4" data-swipe="upgrades" data-swipe-title="Suggestions">
+    <section className="mb-4">
       <div className="mb-1.5 flex flex-wrap items-center gap-2">
         <h2 className="section-title flex-1">Suggested upgrades from your collection</h2>
+        {suggestions.length > 0 && (
+          <button className="btn btn-sm btn-primary" onClick={() => setSwipe({ items: suggestions, index: 0 })} title="Go through them one card at a time: swipe up (or ↑) to add, left / right for the next">
+            <Icon name="layers" size={16} /> Swipe to build
+          </button>
+        )}
         {legendaries.length > 0 && (
           <label className="flex items-center gap-2 text-xs text-muted">
             Commander
@@ -131,14 +141,14 @@ export function SuggestedUpgrades({ deck, deckItems, plannedCards = [], defaultC
               recommends for {commanders.join(' + ')}, ranked by how many decks play them and how specific they are to this commander.
             </p>
             <ul className="divide-y divide-line">
-              {shown.map(({ card: c, copies }) => {
+              {shown.map(({ card: c, copies }, n) => {
                 const best = copies[0];
                 const price = unitPrice(best.card, best.entry.finish, settings);
                 return (
                   <li key={c.name} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
-                    <Link to={best.card ? `/card/${best.card.id}` : '#'} className="w-9 shrink-0" aria-label={`Open ${c.name}`}>
+                    <button className="w-9 shrink-0" aria-label={`See ${c.name} big and swipe through the suggestions`} onClick={() => setSwipe({ items: suggestions, index: n })}>
                       <CardImage card={best.card} name={c.name} lang={best.entry.language} />
-                    </Link>
+                    </button>
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-medium">{c.name}</div>
                       <div className="truncate text-xs text-muted">
@@ -171,6 +181,22 @@ export function SuggestedUpgrades({ deck, deckItems, plannedCards = [], defaultC
           </>
         )}
       </div>
+      {swipe && (
+        <SuggestionSwiper
+          items={swipe.items}
+          startIndex={swipe.index}
+          rows={rows}
+          format={deck.format}
+          onPlan={(copy) => take(copy, true, true)}
+          onTake={(copy) => take(copy, false, true)}
+          onUnplan={async (name) => {
+            // The newest planned copy of that card for this deck.
+            const w = wishes.filter((x) => x.locationId === deck.id && nameKey(cards.get(x.scryfallId)?.name ?? '') === nameKey(name)).sort((a, b) => b.addedAt - a.addedAt)[0];
+            if (w) await removeWish(w.id);
+          }}
+          onClose={() => setSwipe(null)}
+        />
+      )}
     </section>
   );
 }
