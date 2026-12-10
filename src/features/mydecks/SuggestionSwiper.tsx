@@ -15,7 +15,18 @@ import { useDeviceState } from './CubeGrid';
 
 export interface Suggestion {
   card: EdhrecCard;
+  /** Your copies (none for a card to buy). */
   copies: SearchItem[];
+  /** For a card you don't own: a printing, for its picture and price. */
+  printing?: CachedCard;
+  /** For a card to buy: decks your copies are in. */
+  inDecks?: string[];
+}
+
+/** What's still to buy for the deck: its planned cards you don't have a copy for. */
+export interface BuyTotal {
+  count: number;
+  cost: number;
 }
 
 type Shape = 'type' | 'curve';
@@ -44,17 +55,22 @@ export function SuggestionSwiper({
   onTake,
   onUnplan,
   onClose,
+  mode = 'owned',
+  buy,
 }: {
   items: Suggestion[];
   startIndex: number;
   /** The deck and its plan, live (it grows as you add). */
   rows: DeckRow[];
   format?: string;
-  onPlan: (copy: SearchItem) => Promise<void>;
-  onTake: (copy: SearchItem) => Promise<void>;
+  onPlan: (s: Suggestion) => Promise<void>;
+  onTake: (s: Suggestion) => Promise<void>;
   /** Takes a card added here back off the plan. */
   onUnplan: (name: string) => Promise<void>;
   onClose: () => void;
+  /** owned: cards in your collection; buy: cards you don't have, added to the deck's buy list. */
+  mode?: 'owned' | 'buy';
+  buy: BuyTotal;
 }) {
   const navigate = useNavigate();
   const { settings } = useCollection();
@@ -72,7 +88,11 @@ export function SuggestionSwiper({
 
   const s = items[index];
   const best = s?.copies[0];
-  const card = best?.card;
+  const card = best?.card ?? s?.printing;
+  const price = unitPrice(card, best?.entry.finish ?? 'nonfoil', settings);
+  const buying = mode === 'buy';
+  /** What the cards added here came to (for cards to buy). */
+  const [spent, setSpent] = useState<Map<string, number>>(new Map());
   const done = s ? added.get(s.card.name) : undefined;
 
   const go = (i: number, dir?: 'left' | 'right') => {
@@ -87,13 +107,15 @@ export function SuggestionSwiper({
   };
 
   const add = async (take = false) => {
-    if (!s || !best || busy.current) return;
+    if (!s || !card || busy.current) return;
+    if (take && !best) return;
     if (done) return go(index + 1, 'left');
     busy.current = true;
     setFly('up');
     try {
-      await (take ? onTake(best) : onPlan(best));
+      await (take ? onTake(s) : onPlan(s));
       setAdded((m) => new Map(m).set(s.card.name, take ? 'taken' : 'planned'));
+      if (buying) setSpent((m) => new Map(m).set(s.card.name, price ?? 0));
       setLastTaken(take ? s.card.name : null);
       navigator.vibrate?.(12);
     } finally {
@@ -117,7 +139,14 @@ export function SuggestionSwiper({
       n.delete(s.card.name);
       return n;
     });
+    setSpent((m) => {
+      const n = new Map(m);
+      n.delete(s.card.name);
+      return n;
+    });
   };
+  const spentTotal = [...spent.values()].reduce((a, b) => a + b, 0);
+  const money = (n: number | null) => formatMoney(n, settings.currency);
 
   // Keys: ← → to move, ↑ or A to add, Esc to close.
   const keys = useRef({ go, add, onClose, index });
@@ -181,12 +210,21 @@ export function SuggestionSwiper({
   const transform = fly === 'up' ? 'translateY(-110vh) rotate(-4deg)' : fly === 'left' ? 'translateX(-60vw) rotate(-8deg)' : fly === 'right' ? 'translateX(60vw) rotate(8deg)' : drag ? `translate(${drag.dx}px, ${Math.min(drag.dy, 40)}px) rotate(${drag.dx / 25}deg)` : undefined;
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex flex-col bg-bg" role="dialog" aria-modal="true" aria-label="Swipe through suggestions">
+    <div className="fixed inset-0 z-50 flex flex-col bg-bg" role="dialog" aria-modal="true" aria-label={buying ? 'Swipe through cards to buy' : 'Swipe through suggestions'}>
       <div className="flex items-center gap-2 border-b border-line px-2 py-1 pt-safe">
         <button className="icon-btn" aria-label="Close" onClick={onClose}>
           <Icon name="close" />
         </button>
-        <div className="min-w-0 flex-1 truncate text-sm text-muted">Suggestions{added.size ? ` · ${added.size} added` : ''}</div>
+        <div className="min-w-0 flex-1 truncate text-sm text-muted">
+          {buying ? 'Cards to buy' : 'Suggestions'}
+          {added.size ? ` · ${added.size} added` : ''}
+        </div>
+        {(buying || buy.count > 0) && (
+          <div className="shrink-0 rounded-full border border-line px-2 py-0.5 text-xs tabular-nums" title="The deck's planned cards you don't have a copy for, at today's prices" aria-live="polite">
+            To buy <b className="text-ink">{money(buy.cost)}</b>
+            <span className="text-muted"> · {buy.count}</span>
+          </div>
+        )}
         <div className="px-2 font-mono text-sm tabular-nums" aria-live="polite">
           {index + 1} / {items.length}
         </div>
@@ -198,25 +236,35 @@ export function SuggestionSwiper({
       <div className="flex min-h-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
       <div className="relative flex min-h-0 flex-1 touch-none select-none flex-col items-center justify-center overflow-hidden px-4 py-3" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onDragStart={(e) => e.preventDefault()}>
-        {s && best && (
+        {s && (
           <>
             <div
               key={index}
               className={`relative w-full max-w-[min(100%,calc((100dvh-20rem)*488/680),22rem)] ${drag ? '' : 'transition-transform duration-150 ease-out'}`}
               style={{ transform }}
             >
-              <CardImage card={card} name={s.card.name} size="normal" eager lang={best.entry.language} className={done ? 'opacity-60' : ''} />
-              {intent === 'add' && !done && <span className="absolute inset-x-0 top-3 mx-auto w-fit rounded-full bg-ok px-3 py-1 text-sm font-bold text-black shadow">Add to deck</span>}
-              {done && <span className="absolute inset-x-0 top-3 mx-auto w-fit rounded-full bg-ok px-3 py-1 text-sm font-bold text-black shadow">✓ {done === 'taken' ? 'Moved into the deck' : 'Planned'}</span>}
+              <CardImage card={card} name={s.card.name} size="normal" eager lang={best?.entry.language} className={done ? 'opacity-60' : ''} />
+              {intent === 'add' && !done && <span className="absolute inset-x-0 top-3 mx-auto w-fit rounded-full bg-ok px-3 py-1 text-sm font-bold text-black shadow">{buying ? `Buy it · ${money(price)}` : 'Add to deck'}</span>}
+              {done && <span className="absolute inset-x-0 top-3 mx-auto w-fit rounded-full bg-ok px-3 py-1 text-sm font-bold text-black shadow">✓ {done === 'taken' ? 'Moved into the deck' : buying ? 'On the buy list' : 'Planned'}</span>}
             </div>
             <div className="mt-3 w-full max-w-md text-center">
               <div className="truncate text-lg font-semibold">{s.card.name}</div>
               <div className="truncate text-xs text-muted">
-                {s.card.category} · in {pct(s.card.inclusion)} of decks{s.card.synergy > 0.01 ? ` · +${pct(s.card.synergy)} synergy` : ''} · {formatMoney(unitPrice(card, best.entry.finish, settings), settings.currency)}
+                {s.card.category} · in {pct(s.card.inclusion)} of decks{s.card.synergy > 0.01 ? ` · +${pct(s.card.synergy)} synergy` : ''}
+                {buying ? '' : ` · ${money(price)}`}
               </div>
               <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1">
-                {best.entry.locationType === 'bag' ? <BagLabel size="sm" label={best.locationLabel} /> : <LocationChip label={best.locationLabel} />}
-                {s.copies.length > 1 && <span className="text-xs text-muted">+{s.copies.length - 1} more</span>}
+                {best ? (
+                  <>
+                    {best.entry.locationType === 'bag' ? <BagLabel size="sm" label={best.locationLabel} /> : <LocationChip label={best.locationLabel} />}
+                    {s.copies.length > 1 && <span className="text-xs text-muted">+{s.copies.length - 1} more</span>}
+                  </>
+                ) : (
+                  <>
+                    <span className="text-base font-semibold tabular-nums">{price != null ? money(price) : 'No price'}</span>
+                    <span className="text-xs text-muted">{s.inDecks?.length ? `· yours are in ${s.inDecks.join(', ')}` : '· not in your collection'}</span>
+                  </>
+                )}
                 {card && (
                   <button
                     className="ml-1 text-xs text-accent underline"
@@ -245,12 +293,19 @@ export function SuggestionSwiper({
             </button>
           ) : (
             <>
-              <button className="btn btn-primary h-12 flex-1 text-base" onClick={() => add()} title="Plan it for the deck (it stays in its bag until you pull the deck out). Swipe up or press ↑">
-                <Icon name="plus" size={20} /> Add
+              <button
+                className="btn btn-primary h-12 flex-1 text-base"
+                onClick={() => add()}
+                disabled={!card}
+                title={buying ? "Plan it for the deck: it goes on the deck's buy list (and your wishlist). Swipe up or press ↑" : 'Plan it for the deck (it stays in its bag until you pull the deck out). Swipe up or press ↑'}
+              >
+                <Icon name="plus" size={20} /> {buying ? 'Buy list' : 'Add'}
               </button>
-              <button className="btn btn-ghost h-12 px-3 text-sm" onClick={() => add(true)} title={`Move it from ${best?.locationLabel ?? 'its bag'} into the deck now`}>
-                Take now
-              </button>
+              {best && (
+                <button className="btn btn-ghost h-12 px-3 text-sm" onClick={() => add(true)} title={`Move it from ${best.locationLabel} into the deck now`}>
+                  Take now
+                </button>
+              )}
             </>
           )}
           <button className="icon-btn h-12 w-12 border border-line" onClick={() => go(index + 1, 'left')} disabled={index >= items.length - 1} aria-label="Next card">
@@ -258,7 +313,7 @@ export function SuggestionSwiper({
           </button>
         </div>
         <p className="mt-1 text-center text-[11px] text-muted">
-          <span className="sm:hidden">Swipe up to add · left / right for the next one</span>
+          <span className="sm:hidden">{buying && spent.size ? `Added ${money(spentTotal)} this time · ` : ''}Swipe up to add · left / right for the next one</span>
           <span className="hidden sm:inline">↑ or A adds · ← → move · drag the card up to add</span>
         </p>
       </div>
@@ -268,7 +323,10 @@ export function SuggestionSwiper({
           rows={rows}
           format={format}
           current={done ? undefined : card}
-          added={items.filter((x) => added.has(x.card.name)).map((x) => ({ name: x.card.name, how: added.get(x.card.name)!, at: items.indexOf(x) }))}
+          added={items.filter((x) => added.has(x.card.name)).map((x) => ({ name: x.card.name, how: added.get(x.card.name)!, at: items.indexOf(x), price: spent.get(x.card.name) }))}
+          buy={buy}
+          buying={buying}
+          spent={spentTotal}
           onJump={(i) => go(i)}
         />
       </aside>
@@ -371,7 +429,26 @@ function landGuide(target?: number): [number, number] | null {
 }
 
 /** On a computer, next to the card: the whole deck as it grows. */
-function DeckPanel({ rows, format, current, added, onJump }: { rows: DeckRow[]; format?: string; current?: CachedCard; added: { name: string; how: 'planned' | 'taken'; at: number }[]; onJump: (i: number) => void }) {
+function DeckPanel({
+  rows,
+  format,
+  current,
+  added,
+  onJump,
+  buy,
+  buying,
+  spent,
+}: {
+  rows: DeckRow[];
+  format?: string;
+  current?: CachedCard;
+  added: { name: string; how: 'planned' | 'taken'; at: number; price?: number }[];
+  onJump: (i: number) => void;
+  buy: BuyTotal;
+  buying: boolean;
+  spent: number;
+}) {
+  const { settings } = useCollection();
   const stats = useMemo(() => deckStats(rows, format), [rows, format]);
   const kinds = useMemo(() => {
     const k: Record<Kind, number> = { creature: 0, spell: 0, land: 0 };
@@ -404,6 +481,19 @@ function DeckPanel({ rows, format, current, added, onJump }: { rows: DeckRow[]; 
           {stats.planned} planned · average mana value <b className="text-ink">{stats.avgMv.toFixed(2)}</b>
         </div>
       </div>
+
+      {(buying || buy.count > 0) && (
+        <section className="rounded-lg border border-line p-3">
+          <div className="flex items-baseline justify-between">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">To buy</h3>
+            <span className="text-xl font-bold tabular-nums">{formatMoney(buy.cost, settings.currency)}</span>
+          </div>
+          <p className="mt-0.5 text-xs text-muted">
+            {buy.count} {buy.count === 1 ? 'card' : 'cards'} planned for the deck that you don't have a copy for
+            {spent > 0 ? `; ${formatMoney(spent, settings.currency)} of it added just now` : ''}. They're on your wishlist too.
+          </p>
+        </section>
+      )}
 
       <section>
         <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted">Card types</h3>
@@ -479,6 +569,7 @@ function DeckPanel({ rows, format, current, added, onJump }: { rows: DeckRow[]; 
                 <button className="w-full truncate rounded px-1 py-0.5 text-left hover:bg-raised" onClick={() => onJump(a.at)}>
                   <span className="text-ok">✓</span> {a.name}
                   {a.how === 'taken' && <span className="text-xs text-muted"> · moved in</span>}
+                  {a.price !== undefined && <span className="text-xs tabular-nums text-muted"> · {formatMoney(a.price, settings.currency)}</span>}
                 </button>
               </li>
             ))}
