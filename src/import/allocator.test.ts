@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { autoFill, newBagPlan, nextFreePosition, splitRowsByChunks } from './allocator';
 import { describeChunk, type SlotBag, type SlotBox } from '../storage/model';
+import { recommendPlacement } from '../storage/planner';
 
 const BOXES: SlotBox[] = [
   { id: 'box1', number: 1, rows: 4 },
@@ -133,5 +134,27 @@ describe('autoFill allocator', () => {
       { rowIndex: 2, chunkIndex: 1, quantity: 1 },
       { rowIndex: 2, chunkIndex: 2, quantity: 2 },
     ]);
+  });
+});
+
+describe('row limits are never gone over', () => {
+  const full = (box: string, row: number, n: number) => Array.from({ length: n }, (_, i) => ({ ...bag(`${box}-${row}-${i + 1}`, row, i + 1, 75), boxId: box }));
+  const two: SlotBox[] = [
+    { id: 'box1', number: 1, rows: 2, bagsPerRow: 3 },
+    { id: 'box2', number: 2, rows: 1, bagsPerRow: 3 },
+  ];
+
+  it('stops with a clear message when every row is full, instead of adding a bag past the limit', () => {
+    const bags = [...full('box1', 1, 3), ...full('box1', 2, 3), ...full('box2', 1, 3)];
+    expect(() => autoFill(names(10), { boxId: 'box2', row: 1, position: 3 }, bags, two, opts)).toThrow(/boxes are full/);
+    expect(() => recommendPlacement(names(10), bags, two, { ...opts, lastBagId: 'box2-1-3' })).toThrow(/boxes are full/);
+  });
+
+  it('goes round to the first box for room when the rows after are full', () => {
+    const bags = [...full('box1', 1, 3), ...full('box1', 2, 2), ...full('box2', 1, 3)];
+    const plan = autoFill(names(10), { boxId: 'box2', row: 1, position: 3 }, bags, two, opts);
+    expect(plan.newBags.map((b) => [b.boxId, b.row, b.position])).toEqual([['box1', 2, 3]]);
+    const rec = recommendPlacement(names(10), bags, two, { ...opts, lastBagId: 'box2-1-3' });
+    expect(rec.newBags.map((b) => [b.boxId, b.row, b.position])).toEqual([['box1', 2, 3]]);
   });
 });

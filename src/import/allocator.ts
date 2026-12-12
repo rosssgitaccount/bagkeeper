@@ -1,7 +1,8 @@
 import {
   freeSpace,
   makeChunk,
-  nextSlotAfter,
+  BOXES_FULL,
+  slotWalker,
   rowLimit,
   occupied,
   tempBagId,
@@ -59,6 +60,7 @@ export function autoFill(
 
   let used = 0;
   let guard = 0;
+  const step = slotWalker(boxes, opts.maxBagsPerRow);
   while (used < total) {
     if (++guard > 100000) throw new Error('Auto-fill could not find room.');
     const box = boxById.get(cursor.boxId)!;
@@ -85,7 +87,11 @@ export function autoFill(
       chunks.push(makeChunk({ id: spec.tempId, ...spec }, 'new', 0, used, take, names));
       used += take;
     }
-    if (used < total) cursor = nextSlotAfter(boxes, cursor, opts.maxBagsPerRow);
+    if (used < total) {
+      const next = step(cursor);
+      if (!next) throw new Error(BOXES_FULL);
+      cursor = next;
+    }
   }
   return { chunks, newBags };
 }

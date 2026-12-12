@@ -2,7 +2,8 @@ import {
   compareSlots,
   freeSpace,
   makeChunk,
-  nextSlotAfter,
+  BOXES_FULL,
+  slotWalker,
   rowLimit,
   occupied,
   proximity,
@@ -78,8 +79,13 @@ export function recommendPlacement(names: string[], bags: SlotBag[], boxes: Slot
     let maxPos = 0;
     for (const b of bags) if (b.boxId === rowRef.boxId && b.row === rowRef.row) maxPos = Math.max(maxPos, b.position);
     let cursor = { boxId: rowRef.boxId, row: rowRef.row, position: maxPos + 1 };
+    const step = slotWalker(boxes, opts.maxBagsPerRow);
     const startLimit = rowLimit(boxById.get(cursor.boxId), opts.maxBagsPerRow, cursor.row);
-    if (startLimit && cursor.position > startLimit) cursor = nextSlotAfter(boxes, { ...cursor, position: cursor.position - 1 }, opts.maxBagsPerRow);
+    if (startLimit && cursor.position > startLimit) {
+      const next = step({ ...cursor, position: cursor.position - 1 });
+      if (!next) throw new Error(BOXES_FULL);
+      cursor = next;
+    }
     let guard = 0;
     while (used < total) {
       if (++guard > 100000) throw new Error('No room for new bags.');
@@ -92,7 +98,10 @@ export function recommendPlacement(names: string[], bags: SlotBag[], boxes: Slot
         chunks.push(makeChunk({ id: spec.tempId, ...spec }, 'new', 0, used, take, names));
         used += take;
       }
-      cursor = nextSlotAfter(boxes, cursor, opts.maxBagsPerRow);
+      if (used >= total) break;
+      const next = step(cursor);
+      if (!next) throw new Error(BOXES_FULL);
+      cursor = next;
     }
   }
   return { chunks, newBags };

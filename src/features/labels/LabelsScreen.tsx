@@ -128,19 +128,26 @@ export default function LabelsScreen() {
       const limit = rowLimit(box, settings.maxBagsPerRow, aheadRow);
       // Once the labels leave the chosen row, skip positions that already have a bag.
       const taken = new Set(slots.map((s) => `${s.boxId}|${s.row}|${s.position}`));
+      // Past the last box's last full row there's no room left: no more labels.
       const advance = (from: typeof cur) => {
         let next = nextSlotAfter(sboxes, from, settings.maxBagsPerRow);
-        for (let guard = 0; guard < 5000 && (next.boxId !== box.id || next.row !== aheadRow) && taken.has(`${next.boxId}|${next.row}|${next.position}`); guard++) {
+        for (let guard = 0; guard < 5000 && next && (next.boxId !== box.id || next.row !== aheadRow) && taken.has(`${next.boxId}|${next.row}|${next.position}`); guard++) {
           next = nextSlotAfter(sboxes, next, settings.maxBagsPerRow);
         }
         return next;
       };
-      if (limit && cur.position > limit) cur = advance({ ...cur, position: limit });
+      if (limit && cur.position > limit) {
+        const next = advance({ ...cur, position: limit });
+        if (!next) return [];
+        cur = next;
+      }
       for (let i = 0; i < Math.max(0, Math.min(500, count)); i++) {
         const bx = boxes.find((b) => b.id === cur.boxId) ?? box;
         const label = formatLabel(settings.labelFormat, bx.number, cur.row, cur.position);
         out.push({ key: label, label, place: `${bx.name} · row ${cur.row} · position ${cur.position}` });
-        cur = advance(cur);
+        const next = advance(cur);
+        if (!next) break;
+        cur = next;
       }
       return out;
     }

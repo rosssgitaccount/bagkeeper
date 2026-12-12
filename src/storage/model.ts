@@ -123,12 +123,16 @@ export function tempBagId(): string {
   return `new-bag-${tempCounter}`;
 }
 
-/** Iterates slot positions after (boxId,row,position), moving to the next row/box when the row is full. maxBagsPerRow is the default for boxes without their own limit. */
+/**
+ * Iterates slot positions after (boxId,row,position), moving to the next row/box when the row is full.
+ * maxBagsPerRow is the default for boxes without their own limit. Null past the last row of the last
+ * box: a row limit is never gone over (start again from the first box with firstSlot, or stop).
+ */
 export function nextSlotAfter(
   boxes: SlotBox[],
   slot: { boxId: string; row: number; position: number },
   maxBagsPerRow: number,
-): { boxId: string; row: number; position: number } {
+): { boxId: string; row: number; position: number } | null {
   const position = slot.position + 1;
   const sorted = [...boxes].sort((a, b) => a.number - b.number);
   const boxIdx = sorted.findIndex((b) => b.id === slot.boxId);
@@ -138,9 +142,30 @@ export function nextSlotAfter(
   if (box && slot.row < box.rows) return { boxId: slot.boxId, row: slot.row + 1, position: 1 };
   const nextBox = sorted[boxIdx + 1];
   if (nextBox) return { boxId: nextBox.id, row: 1, position: 1 };
-  // No more room anywhere: keep going past the row limit rather than failing.
-  return { ...slot, position };
+  return null;
 }
+
+/** The first position of the first box (where a search for room starts over). */
+export function firstSlot(boxes: SlotBox[]): { boxId: string; row: number; position: number } | null {
+  const first = [...boxes].sort((a, b) => a.number - b.number)[0];
+  return first ? { boxId: first.id, row: 1, position: 1 } : null;
+}
+
+/**
+ * Walks every position of every box once, starting after a slot and going round to the first box,
+ * without going over any row limit. Null once it's back where it started (every row is full).
+ */
+export function slotWalker(boxes: SlotBox[], maxBagsPerRow: number) {
+  const seen = new Set<string>();
+  return (from: { boxId: string; row: number; position: number }) => {
+    seen.add(`${from.boxId}|${from.row}|${from.position}`);
+    const next = nextSlotAfter(boxes, from, maxBagsPerRow) ?? firstSlot(boxes);
+    if (!next || seen.has(`${next.boxId}|${next.row}|${next.position}`)) return null;
+    return next;
+  };
+}
+
+export const BOXES_FULL = 'Your boxes are full: every row has as many bags as its limit allows. Add a box, raise a row limit in Storage, or put these cards in the Inbox for now.';
 
 /** Plain-language instruction for one chunk of a physical stack. */
 export function describeChunk(chunk: AllocationChunk, label: string): string {
