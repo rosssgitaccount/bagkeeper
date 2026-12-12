@@ -12,6 +12,9 @@ export type VoiceCommand =
   /** implicit: a set code or number said on its own, without the word "version". */
   | { type: 'version'; spoken?: string; implicit?: boolean }
   | { type: 'done' }
+  /** The same card elsewhere in the bag: "Set aside" (or "Done, it's behind #N") and "Leave it here". */
+  | { type: 'aside' }
+  | { type: 'leave' }
   | { type: 'remove' }
   | { type: 'stop' };
 
@@ -78,6 +81,27 @@ const PHRASES: [string, VoiceCommand][] = [
   ['remove card', { type: 'remove' }],
   ['remove', { type: 'remove' }],
   ['delete', { type: 'remove' }],
+  // buttons: Set aside / Done, it's behind #N / Leave it here (the same card elsewhere in the bag)
+  ['set it aside', { type: 'aside' }],
+  ['put it aside', { type: 'aside' }],
+  ['set them aside', { type: 'aside' }],
+  ['put them aside', { type: 'aside' }],
+  ['set aside', { type: 'aside' }],
+  ['put aside', { type: 'aside' }],
+  ['side aside', { type: 'aside' }],
+  ['said aside', { type: 'aside' }],
+  ['aside', { type: 'aside' }],
+  ['its behind', { type: 'aside' }],
+  ['it is behind', { type: 'aside' }],
+  ['put it behind', { type: 'aside' }],
+  ['behind it', { type: 'aside' }],
+  ['behind', { type: 'aside' }],
+  ['leave it here', { type: 'leave' }],
+  ['leave them here', { type: 'leave' }],
+  ['leave it there', { type: 'leave' }],
+  ['leave it', { type: 'leave' }],
+  ['leave here', { type: 'leave' }],
+  ['keep it here', { type: 'leave' }],
   // buttons: NM LP MP HP DMG, said as letters
   ['n m', { type: 'condition', condition: 'NM' }],
   ['l p', { type: 'condition', condition: 'LP' }],
@@ -350,7 +374,7 @@ export function useVoiceCommands(onCommand: (cmd: VoiceCommand) => void) {
           }
           // A code said on its own may be ignored (no matching printing), so don't flash it as done.
           if (!(c.type === 'version' && c.implicit)) {
-            setLastAction({ text: c.type === 'finish' ? c.finish : c.type === 'condition' ? c.condition : c.type, at: Date.now() });
+            setLastAction({ text: c.type === 'finish' ? c.finish : c.type === 'condition' ? c.condition : c.type === 'aside' ? 'set aside' : c.type === 'leave' ? 'leave it here' : c.type, at: Date.now() });
           }
           handler.current(c);
         }

@@ -12,6 +12,17 @@ describe('voice commands', () => {
     expect(types('stop')).toEqual(['stop']);
   });
 
+  it('sets a card aside or leaves it, for the same card elsewhere in the bag', () => {
+    expect(types('set aside')).toEqual(['aside']);
+    expect(types('set it aside')).toEqual(['aside']);
+    expect(types('put them aside next')).toEqual(['aside', 'next']);
+    expect(types("it's behind")).toEqual(['aside']);
+    expect(types('leave it here')).toEqual(['leave']);
+    expect(types('leave it')).toEqual(['leave']);
+    // "set" on its own is still a set code word, not a command.
+    expect(types('set aside foil')).toEqual(['aside', 'foil']);
+  });
+
   it('understands languages', () => {
     const langs = (text: string) => parseCommands(normalizeSpeech(text)).commands.map((c) => (c.type === 'language' ? c.language : c.type));
     expect(langs('Japanese')).toEqual(['ja']);

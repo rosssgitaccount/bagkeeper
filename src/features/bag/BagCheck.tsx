@@ -139,6 +139,8 @@ export function BagCheck({
       '4': { type: 'condition', condition: 'HP' },
       '5': { type: 'condition', condition: 'DMG' },
       v: { type: 'version' },
+      s: { type: 'aside' },
+      l: { type: 'leave' },
       Delete: { type: 'remove' },
     };
     const onKey = (e: KeyboardEvent) => {
@@ -279,7 +281,15 @@ export function BagCheck({
         else finish();
         break;
       case 'done':
-        if (at === total - 1) finish();
+        // "Done, it's behind #N" when the same card earlier in the bag is waiting for this one.
+        if (twin && twin.direction === 'earlier') void moveToTwin();
+        else if (at === total - 1) finish();
+        break;
+      case 'aside':
+        if (twin) void moveToTwin();
+        break;
+      case 'leave':
+        if (twin) setLeftAlone((x) => new Set([...x, e.id]));
         break;
       case 'prev':
         go(-1);
@@ -340,7 +350,7 @@ export function BagCheck({
             <>
               <span className={`mr-1 inline-block h-2 w-2 rounded-full align-middle ${voice.live ? 'animate-pulse bg-danger' : 'bg-muted'}`} aria-hidden="true" />
               {voice.live ? 'Say any button: ' : 'Microphone reconnecting… '}
-              <b>Next</b> (or <b>yes</b>, <b>okay</b>, <b>yeah</b>…), <b>Previous</b>/<b>back</b>, <b>Normal</b>, <b>Foil</b>, <b>Etched</b>, <b>NM</b>, <b>LP</b>, <b>MP</b>, <b>HP</b>, <b>DMG</b>, a language (<b>English</b>, <b>Japanese</b>, <b>German</b>…), <b>Change this card</b>, <b>Change all</b>, <b>Change version</b>, <b>Remove this card</b>, <b>Done</b>, <b>stop</b>. Say a set code or number to switch version: <b>M19</b>, <b>146 of 280</b>.
+              <b>Next</b> (or <b>yes</b>, <b>okay</b>, <b>yeah</b>…), <b>Previous</b>/<b>back</b>, <b>Normal</b>, <b>Foil</b>, <b>Etched</b>, <b>NM</b>, <b>LP</b>, <b>MP</b>, <b>HP</b>, <b>DMG</b>, a language (<b>English</b>, <b>Japanese</b>, <b>German</b>…), <b>Change this card</b>, <b>Change all</b>, <b>Change version</b>, <b>Set aside</b> / <b>it's behind</b> and <b>Leave it here</b> (when the same card is elsewhere in the bag), <b>Remove this card</b>, <b>Done</b>, <b>stop</b>. Say a set code or number to switch version: <b>M19</b>, <b>146 of 280</b>.
               {voice.lastAction && Date.now() - voice.lastAction.at < 4000 && (
                 <span key={voice.lastAction.at} className="ml-1 rounded bg-accent px-1.5 py-0.5 font-semibold text-black">✓ {voice.lastAction.text}</span>
               )}
@@ -556,7 +566,7 @@ export function BagCheck({
       </div>
 
       <p className="hidden border-t border-line px-4 pt-2 text-center text-xs text-muted sm:block">
-        Keys: <b>Space</b> or <b>→</b> next · <b>←</b> back · <b>F</b> foil · <b>N</b> normal · <b>E</b> etched · <b>1–5</b> NM/LP/MP/HP/DMG · <b>J</b> Japanese/English · <b>A</b> all copies · <b>V</b> version · <b>Delete</b> remove this card · <b>M</b> voice
+        Keys: <b>Space</b> or <b>→</b> next · <b>←</b> back · <b>F</b> foil · <b>N</b> normal · <b>E</b> etched · <b>1–5</b> NM/LP/MP/HP/DMG · <b>J</b> Japanese/English · <b>A</b> all copies · <b>V</b> version · <b>S</b> set aside · <b>L</b> leave it here · <b>Delete</b> remove this card · <b>M</b> voice
       </p>
       <div className="flex gap-2 border-t border-line bg-bg px-4 py-3 sm:border-t-0 lg:mx-auto lg:w-full lg:max-w-3xl" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
         <button className="btn flex-1" disabled={at === 0} onClick={() => go(-1)}>
