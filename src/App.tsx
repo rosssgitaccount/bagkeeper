@@ -23,6 +23,7 @@ const PullListsScreen = lazy(() => import('./features/pull/PullListsScreen'));
 const PullListScreen = lazy(() => import('./features/pull/PullListScreen'));
 const StatsScreen = lazy(() => import('./features/stats/StatsScreen'));
 const SparesScreen = lazy(() => import('./features/stats/SparesScreen'));
+const SoldScreen = lazy(() => import('./features/sell/SoldScreen'));
 const SettingsScreen = lazy(() => import('./features/settings/SettingsScreen'));
 const HistoryScreen = lazy(() => import('./features/settings/HistoryScreen'));
 const MoreScreen = lazy(() => import('./features/settings/MoreScreen'));
@@ -86,6 +87,7 @@ function Shell() {
           <Route path="/pull/:id" element={<PullListScreen />} />
           <Route path="/stats" element={<StatsScreen />} />
           <Route path="/spares" element={<SparesScreen />} />
+          <Route path="/sold" element={<SoldScreen />} />
           <Route path="/settings" element={<SettingsScreen />} />
           <Route path="/history" element={<HistoryScreen />} />
           <Route path="/more" element={<MoreScreen />} />

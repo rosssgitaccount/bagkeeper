@@ -3,7 +3,7 @@
 export type Finish = 'nonfoil' | 'foil' | 'etched';
 export type Condition = 'NM' | 'LP' | 'MP' | 'HP' | 'DMG';
 /** 'wish': a card you want but don't have (wishlist, or a planned binder pocket); never counted as owned. */
-export type LocationType = 'bag' | 'inbox' | 'out' | 'binder' | 'wish';
+export type LocationType = 'bag' | 'inbox' | 'out' | 'binder' | 'wish' | 'sold';
 export type BoxType = 'monster3200' | 'shoebox1600' | 'box800' | 'custom';
 export type BagStatus = 'open' | 'full' | 'reserved';
 
@@ -87,6 +87,26 @@ export interface Entry {
   pendingMove?: PendingMove;
   /** For a wish: any printing will do (the printing saved is just an example). */
   anyPrinting?: boolean;
+  /** For sold cards (locationType 'sold', locationId = the sale): what they went for. */
+  sale?: SaleInfo;
+}
+
+/** A sale you recorded: one card, or several in one deal for one price. */
+export interface SaleInfo {
+  /** When it was sold (ms epoch). */
+  at: number;
+  /** This stack's share of the deal (all its copies together), in your currency. */
+  price: number;
+  /** The whole deal: its price and how many cards were in it. */
+  dealTotal: number;
+  dealCards: number;
+  /** Market price of this stack when it was sold (all its copies). */
+  market?: number;
+  currency: string;
+  /** Who bought it, where, … */
+  note?: string;
+  /** Where the copies were (bag label, binder, deck). */
+  from?: string;
 }
 
 export interface PendingMove {

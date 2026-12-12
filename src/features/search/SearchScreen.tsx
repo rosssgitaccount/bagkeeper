@@ -18,6 +18,7 @@ import { addTagToEntries } from '../../db/repo';
 import { SearchScopeButton, useScopedIndex } from './SearchScope';
 import { useToast } from '../../components/Toast';
 import { plural } from '../../lib/format';
+import { SellDialog } from '../sell/SellDialog';
 
 export const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: 'relevance', label: 'Relevance' },
@@ -64,6 +65,7 @@ export function SearchScreen() {
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [moveOpen, setMoveOpen] = useState(false);
+  const [sellOpen, setSellOpen] = useState(false);
   const [tagOpen, setTagOpen] = useState(false);
   const [tag, setTag] = useState('');
   const toast = useToast();
@@ -237,6 +239,9 @@ export function SearchScreen() {
             <button className="btn btn-sm" onClick={() => setTagOpen(true)}>
               <Icon name="tag" size={16} /> Tag
             </button>
+            <button className="btn btn-sm" onClick={() => setSellOpen(true)} title="Record that you sold these, together for one price">
+              <Icon name="trend" size={16} /> Sell
+            </button>
             <button className="btn btn-sm btn-primary" onClick={() => setMoveOpen(true)}>
               <Icon name="move" size={16} /> Move to bag…
             </button>
@@ -244,6 +249,17 @@ export function SearchScreen() {
         </div>
       )}
 
+      {sellOpen && (
+        <SellDialog
+          items={index.items.filter((i) => selected.has(i.entry.id))}
+          wholeStacks
+          onClose={() => setSellOpen(false)}
+          onDone={() => {
+            setSelected(new Set());
+            setSelecting(false);
+          }}
+        />
+      )}
       <MoveDialog
         open={moveOpen}
         onClose={() => setMoveOpen(false)}

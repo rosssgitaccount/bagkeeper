@@ -29,6 +29,7 @@ import { PopularWithCard } from '../decks/PopularWithCard';
 import { PendingMoveNote } from '../../components/PendingMoveNote';
 import { PriceTrend } from '../prices/PriceTrend';
 import { EntryEditDialog } from '../bag/EntryEditDialog';
+import { SellDialog } from '../sell/SellDialog';
 import type { SearchItem } from '../../search/matcher';
 
 function TagEditor({ entry }: { entry: Entry }) {
@@ -111,7 +112,8 @@ function AddToPullDialog({ open, onClose, name }: { open: boolean; onClose: () =
 export default function CardScreen() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
-  const { index, settings, pullLists, wishes } = useCollection();
+  const { index, settings, pullLists, wishes, sold, cards: cardMap } = useCollection();
+  const [sellItem, setSellItem] = useState<SearchItem | null>(null);
   const deckIds = useMemo(() => new Set(pullLists.filter((p) => p.kind === 'deck').map((p) => p.id)), [pullLists]);
   const cached = useLiveQuery(() => db.cardCache.get(id), [id]);
   const [face, setFace] = useState(0);
@@ -142,6 +144,12 @@ export default function CardScreen() {
     return index.items.filter((i) => i.groupKey === key).sort((a, b) => Number(b.entry.scryfallId === id) - Number(a.entry.scryfallId === id) || a.locSort - b.locSort);
   }, [index, card, id]);
   const total = copies.reduce((s, i) => s + i.entry.quantity, 0);
+  // Copies of this card you've sold (any printing).
+  const soldHere = useMemo(() => {
+    if (!card) return [];
+    const key = card.oracle_id ?? normalizeName(card.name);
+    return sold.filter((e) => e.sale && (cardMap.get(e.scryfallId)?.oracle_id ?? normalizeName(cardMap.get(e.scryfallId)?.name ?? '')) === key).sort((a, b) => b.sale!.at - a.sale!.at);
+  }, [sold, cardMap, card]);
   const thisPrinting = copies.filter((i) => i.entry.scryfallId === id);
   const langChoices = [...new Set(['en', ...thisPrinting.map((i) => i.entry.language || 'en')])].filter((l, _, all) => all.length > 1 || l !== 'en');
   const shownLang = pictureLang ?? sharedLanguage(thisPrinting);
@@ -304,6 +312,9 @@ export default function CardScreen() {
                       </button>
                       <span className="text-muted">{formatMoney(unitPrice(item.card, e.finish, settings), settings.currency)} ea</span>
                       <span className="flex-1" />
+                      <button className="btn btn-sm" onClick={() => setSellItem(item)} title="Record that you sold it, and what for">
+                        <Icon name="trend" size={16} /> Sell
+                      </button>
                       {(e.locationType !== 'out' || deckIds.has(e.locationId)) && (
                         <button className="btn btn-sm" onClick={() => setMoveEntry(e)}>
                           <Icon name="move" size={16} /> Move
@@ -329,10 +340,31 @@ export default function CardScreen() {
               );
             })}
           </ul>
+          {soldHere.length > 0 && (
+            <div className="mt-3 rounded-lg border border-line p-3 text-sm">
+              <div className="mb-1 flex items-baseline gap-2">
+                <h3 className="section-title flex-1">Sold</h3>
+                <Link className="text-xs text-accent underline" to="/sold">
+                  All sales
+                </Link>
+              </div>
+              <ul className="flex flex-col gap-0.5">
+                {soldHere.map((e) => (
+                  <li key={e.id} className="text-muted">
+                    {e.quantity > 1 ? `${e.quantity}× ` : ''}
+                    {cardMap.get(e.scryfallId)?.set.toUpperCase()} {e.finish !== 'nonfoil' ? 'foil ' : ''}for <b className="text-ink">{formatMoney(e.sale!.price, settings.currency)}</b>
+                    {e.sale!.dealCards > e.quantity ? ` (part of a ${e.sale!.dealCards}-card deal for ${formatMoney(e.sale!.dealTotal, settings.currency)})` : ''} on {new Date(e.sale!.at).toLocaleDateString()}
+                    {e.sale!.note ? ` · ${e.sale!.note}` : ''}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <PopularWithCard name={card.name} />
         </div>
       </div>
       {editItem && <EntryEditDialog item={editItem} onClose={() => setEditItem(null)} />}
+      {sellItem && <SellDialog items={[sellItem]} onClose={() => setSellItem(null)} />}
       {moveEntry && (
         <MoveDialog
           open

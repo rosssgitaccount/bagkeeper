@@ -16,8 +16,10 @@ import {
   type ImportedEntryRef,
   type LocationType,
   type PullList,
+  type SaleInfo,
   type Settings,
 } from './types';
+import { splitPrice } from '../sell/sale';
 import { uuid } from '../lib/ids';
 import { formatLabel } from '../lib/labels';
 import { nextFreePosition, splitRowsByChunks } from '../import/allocator';
@@ -835,6 +837,70 @@ export async function changePrintings(changes: { entryId: string; quantity: numb
 }
 
 /**
+ * Records a sale: one card, or several in one deal for one price (shared out by market value). The
+ * copies leave your collection (out of their bag, binder or deck) and are kept as sold, with what they
+ * went for. Returns the sale's id. One undo step.
+ */
+export async function sellCards(
+  lines: { entryId: string; quantity: number; market: number; from?: string }[],
+  input: { total: number; at: number; note?: string; currency: string },
+): Promise<string> {
+  const dealId = uuid();
+  const use = lines.filter((l) => l.quantity > 0);
+  const shares = splitPrice(input.total, use.map((l) => l.market));
+  const dealCards = use.reduce((a, l) => a + l.quantity, 0);
+  const touched = await bagsOfEntries(use.map((l) => l.entryId));
+  await withHealthCheck(touched, () =>
+    write(async (w) => {
+      const bags = new Set<string>();
+      for (const [i, l] of use.entries()) {
+        const e = await w.get<Entry>('entries', l.entryId);
+        if (!e || e.locationType === 'wish' || e.locationType === 'sold') continue;
+        const q = Math.min(l.quantity, e.quantity);
+        if (q <= 0) continue;
+        const sale: SaleInfo = { at: input.at, price: shares[i], dealTotal: input.total, dealCards, market: l.market || undefined, currency: input.currency, note: input.note?.trim() || undefined, from: l.from };
+        const sold: Entry = { ...e, id: q === e.quantity ? e.id : uuid(), quantity: q, locationType: 'sold', locationId: dealId, sale, pendingMove: undefined, binderSlots: undefined, bagSeq: undefined, checkedAt: undefined, originLocationType: undefined, originLocationId: undefined };
+        if (q < e.quantity) {
+          const left: Entry = { ...e, quantity: e.quantity - q };
+          // A binder stack with a pocket per copy gives up the pockets of the copies sold.
+          if (e.binderSlots && e.binderSlots.length > 1) left.binderSlots = e.binderSlots.slice(0, left.quantity);
+          await w.put('entries', left);
+        }
+        await w.put('entries', sold);
+        if (e.locationType === 'bag') bags.add(e.locationId);
+      }
+      await reopenBags(w, [...bags]);
+    }, { label: use.length === 1 ? 'Sell a card' : `Sell ${dealCards} cards`, kind: 'edit' }),
+  );
+  return dealId;
+}
+
+/** Changes what a sale went for, its date or note (the price is shared out again). */
+export async function editSale(dealId: string, patch: { total?: number; at?: number; note?: string }): Promise<void> {
+  const stacks = await db.entries.where('[locationType+locationId]').equals(['sold', dealId]).toArray();
+  if (!stacks.length) return;
+  const total = patch.total ?? stacks[0].sale!.dealTotal;
+  const shares = splitPrice(total, stacks.map((s) => s.sale?.market ?? 0));
+  await write(async (w) => {
+    for (const [i, s] of stacks.entries()) {
+      await w.put('entries', { ...s, sale: { ...s.sale!, dealTotal: total, price: shares[i], ...(patch.at ? { at: patch.at } : {}), ...(patch.note !== undefined ? { note: patch.note.trim() || undefined } : {}) } });
+    }
+  }, { label: 'Edit a sale', kind: 'edit' });
+}
+
+/** Takes a sale back: its cards go to the Inbox (to be bagged again), or are forgotten. */
+export async function undoSale(dealId: string, to: 'inbox' | 'forget'): Promise<number> {
+  const stacks = await db.entries.where('[locationType+locationId]').equals(['sold', dealId]).toArray();
+  await write(async (w) => {
+    for (const s of stacks) {
+      if (to === 'forget') await w.remove('entries', s.id);
+      else await w.put('entries', { ...s, locationType: 'inbox', locationId: INBOX_ID, sale: undefined, addedAt: Date.now() });
+    }
+  }, { label: to === 'inbox' ? 'Put sold cards back' : 'Forget a sale', kind: 'edit' });
+  return stacks.reduce((a, s) => a + s.quantity, 0);
+}
+
+/**
  * Moves a stack in a bag (or the Inbox) to right behind another stack there (e.g. the same card in
  * another printing), so the same cards sit together. An identical stack takes the copies instead.
  * Returns the moved (or merged-into) stack's id.
@@ -1283,7 +1349,7 @@ export async function inventoryFor(entries: Entry[], cards: Map<string, CachedCa
 }
 
 async function loadInventory(): Promise<InventoryItem[]> {
-  const entries = (await db.entries.toArray()).filter((e) => e.locationType !== 'wish');
+  const entries = (await db.entries.toArray()).filter((e) => e.locationType !== 'wish' && e.locationType !== 'sold');
   const ids = [...new Set(entries.map((e) => e.scryfallId))];
   const cards = await db.cardCache.bulkGet(ids);
   const map = new Map<string, CachedCard>();
@@ -1311,7 +1377,7 @@ export interface PullIntoPreview extends PullIntoPlan {
 export async function previewPullInto(text: string, dest: PullDest, opts: MatchOptions & { sources: PullSource[]; choices?: Record<string, string> }): Promise<PullIntoPreview> {
   const parsed = parseTextList(text);
   const lines = parsed.rows.map((r) => ({ quantity: r.quantity, name: r.name, setCode: r.setCode, collectorNumber: r.collectorNumber, finish: r.finish }));
-  const entries = await db.entries.toArray();
+  const entries = (await db.entries.toArray()).filter((e) => e.locationType !== 'sold');
   const cardList = await db.cardCache.bulkGet([...new Set(entries.map((e) => e.scryfallId))]);
   const cards = new Map<string, CachedCard>();
   cardList.forEach((c) => c && cards.set(c.id, c));

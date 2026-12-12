@@ -31,6 +31,7 @@ import type { SearchItem } from '../../search/matcher';
 import { CardSizeControl, cardColumns, useCardSize } from '../../components/CardSize';
 import { useLongPress } from '../../components/useLongPress';
 import { PreconPrintingsDialog } from '../complete/PreconPrintingsDialog';
+import { SellDialog } from '../sell/SellDialog';
 
 function EditBagDialog({ bag, onClose }: { bag: Bag; onClose: () => void }) {
   const { settings } = useCollection();
@@ -132,7 +133,7 @@ function BagScreen() {
   const [view, setView] = useSessionState<'list' | 'grid'>('bag.view', 'list');
   const [savedSort, setSort] = useSessionState<BagSort>('bag.sort', 'order');
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [dialog, setDialog] = useState<null | 'edit' | 'move' | 'merge' | 'delete' | 'moveCards' | 'overflow' | 'bagInbox' | 'printings'>(null);
+  const [dialog, setDialog] = useState<null | 'edit' | 'move' | 'merge' | 'delete' | 'moveCards' | 'overflow' | 'bagInbox' | 'printings' | 'sell'>(null);
   const [mergeDest, setMergeDest] = useState<PickedLocation | null>(null);
   const [editing, setEditing] = useState<SearchItem | null>(null);
   const [checking, setChecking] = useState(false);
@@ -642,6 +643,9 @@ function BagScreen() {
             >
               <Icon name="trash" size={16} />
             </button>
+            <button className="btn btn-sm" onClick={() => setDialog('sell')} title="Record that you sold these, together for one price">
+              <Icon name="trend" size={16} /> Sell
+            </button>
             <button className="btn btn-sm btn-primary" onClick={() => setDialog('moveCards')}>
               <Icon name="move" size={16} /> Move out…
             </button>
@@ -726,6 +730,7 @@ function BagScreen() {
       )}
       {dialog === 'overflow' && bag && slot && <OverflowDialog bag={bag} items={items} capacity={slot.capacity} onClose={() => setDialog(null)} />}
       {dialog === 'move' && bag && <MoveBagDialog bag={bag} onClose={() => setDialog(null)} />}
+      {dialog === 'sell' && <SellDialog items={items.filter((i) => selected.has(i.entry.id))} wholeStacks onClose={() => setDialog(null)} onDone={() => setSelected(new Set())} />}
       {dialog === 'printings' && <PreconPrintingsDialog place="in this bag" stacks={items.map((i) => ({ entry: i.entry, name: i.name }))} onClose={() => setDialog(null)} />}
       {dialog === 'merge' && bag && (
         <Dialog

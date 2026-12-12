@@ -277,6 +277,11 @@ While the app is open and online, Bagkeeper updates the prices of every card you
 - **Plan a binder with cards you don't have yet**: on a binder page, tap an empty pocket and pick any card. It sits in that pocket faded, with a **Wanted** tag, so you can lay out a page the way you want it; you can drag it like any card. The binder shows e.g. "18 cards + 3 wanted"; wanted cards don't count towards its value.
 - **Got it**: tap a wanted card (or Got it on the wishlist) when you have it. A card planned in a binder becomes yours in that pocket; anything else goes to your Inbox to be bagged. Adding the same card to that binder any other way (moving it in, an import) also drops it straight into its planned pocket.
 
+## Selling cards
+
+- **Sell** on each of a card's copies (on its page) records that you sold it and what for: the price (it starts at the market price), the date and a note (who to, where). For a **deal of several cards for one price**, select them in Search or in a bag (choose how many of each stack) and press **Sell** in the bar: the price is shared out over the cards by market value.
+- Sold cards leave your collection (their bag, binder or deck) but are kept: **Insights → Sold** lists every sale with its cards, where they came from and the market value at the time, plus totals (all time, this year, against market; against what you paid when the cards have purchase prices). **Edit** changes a sale's price, date or note; **Put back** returns the cards to your Inbox. A card's page lists the copies of it you've sold.
+
 ## Precons & sets
 
 **More → Precons & sets** (or the sidebar).

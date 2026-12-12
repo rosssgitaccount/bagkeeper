@@ -17,6 +17,8 @@ export interface CollectionState {
   entries: Entry[];
   /** Cards you want: the wishlist, wanted cards planned in binder pockets, and planned cards of decks you're building. */
   wishes: Entry[];
+  /** Cards you sold (not part of the collection any more). */
+  sold: Entry[];
   /** For planned deck cards (by wish id): spare copies you own for it, and how many are still to get. */
   coverage: Map<string, PlanCoverage>;
   bags: Bag[];
@@ -43,19 +45,21 @@ export function CollectionProvider({ children }: { children: ReactNode }) {
   const raw = useLiveQuery(async () => {
     const [all, bags, boxes, pullLists, settings] = await Promise.all([db.entries.toArray(), db.bags.toArray(), db.boxes.toArray(), db.pullLists.toArray(), getSettings()]);
     const ids = [...new Set(all.map((e) => e.scryfallId))];
-    const entries = all.filter((e) => e.locationType !== 'wish');
+    const entries = all.filter((e) => e.locationType !== 'wish' && e.locationType !== 'sold');
     const wishes = all.filter((e) => e.locationType === 'wish');
+    const sold = all.filter((e) => e.locationType === 'sold');
     const cardList = await db.cardCache.bulkGet(ids);
     const cards = new Map<string, CachedCard>();
     const missing: string[] = [];
     cardList.forEach((c, i) => (c ? cards.set(c.id, c) : missing.push(ids[i])));
-    return { entries, wishes, bags, boxes, pullLists, settings, cards, missing };
+    return { entries, wishes, sold, bags, boxes, pullLists, settings, cards, missing };
   });
 
   const value = useMemo<CollectionState>(() => {
     const settings = raw?.settings ?? defaultSettings();
     const entries = raw?.entries ?? [];
     const wishes = raw?.wishes ?? [];
+    const sold = raw?.sold ?? [];
     const bags = raw?.bags ?? [];
     const boxes = raw?.boxes ?? [];
     const pullLists = raw?.pullLists ?? [];
@@ -68,6 +72,7 @@ export function CollectionProvider({ children }: { children: ReactNode }) {
       loaded: Boolean(raw),
       entries,
       wishes,
+      sold,
       coverage: planCoverage(wishes, entries, cards, pullLists),
       bags,
       boxes,

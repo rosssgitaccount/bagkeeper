@@ -143,7 +143,7 @@ const LANG_NAME: Record<string, string> = {
 async function exportData() {
   const [all, bags, boxes, settings] = await Promise.all([db.entries.toArray(), db.bags.toArray(), db.boxes.toArray(), getSettings()]);
   // Exports list cards you own; wishes aren't (they stay in the full backup).
-  const entries = all.filter((e) => e.locationType !== 'wish');
+  const entries = all.filter((e) => e.locationType !== 'wish' && e.locationType !== 'sold');
   const cards = new Map((await db.cardCache.bulkGet([...new Set(entries.map((e) => e.scryfallId))])).filter(Boolean).map((c) => [c!.id, c!]));
   const boxById = new Map(boxes.map((b) => [b.id, b]));
   const bagLabel = new Map(bags.map((b) => [b.id, formatLabel(settings.labelFormat, boxById.get(b.boxId)?.number ?? 0, b.row, b.position)]));
